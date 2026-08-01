@@ -7,6 +7,10 @@ Everything is English except Telegram messages to the team, which are
 written in Spanish.
 
 ## Map
+- The factory root IS a private git repo (BroteaConnect/brotea-platform):
+  cli/, scripts/, bot/, orchestrator/, catalogs, docs and this file. Commit
+  platform changes by PR — CI validates catalogs + composer (~1 min). The
+  services run from this working tree, so restart them after touching them.
 - projects/<slug>/         cloned repo + worktrees wt-<feature>
 - templates/               base scaffolds (landing-astro, api-fastapi, web-next)
 - themes/ + i18n/          design tokens and locale catalog, both DATA
