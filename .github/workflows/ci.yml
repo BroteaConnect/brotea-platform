@@ -1,0 +1,80 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Cada paso está aquí por un fallo que ya nos ha costado tiempo. Sin
+# dependencias externas a propósito: este repo es el motor de la fábrica y su
+# gate no debe depender de acciones de terceros.
+jobs:
+  platform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 1. Credenciales. Un token en la historia hay que rotarlo, no borrarlo.
+      #    Los patrones viven en .github/secret-patterns.txt para que el
+      #    escáner no se encuentre a sí mismo; se excluye ese fichero por nombre.
+      - name: Sin credenciales en el árbol
+        run: |
+          fail=0
+          while IFS= read -r pat; do
+            case "$pat" in ''|'#'*) continue ;; esac
+            hits=$(grep -rlE "$pat" . --exclude-dir=.git \
+                     --exclude=secret-patterns.txt || true)
+            if [ -n "$hits" ]; then
+              echo "::error::patrón de credencial en: $hits"
+              fail=1
+            fi
+          done < .github/secret-patterns.txt
+          exit $fail
+
+      # 2. Sintaxis. Un script roto solo se descubre cuando el cron lo lanza
+      #    a las 4 de la mañana.
+      - name: Sintaxis de JS y de shell
+        run: |
+          find . -name '*.mjs' -o -name '*.js' | grep -v node_modules | \
+            xargs -r -n1 node --check
+          find . -name '*.sh' | xargs -r -n1 bash -n
+
+      # 3. Catálogos. Valida CADA feature.json, theme.json y el catálogo de
+      #    idiomas con los validadores reales del compositor.
+      - name: Catálogos válidos
+        run: |
+          node cli/brotea.mjs list stacks
+          node cli/brotea.mjs list features
+          node cli/brotea.mjs list themes
+          node cli/brotea.mjs list locales
+
+      # 4. Diccionarios de las plantillas: su deriva se propaga a todo
+      #    proyecto nuevo.
+      - name: i18n de las plantillas
+        run: |
+          for t in astro landing-astro react; do
+            node cli/brotea.mjs i18n check --app "templates/$t"
+          done
+
+      # 5. El compositor de punta a punta, sin instalar dependencias: es el
+      #    test más barato que existe del andamiaje, y ya cazó una vez que
+      #    `new` sobrescribía la entrada del tema en el lockfile.
+      - name: El compositor produce una app conforme
+        run: |
+          node cli/brotea.mjs new ci-canary --stack astro \
+            --features analytics,error-tracking --dir /tmp/ci-canary
+          node cli/brotea.mjs i18n check --app /tmp/ci-canary
+          for f in brotea.json src/styles/theme.css src/lib/i18n.ts \
+                   src/locales/config.json 'src/pages/[...lang]/index.astro' \
+                   src/components/LanguageSwitcher.astro; do
+            test -e "/tmp/ci-canary/$f" || { echo "::error::falta $f"; exit 1; }
+          done
+          node -e '
+            const l = require("/tmp/ci-canary/brotea.json");
+            const ok = l.theme?.name && l.i18n?.locales?.length >= 2
+              && l.features?.analytics && l.features?.["error-tracking"];
+            if (!ok) { console.error("lockfile incompleto:", JSON.stringify(l)); process.exit(1); }
+            console.log("lockfile:", JSON.stringify(l.i18n), l.theme.name + "@" + l.theme.version);
+          '

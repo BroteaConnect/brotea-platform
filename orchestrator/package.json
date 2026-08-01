@@ -1,0 +1,18 @@
+{
+  "name": "brotea-orchestrator",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "check": "node --check src/index.js",
+    "db": "node src/db-cli.js",
+    "mmdc": "mmdc -p /home/ubuntu/brotea/scripts/puppeteer-config.json",
+    "notify": "bash /home/ubuntu/brotea/scripts/notify-telegram.sh"
+  },
+  "dependencies": {
+    "bullmq": "^5.34.0",
+    "pg": "^8.13.0"
+  }
+}

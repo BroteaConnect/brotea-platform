@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "name": "web",
+  "version": "1.1.0",
+  "description": "The Brotea web factory: turns ideas into deployed, themed, observable web apps (astro/react landings and SPAs) with zero human gates except green CI.",
+  "chassis": "../_chassis/chassis.json",
+  "components": {
+    "cli": "cli",
+    "templates": "templates",
+    "feature-templates": "feature-templates",
+    "themes": "themes",
+    "i18n": "i18n",
+    "scripts": "scripts",
+    "skills": ".claude",
+    "instructions": "CLAUDE.md",
+    "docs": [
+      "docs/factory-contract.md",
+      "docs/feature-service-contract.md",
+      "docs/theme-contract.md",
+      "docs/i18n-contract.md",
+      "docs/template-factory.md"
+    ],
+    "runtime_deps": "package.json"
+  },
+  "stacks": [
+    "astro",
+    "react",
+    "landing-astro"
+  ],
+  "future_stacks": [
+    "web-next",
+    "api-fastapi"
+  ],
+  "canary": {
+    "description": "Definition of green for this factory: a demo app scaffolds from an instantiated copy, builds locally, and ships through the real pipeline (repo → CI → Coolify → provision-services → live URL with theme + platform snippets).",
+    "stack": "astro",
+    "theme": "brotea",
+    "features": [
+      "analytics",
+      "error-tracking"
+    ],
+    "verify": [
+      "https URL responds 200",
+      "/fonts/PPNeueMachina-PlainRegular.otf responds 200",
+      "html carries data-website-id and brotea-errors",
+      "kuma monitor exists",
+      "/en/ responds 200 with lang=en (the fleet minimum is bilingual)"
+    ],
+    "locales": [
+      "en",
+      "es"
+    ]
+  }
+}

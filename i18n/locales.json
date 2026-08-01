@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "runtime": "1.0.0",
+  "description": "The factory's locale catalog. Adding a language to the fleet is adding an entry here — no code. `policy.minimum` is what every project gets at creation; a project may ship more (brotea i18n add <code>) and picks its own default. Metadata is copied into each app's src/locales/config.json by the composer, so apps build without the factory.",
+  "policy": {
+    "minimum": ["en", "es"],
+    "default": "es"
+  },
+  "locales": {
+    "en": { "native": "English", "english": "English", "dir": "ltr", "intl": "en-GB" },
+    "es": { "native": "Español", "english": "Spanish", "dir": "ltr", "intl": "es-ES" },
+    "ca": { "native": "Català", "english": "Catalan", "dir": "ltr", "intl": "ca-ES" },
+    "fr": { "native": "Français", "english": "French", "dir": "ltr", "intl": "fr-FR" },
+    "de": { "native": "Deutsch", "english": "German", "dir": "ltr", "intl": "de-DE" },
+    "pt": { "native": "Português", "english": "Portuguese", "dir": "ltr", "intl": "pt-PT" },
+    "it": { "native": "Italiano", "english": "Italian", "dir": "ltr", "intl": "it-IT" },
+    "ru": { "native": "Русский", "english": "Russian", "dir": "ltr", "intl": "ru-RU" },
+    "ar": { "native": "العربية", "english": "Arabic", "dir": "rtl", "intl": "ar-AE" }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "newsletter.error": "Something went wrong, try again.",
+  "newsletter.label": "Subscribe to the newsletter",
+  "newsletter.nav": "Newsletter",
+  "newsletter.placeholder": "you@email.com",
+  "newsletter.sending": "Sending…",
+  "newsletter.submit": "Subscribe",
+  "newsletter.thanks": "Thanks for subscribing!",
+  "newsletter.title": "Newsletter"
+}

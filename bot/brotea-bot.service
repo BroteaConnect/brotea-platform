@@ -1,0 +1,21 @@
+# systemd unit for the Brotea Telegram bot (long-polling mode).
+# Install (human step, or with explicit approval):
+#   sudo cp /home/ubuntu/brotea/bot/brotea-bot.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now brotea-bot
+# Requires TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID and DATABASE_URL in
+# /etc/brotea/bot.env (root:root 0600) — not in this repo.
+[Unit]
+Description=Brotea Telegram bot (grammY, long polling)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/brotea/bot
+EnvironmentFile=/etc/brotea/bot.env
+ExecStart=/usr/bin/node src/bot.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

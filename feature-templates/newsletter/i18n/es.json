@@ -1,0 +1,10 @@
+{
+  "newsletter.error": "Algo ha fallado, inténtalo de nuevo.",
+  "newsletter.label": "Suscríbete a la newsletter",
+  "newsletter.nav": "Newsletter",
+  "newsletter.placeholder": "tu@email.com",
+  "newsletter.sending": "Enviando…",
+  "newsletter.submit": "Suscribirme",
+  "newsletter.thanks": "¡Gracias por suscribirte!",
+  "newsletter.title": "Newsletter"
+}

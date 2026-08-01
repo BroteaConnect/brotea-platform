@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "description": "The chassis contract: platform services every Brotea factory host must run, and the conventions factories rely on. Factory templates reference this file; docs/theme-contract.md, docs/feature-service-contract.md and docs/factory-contract.md are the prose contracts.",
+  "deploy_plane": {
+    "coolify": {
+      "role": "builds and runs every app (build_pack=dockerfile, multi-stage)",
+      "api": "http://localhost:8000/api/v1 via scripts/coolify-api.mjs (COOLIFY_API_TOKEN in env)",
+      "gotchas": "is_buildtime + service fqdn set via coolify-db; see memory/docs"
+    }
+  },
+  "services": [
+    {
+      "name": "uptime-kuma",
+      "role": "uptime monitors per app + Telegram alerts",
+      "health": "/",
+      "provision": "scripts/kuma-monitor.mjs <name> <url>",
+      "credentials": "~/.config/brotea/uptime-kuma.env"
+    },
+    {
+      "name": "umami",
+      "role": "web analytics; one website per app (C1 resource: umami/website)",
+      "health": "/api/heartbeat",
+      "provision": "scripts/umami-provision.mjs <slug> <domain>",
+      "credentials": "~/.config/brotea/umami.env"
+    },
+    {
+      "name": "glitchtip",
+      "role": "error tracking; one project per app (C1 resource: glitchtip/project) + telegram-relay alert per project",
+      "health": "/_health/",
+      "provision": "scripts/glitchtip-provision.mjs <slug>",
+      "credentials": "~/.config/brotea/glitchtip.env"
+    },
+    {
+      "name": "requirements-api",
+      "role": "public forms receiver (/requirements), roadmap + garden read APIs, GlitchTip→Telegram alert relay (/glitchtip-webhook)",
+      "health": "/health",
+      "source": "github.com/BroteaConnect/brotea-requirements-api"
+    },
+    {
+      "name": "email-relay",
+      "role": "outbound email (invites, resets, alerts) — external relay",
+      "provision": "scripts/smtp-test.mjs <from> <to> validates it",
+      "credentials": "~/.config/brotea/brevo.env"
+    },
+    {
+      "name": "telegram-platform",
+      "role": "bot + orchestrator + forum topics; humans watch the factory here",
+      "source": "bot/ and orchestrator/ (systemd services; see bot/README.md)",
+      "notify": "scripts/notify-telegram.sh <topic_id> <message-es>"
+    }
+  ],
+  "conventions": {
+    "backups": "scripts/backup-chassis.mjs nightly (cron 04:00, env from ~/.config/brotea/backup.env): every PocketBase (API backup + docker cp), every service Postgres, coolify-db, the platform DB, Kuma's sqlite and the credential files → /home/ubuntu/backups/YYYY-MM-DD, 7-day retention, Telegram alert on failure. Off-site replication pending an object-storage bucket.",
+    "credentials": "one env file per service in ~/.config/brotea/, mode 0600, never printed",
+    "i18n": "every app is born bilingual (i18n/locales.json policy.minimum = en+es). Copy is data: flat sorted dictionaries in the app's src/locales/, compiled at build time, default language unprefixed and the others under /<code>/. Adding a language is `brotea i18n add <code>` (data only, RTL included); the CI gate is the app's own src/locales/locales.test.mjs. Contract: docs/i18n-contract.md.",
+    "scheduled_jobs": "scripts/run-jobs.mjs hourly (cron :05): discovers projects/<slug>/jobs/*.mjs in the MAIN checkout and runs what is due. A job exports `when` ({daily:'HH:MM'} in Europe/Madrid, or {hourly:true}, plus optional dow/grace) and `run(ctx)` with ctx={pb,notify,event,log,now,slug}. The chassis owns auth, scheduling, at-most-once-per-window (scheduled_job.ran in events), per-job failure isolation, the 3-failures-a-day circuit breaker and the Alertas notification; the project owns only its rules. Test before merging with --jobs-dir <worktree>/jobs --dry-run --force.",
+    "database": "platform Postgres via DATABASE_URL; every significant action INSERTs into events",
+    "pipeline": "changes reach main only via PR auto-merged after green CI on the exact head SHA; deploys only on green",
+    "provisioning": "scripts/provision-services.mjs <slug> <domain> <app-uuid> reads the app's brotea.json and provisions everything above"
+  }
+}

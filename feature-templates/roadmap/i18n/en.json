@@ -1,0 +1,12 @@
+{
+  "roadmap.back": "← Back to home",
+  "roadmap.column.in_progress": "In progress",
+  "roadmap.column.planned": "Planned",
+  "roadmap.column.shipped": "Shipped",
+  "roadmap.empty": "Nothing here yet.",
+  "roadmap.error": "The roadmap is not available right now — please check back later.",
+  "roadmap.loading": "Loading roadmap…",
+  "roadmap.nav": "Roadmap",
+  "roadmap.subtitle": "What we're building — and what has already shipped.",
+  "roadmap.title": "Roadmap"
+}

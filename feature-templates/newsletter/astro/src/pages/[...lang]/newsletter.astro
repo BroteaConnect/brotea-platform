@@ -1,0 +1,13 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { NewsletterForm } from '../../features/newsletter/NewsletterForm';
+import { localePaths, t } from '../../lib/i18n';
+
+export const getStaticPaths = localePaths;
+const { locale } = Astro.props;
+---
+
+<Layout title={t(locale, 'newsletter.title')} locale={locale}>
+  <h1>{t(locale, 'newsletter.title')}</h1>
+  <NewsletterForm client:load locale={locale} />
+</Layout>

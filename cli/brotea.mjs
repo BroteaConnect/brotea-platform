@@ -1,0 +1,670 @@
+#!/usr/bin/env node
+// brotea — template factory (composer). Deterministic, zero-dependency.
+// The agent decides WHAT (which stack, which features); this CLI does the HOW
+// (copy slices, wire anchors, resolve the requires DAG, record brotea.json).
+//
+//   brotea new <slug> --stack <react|astro> [--features a,b] [--theme <name>]
+//                     [--locales en,es] [--default-locale es] [--dir <path>]
+//   brotea add <feature> [--app <path>]
+//   brotea theme <name> [--app <path>]
+//   brotea i18n <check|add|promote|sync> [<locale>] [--app <path>] [--fix]
+//   brotea list [stacks|features|themes|locales]
+import {
+  readFileSync, writeFileSync, existsSync, readdirSync, statSync, cpSync, mkdirSync,
+} from 'node:fs';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'); // brotea/
+const TEMPLATES = join(ROOT, 'templates');
+const FEATURES = join(ROOT, 'feature-templates');
+const THEMES = join(ROOT, 'themes');
+const FACTORIES = join(ROOT, 'factory-templates');
+const I18N = join(ROOT, 'i18n');
+const VERSION = '0.5.0'; // composer version, recorded in every brotea.json
+const DEFAULT_THEME = 'brotea';
+
+const die = (m) => { console.error(`✖ ${m}`); process.exit(1); };
+const log = (m) => console.log(m);
+const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
+const writeJson = (p, o) => writeFileSync(p, `${JSON.stringify(o, null, 2)}\n`);
+
+function parseArgs(argv) {
+  const pos = []; const opts = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const k = a.slice(2);
+      opts[k] = (argv[i + 1] && !argv[i + 1].startsWith('--')) ? argv[++i] : 'true';
+    } else pos.push(a);
+  }
+  return { pos, opts };
+}
+
+const listStacks = () =>
+  readdirSync(TEMPLATES).filter((d) => statSync(join(TEMPLATES, d)).isDirectory());
+const listFeatures = () =>
+  readdirSync(FEATURES).filter((d) =>
+    !d.startsWith('_') && !d.startsWith('.') && existsSync(join(FEATURES, d, 'feature.json')));
+const listThemes = () =>
+  readdirSync(THEMES).filter((d) =>
+    !d.startsWith('_') && !d.startsWith('.') && existsSync(join(THEMES, d, 'theme.json')));
+
+// Manifest schema (docs/feature-service-contract.md). `env` entries may set
+// build:true — the key is inlined at build time and must reach the Dockerfile.
+// `services` declares platform services the deploy skill provisions per app:
+//   { name, resource, env: [{ key, from, build? }] }
+function validateManifest(name, m) {
+  const fail = (msg) => die(`invalid manifest '${name}': ${msg}`);
+  for (const k of ['name', 'version', 'stacks']) if (!m[k]) fail(`missing '${k}'`);
+  if (m.name !== name) fail(`name '${m.name}' != directory '${name}'`);
+  for (const e of (m.env || [])) if (!e.key) fail(`env entry without 'key'`);
+  for (const s of (m.services || [])) {
+    if (!s.name) fail(`service entry without 'name'`);
+    if (!s.resource) fail(`service '${s.name}' without 'resource'`);
+    for (const e of (s.env || [])) {
+      if (!e.key || !e.from) fail(`service '${s.name}' env needs 'key' and 'from'`);
+    }
+  }
+  return m;
+}
+
+function manifest(name) {
+  const p = join(FEATURES, name, 'feature.json');
+  if (!existsSync(p)) die(`unknown feature: ${name}`);
+  return validateManifest(name, readJson(p));
+}
+
+// Idempotent: insert `line` right after the first line containing `anchor`,
+// unless the line is already present. Re-running install is a no-op.
+function insertAfterAnchor(file, anchor, line) {
+  if (!existsSync(file)) { log(`  ! wire target missing: ${file}`); return; }
+  const src = readFileSync(file, 'utf8');
+  if (src.split('\n').some((l) => l.trim() === line.trim())) return; // already wired
+  const lines = src.split('\n');
+  const idx = lines.findIndex((l) => l.includes(anchor));
+  if (idx === -1) { log(`  ! anchor '${anchor}' not found in ${file}`); return; }
+  lines.splice(idx + 1, 0, line);
+  writeFileSync(file, lines.join('\n'));
+}
+
+function mergeEnv(appDir, env) {
+  if (!env || !env.length) return;
+  const f = join(appDir, '.env.example');
+  let src = existsSync(f) ? readFileSync(f, 'utf8') : '';
+  let changed = false;
+  for (const e of env) {
+    if (!new RegExp(`^${e.key}=`, 'm').test(src)) {
+      src += `${src && !src.endsWith('\n') ? '\n' : ''}${e.key}=${e.default ?? ''}\n`;
+      changed = true;
+    }
+  }
+  if (changed) writeFileSync(f, src);
+}
+
+// Wire one build-time key into the app Dockerfile at the standard anchor.
+// ENV is inserted first, then ARG lands above it — the pair reads:
+//   ARG KEY
+//   ENV KEY=$KEY
+function wireBuildArg(appDir, key) {
+  const df = join(appDir, 'Dockerfile');
+  insertAfterAnchor(df, '# brotea:build-args', `ENV ${key}=$${key}`);
+  insertAfterAnchor(df, '# brotea:build-args', `ARG ${key}`);
+}
+
+function installFeature(appDir, stack, name, brotea, chain = []) {
+  const m = manifest(name);
+  if (!m.stacks.includes(stack)) die(`feature '${name}' does not support stack '${stack}'`);
+  // Resolve the requires DAG first (topological, cycle-guarded).
+  for (const req of (m.requires || [])) {
+    if (chain.includes(req)) die(`dependency cycle: ${[...chain, req].join(' -> ')}`);
+    if (!brotea.features[req]) installFeature(appDir, stack, req, brotea, [...chain, name]);
+  }
+  if (brotea.features[name]) { log(`= ${name} already installed (skip)`); return; }
+  const fdir = join(FEATURES, name);
+  for (const sub of ['shared', stack]) {
+    const s = join(fdir, sub);
+    if (existsSync(s)) cpSync(s, appDir, { recursive: true });
+  }
+  for (const w of ((m.wire && m.wire[stack]) || [])) {
+    const file = join(appDir, w.file);
+    for (const ins of (w.inserts || [])) insertAfterAnchor(file, ins.anchor, ins.line);
+  }
+  const serviceEnv = (m.services || []).flatMap((s) => s.env || []);
+  mergeEnv(appDir, [...(m.env || []), ...serviceEnv]);
+  for (const e of [...(m.env || []), ...serviceEnv]) {
+    if (e.build) wireBuildArg(appDir, e.key);
+  }
+  mergeFeatureI18n(appDir, name);
+  brotea.features[name] = {
+    version: m.version,
+    ...(m.services && m.services.length
+      ? { services: m.services.map((s) => s.name) } : {}),
+  };
+  log(`+ installed ${name}@${m.version}`);
+}
+
+// Theme contract (docs/theme-contract.md): a theme must define every semantic
+// token below. Templates and UI bricks may only style against these variables,
+// which is what makes any theme work with any template.
+const THEME_COLORS = [
+  'bg', 'surface', 'text', 'muted', 'primary', 'primary-contrast',
+  'accent', 'border', 'ok', 'warn', 'danger',
+];
+const THEME_SHAPE = ['radius', 'radius-lg', 'shadow'];
+
+function validateTheme(name, t) {
+  const fail = (msg) => die(`invalid theme '${name}': ${msg}`);
+  for (const k of ['name', 'version', 'fonts', 'color', 'shape', 'space', 'container']) {
+    if (!t[k]) fail(`missing '${k}'`);
+  }
+  if (t.name !== name) fail(`name '${t.name}' != directory '${name}'`);
+  if (!t.fonts.sans || !t.fonts.display) fail(`fonts needs 'sans' and 'display'`);
+  for (const c of THEME_COLORS) if (!t.color.light?.[c]) fail(`color.light missing '${c}'`);
+  for (const c of Object.keys(t.color.dark || {})) {
+    if (!THEME_COLORS.includes(c)) fail(`color.dark has unknown token '${c}'`);
+  }
+  for (const s of THEME_SHAPE) if (!t.shape[s]) fail(`shape missing '${s}'`);
+  if (!Array.isArray(t.space) || t.space.length !== 6) fail(`space must be an array of 6 steps`);
+  return t;
+}
+
+function theme(name) {
+  const p = join(THEMES, name, 'theme.json');
+  if (!existsSync(p)) die(`unknown theme: ${name}. available: ${listThemes().join(', ')}`);
+  return validateTheme(name, readJson(p));
+}
+
+function themeCss(t) {
+  const colorVars = (set, indent) =>
+    Object.entries(set).map(([k, v]) => `${indent}--${k}: ${v};`).join('\n');
+  const dark = t.color.dark && Object.keys(t.color.dark).length ? t.color.dark : null;
+  let css = `/* Generated by \`brotea theme ${t.name}\` — do not edit by hand.
+ * Edit themes/${t.name}/theme.json in the factory and re-run instead.
+ * theme: ${t.name}@${t.version} */
+:root {
+  --font-sans: ${t.fonts.sans};
+  --font-display: ${t.fonts.display};
+${colorVars(t.color.light, '  ')}
+  --radius: ${t.shape.radius};
+  --radius-lg: ${t.shape['radius-lg']};
+  --shadow: ${t.shape.shadow};
+${t.space.map((v, i) => `  --space-${i + 1}: ${v};`).join('\n')}
+  --container: ${t.container};${dark ? '\n  color-scheme: light dark;' : ''}
+}
+`;
+  if (dark) {
+    css += `@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+${colorVars(dark, '    ')}
+  }
+}
+:root[data-theme="dark"] {
+${colorVars(dark, '  ')}
+}
+`;
+  }
+  return css;
+}
+
+// Write the generated tokens into the app and record provenance. Works on any
+// directory with a src/ (including the templates themselves, which have no
+// lockfile — then only the css is written). When the caller already holds the
+// lockfile object in memory (cmdNew), it is mutated instead of re-read, so a
+// later writeJson can't clobber the theme entry.
+function applyTheme(appDir, name, brotea = null) {
+  const t = theme(name);
+  const outDir = join(appDir, 'src', 'styles');
+  mkdirSync(outDir, { recursive: true });
+  // A theme may carry brand font files: themes/<name>/fonts/* is copied into
+  // the app's public/fonts/ and themes/<name>/fonts.css (the @font-face
+  // block, /fonts/-relative urls) is prepended to the generated css so the
+  // app stays fully self-contained.
+  const fontsDir = join(THEMES, name, 'fonts');
+  const fontsCssPath = join(THEMES, name, 'fonts.css');
+  let fontsCss = '';
+  if (existsSync(fontsDir)) {
+    if (!existsSync(fontsCssPath)) die(`theme '${name}' has fonts/ but no fonts.css`);
+    cpSync(fontsDir, join(appDir, 'public', 'fonts'), { recursive: true });
+    fontsCss = readFileSync(fontsCssPath, 'utf8').trimEnd() + '\n\n';
+    log(`+ brand fonts → public/fonts/`);
+  }
+  writeFileSync(join(outDir, 'theme.css'), fontsCss + themeCss(t));
+  const bpath = join(appDir, 'brotea.json');
+  if (brotea) {
+    brotea.theme = { name: t.name, version: t.version };
+  } else if (existsSync(bpath)) {
+    const lock = readJson(bpath);
+    lock.theme = { name: t.name, version: t.version };
+    lock.composer = VERSION;
+    writeJson(bpath, lock);
+  } else {
+    log(`  (no brotea.json in ${appDir} — css written, provenance not recorded)`);
+  }
+  log(`+ theme ${t.name}@${t.version} → src/styles/theme.css`);
+}
+
+// ---------------------------------------------------------------------------
+// i18n contract (docs/i18n-contract.md). Copy is DATA, exactly like a theme:
+// flat, sorted `key: value` dictionaries in the app's src/locales/, one file per
+// language, compiled into the bundle at build time. The catalog
+// (i18n/locales.json) owns the fleet policy and the locale metadata; the app
+// gets a self-contained copy in src/locales/config.json so it builds without
+// the factory.
+// ---------------------------------------------------------------------------
+const I18N_KEEP = /^(config|.*\.test)\./; // not dictionaries
+
+function i18nCatalog() {
+  const p = join(I18N, 'locales.json');
+  if (!existsSync(p)) die(`missing locale catalog: ${p}`);
+  const c = readJson(p);
+  if (!c.locales || !c.policy?.minimum?.length) die('locale catalog needs `locales` and `policy.minimum`');
+  for (const [code, l] of Object.entries(c.locales)) {
+    for (const k of ['native', 'english', 'dir', 'intl']) {
+      if (!l[k]) die(`locale '${code}' in the catalog is missing '${k}'`);
+    }
+    if (!['ltr', 'rtl'].includes(l.dir)) die(`locale '${code}': dir must be 'ltr' or 'rtl'`);
+  }
+  for (const code of c.policy.minimum) {
+    if (!c.locales[code]) die(`policy.minimum lists unknown locale '${code}'`);
+  }
+  return c;
+}
+
+const listLocales = () => Object.keys(i18nCatalog().locales);
+
+// Which runtime files a stack gets. Astro-family stacks render on the server
+// (locale comes from the URL); the react SPA needs the persisted-choice hook.
+const stackKind = (stack) => (stack.includes('react') ? 'react' : 'astro');
+const I18N_RUNTIME = {
+  astro: [
+    ['i18n.ts', 'src/lib/i18n.ts'],
+    ['locales.test.mjs', 'src/locales/locales.test.mjs'],
+    ['LanguageSwitcher.astro', 'src/components/LanguageSwitcher.astro'],
+  ],
+  react: [
+    ['i18n.ts', 'src/lib/i18n.ts'],
+    ['useLocale.ts', 'src/lib/useLocale.ts'],
+    ['LocaleContext.tsx', 'src/lib/LocaleContext.tsx'],
+    ['locales.test.mjs', 'src/locales/locales.test.mjs'],
+    ['LanguageSwitcher.tsx', 'src/components/LanguageSwitcher.tsx'],
+  ],
+};
+
+const localesDir = (appDir) => join(appDir, 'src', 'locales');
+const dictPath = (appDir, code) => join(localesDir(appDir), `${code}.json`);
+// Sorted on write: dictionaries are edited by humans, by the agent and by the
+// copy editor, and a stable order is what keeps the diffs reviewable.
+const writeDict = (appDir, code, dict) => {
+  const sorted = {};
+  for (const k of Object.keys(dict).sort()) sorted[k] = dict[k];
+  writeJson(dictPath(appDir, code), sorted);
+};
+const readDict = (appDir, code) =>
+  (existsSync(dictPath(appDir, code)) ? readJson(dictPath(appDir, code)) : null);
+
+function readI18nConfig(appDir) {
+  const p = join(localesDir(appDir), 'config.json');
+  if (!existsSync(p)) die(`no src/locales/config.json in ${appDir} — is this a brotea app with i18n?`);
+  return readJson(p);
+}
+
+function writeI18nConfig(appDir, cfg, catalog) {
+  const meta = (field) => Object.fromEntries(cfg.locales.map((c) => [c, catalog.locales[c][field]]));
+  writeJson(join(localesDir(appDir), 'config.json'), {
+    defaultLocale: cfg.defaultLocale,
+    locales: cfg.locales,
+    required: cfg.required,
+    native: meta('native'),
+    dir: meta('dir'),
+    intl: meta('intl'),
+  });
+}
+
+function copyI18nRuntime(appDir, stack) {
+  for (const [from, to] of I18N_RUNTIME[stackKind(stack)]) {
+    const src = join(I18N, 'runtime', from);
+    if (!existsSync(src)) die(`missing i18n runtime file: ${src}`);
+    mkdirSync(dirname(join(appDir, to)), { recursive: true });
+    cpSync(src, join(appDir, to));
+  }
+}
+
+// Scaffold i18n into an app. `locales` must include the fleet minimum (that is
+// the whole point: every project is bilingual from birth) and the default must
+// be one of them with a dictionary already present — a project cannot be born
+// with its primary language untranslated.
+function applyI18n(appDir, stack, { locales, defaultLocale }, brotea = null) {
+  const catalog = i18nCatalog();
+  const min = catalog.policy.minimum;
+  const codes = [...new Set([...min, ...locales])];
+  for (const c of codes) {
+    if (!catalog.locales[c]) die(`unknown locale '${c}'. available: ${listLocales().join(', ')}`);
+  }
+  const def = defaultLocale || catalog.policy.default;
+  if (!min.includes(def)) {
+    die(`--default-locale must be one of the fleet minimum (${min.join(', ')}) at creation; `
+      + `add another language later with \`brotea i18n add\` and promote it`);
+  }
+  mkdirSync(localesDir(appDir), { recursive: true });
+  // Keys come from whichever dictionary the template shipped (prefer the new
+  // default, then the minimum in order) so a template's own copy is never lost.
+  const source = [def, ...min, ...codes].map((c) => readDict(appDir, c)).find(Boolean) ?? {};
+  for (const c of codes) {
+    const existing = readDict(appDir, c) ?? {};
+    const filled = {};
+    for (const k of Object.keys(source)) filled[k] = existing[k] ?? '';
+    writeDict(appDir, c, { ...filled, ...existing });
+  }
+  // Extra languages start OUT of `required`: they are live but may be
+  // incomplete, t() falls back, and CI does not block on work in progress.
+  const cfg = { defaultLocale: def, locales: codes, required: min.filter((c) => codes.includes(c)) };
+  writeI18nConfig(appDir, cfg, catalog);
+  copyI18nRuntime(appDir, stack);
+  const entry = { ...cfg, runtime: catalog.runtime };
+  if (brotea) brotea.i18n = entry;
+  else if (existsSync(join(appDir, 'brotea.json'))) {
+    const lock = readJson(join(appDir, 'brotea.json'));
+    lock.i18n = entry;
+    lock.composer = VERSION;
+    writeJson(join(appDir, 'brotea.json'), lock);
+  }
+  log(`+ i18n ${codes.join(', ')} (default ${def}, required ${cfg.required.join('+')})`);
+}
+
+// A brick brings its own copy: feature-templates/<name>/i18n/<code>.json is
+// merged into the app's dictionaries for the locales the app actually ships.
+// Brick keys must be namespaced (`newsletter.*`); an unnamespaced collision
+// keeps the app's value and warns rather than silently rewriting copy.
+function mergeFeatureI18n(appDir, name) {
+  const dir = join(FEATURES, name, 'i18n');
+  if (!existsSync(dir) || !existsSync(join(localesDir(appDir), 'config.json'))) return;
+  const cfg = readI18nConfig(appDir);
+  const brickDefault = readJson(join(dir, `${existsSync(join(dir, `${cfg.defaultLocale}.json`))
+    ? cfg.defaultLocale : 'en'}.json`));
+  for (const code of cfg.locales) {
+    const fragPath = join(dir, `${code}.json`);
+    const frag = existsSync(fragPath) ? readJson(fragPath)
+      // locale the brick does not translate: keep the keys present but empty,
+      // so the app's own dictionaries stay key-aligned and t() falls back
+      : Object.fromEntries(Object.keys(brickDefault).map((k) => [k, '']));
+    const dict = readDict(appDir, code) ?? {};
+    for (const [k, v] of Object.entries(frag)) {
+      if (dict[k] !== undefined && dict[k] !== v && dict[k] !== '') {
+        log(`  ! i18n collision on '${k}' (${code}): keeping the app's value`);
+        continue;
+      }
+      dict[k] = v;
+    }
+    writeDict(appDir, code, dict);
+  }
+  log(`+ i18n copy from ${name}`);
+}
+
+// Report translation state; the CI gate itself is src/locales/locales.test.mjs
+// (it must run where the factory does not exist). --fix rewrites files sorted.
+function i18nCheck(appDir, { fix = false } = {}) {
+  const cfg = readI18nConfig(appDir);
+  const base = readDict(appDir, cfg.defaultLocale) ?? die(`no ${cfg.defaultLocale}.json`);
+  const baseKeys = Object.keys(base);
+  const ph = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+  let bad = 0;
+  log(`i18n: ${baseKeys.length} keys · default ${cfg.defaultLocale} · required ${cfg.required.join('+')}`);
+  for (const code of cfg.locales) {
+    const dict = readDict(appDir, code);
+    if (!dict) { log(`  ✖ ${code}: no dictionary`); bad++; continue; }
+    const missing = baseKeys.filter((k) => !dict[k] || String(dict[k]).trim() === '');
+    const extra = Object.keys(dict).filter((k) => base[k] === undefined);
+    const drift = baseKeys.filter((k) => dict[k] && ph(dict[k]) !== ph(base[k]));
+    const done = baseKeys.length - missing.length;
+    const pct = baseKeys.length ? Math.round((done / baseKeys.length) * 100) : 100;
+    const req = cfg.required.includes(code);
+    const state = missing.length === 0 && !drift.length && !extra.length ? '✓' : (req ? '✖' : '·');
+    if (state === '✖') bad++;
+    log(`  ${state} ${code}${req ? ' (required)' : ''}: ${done}/${baseKeys.length} (${pct}%)`
+      + `${missing.length ? ` · falta: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` +${missing.length - 5}` : ''}` : ''}`
+      + `${drift.length ? ` · placeholders: ${drift.join(', ')}` : ''}`
+      + `${extra.length ? ` · sobra: ${extra.join(', ')}` : ''}`);
+    const keys = Object.keys(dict);
+    if (String(keys) !== String([...keys].sort())) {
+      if (fix) { writeDict(appDir, code, dict); log(`    → ${code}.json reordenado`); }
+      else { log(`    ! ${code}.json sin ordenar (usa --fix)`); bad++; }
+    }
+  }
+  return bad;
+}
+
+function cmdI18n({ pos, opts }) {
+  const sub = pos[0] || 'check';
+  const appDir = resolve(opts.app || process.cwd());
+  // Retrofit an app built before this contract: same scaffolding as `new`,
+  // reading the stack from the lockfile. Existing dictionaries are preserved,
+  // so it is safe to re-run.
+  if (sub === 'init') {
+    const bpath = join(appDir, 'brotea.json');
+    if (!existsSync(bpath)) die(`no brotea.json in ${appDir} — is this a brotea app?`);
+    const brotea = readJson(bpath);
+    if (!brotea.stack) die('brotea.json has no `stack`');
+    applyI18n(appDir, brotea.stack, {
+      locales: (opts.locales === 'true' ? '' : opts.locales || '')
+        .split(',').map((s) => s.trim()).filter(Boolean),
+      defaultLocale: opts['default-locale'] !== 'true' ? opts['default-locale'] : null,
+    }, brotea);
+    brotea.composer = VERSION;
+    writeJson(bpath, brotea);
+    log(`✓ i18n scaffolded into the ${brotea.stack} app — now move the copy into `
+      + `src/locales/, route pages through src/pages/[...lang]/ and re-run \`i18n check\``);
+    return;
+  }
+  if (sub === 'check') {
+    const bad = i18nCheck(appDir, { fix: opts.fix === 'true' });
+    if (bad) die(`${bad} problema(s) de i18n`);
+    log('✓ i18n OK');
+    return;
+  }
+  if (sub === 'sync') {
+    const brotea = existsSync(join(appDir, 'brotea.json')) ? readJson(join(appDir, 'brotea.json')) : {};
+    const cfg = readI18nConfig(appDir);
+    const catalog = i18nCatalog();
+    writeI18nConfig(appDir, cfg, catalog);
+    copyI18nRuntime(appDir, brotea.stack || 'astro');
+    if (brotea.stack) {
+      brotea.i18n = { ...cfg, runtime: catalog.runtime };
+      brotea.composer = VERSION;
+      writeJson(join(appDir, 'brotea.json'), brotea);
+    }
+    log(`✓ i18n runtime ${catalog.runtime} synced (${cfg.locales.join(', ')})`);
+    return;
+  }
+  const code = pos[1];
+  if (!code) die(`usage: brotea i18n ${sub} <locale> [--app <path>]`);
+  const catalog = i18nCatalog();
+  const cfg = readI18nConfig(appDir);
+  if (sub === 'add') {
+    if (!catalog.locales[code]) die(`unknown locale '${code}'. available: ${listLocales().join(', ')}`);
+    if (cfg.locales.includes(code)) die(`'${code}' is already shipped by this app`);
+    const base = readDict(appDir, cfg.defaultLocale) ?? {};
+    writeDict(appDir, code, Object.fromEntries(Object.keys(base).map((k) => [k, ''])));
+    cfg.locales = [...cfg.locales, code];
+    writeI18nConfig(appDir, cfg, catalog);
+    log(`+ ${code} (${catalog.locales[code].native}, ${catalog.locales[code].dir}) — `
+      + `${Object.keys(base).length} textos por traducir en src/locales/${code}.json`);
+    log(`  live but not required yet: t() falls back until you \`brotea i18n promote ${code}\``);
+    return;
+  }
+  if (sub === 'promote') {
+    if (!cfg.locales.includes(code)) die(`'${code}' is not shipped by this app — \`brotea i18n add ${code}\` first`);
+    if (cfg.required.includes(code)) die(`'${code}' is already required`);
+    const base = readDict(appDir, cfg.defaultLocale) ?? {};
+    const dict = readDict(appDir, code) ?? {};
+    const missing = Object.keys(base).filter((k) => !dict[k] || String(dict[k]).trim() === '');
+    if (missing.length) {
+      die(`'${code}' still has ${missing.length} untranslated key(s): ${missing.slice(0, 8).join(', ')}`);
+    }
+    cfg.required = [...cfg.required, code];
+    writeI18nConfig(appDir, cfg, catalog);
+    log(`✓ ${code} promoted: CI now blocks if it falls behind`);
+    return;
+  }
+  die(`unknown i18n subcommand '${sub}' (check|add|promote|sync)`);
+}
+
+function cmdTheme({ pos, opts }) {
+  const name = pos[0];
+  if (!name) die(`usage: brotea theme <name> [--app <path>]. available: ${listThemes().join(', ')}`);
+  applyTheme(resolve(opts.app || process.cwd()), name);
+}
+
+function cmdNew({ pos, opts }) {
+  const slug = pos[0];
+  if (!slug) die('usage: brotea new <slug> --stack <stack> [--features a,b] [--dir <path>]');
+  const { stack } = opts;
+  if (!stack) die('--stack is required');
+  if (!listStacks().includes(stack)) die(`unknown stack '${stack}'. available: ${listStacks().join(', ')}`);
+  const appDir = resolve(opts.dir || join(process.cwd(), slug));
+  // --force scaffolds into an existing directory (e.g. a freshly-cloned empty
+  // repo). cpSync merges files in without touching .git.
+  if (existsSync(appDir) && opts.force !== 'true') {
+    die(`target already exists: ${appDir} (use --force to scaffold into it)`);
+  }
+  mkdirSync(appDir, { recursive: true });
+  cpSync(join(TEMPLATES, stack), appDir, {
+    recursive: true,
+    filter: (src) => !/(^|\/)(node_modules|\.git|dist|\.astro)(\/|$)/.test(src),
+  });
+  const brotea = { schema: 2, composer: VERSION, stack, features: {} };
+  writeJson(join(appDir, 'brotea.json'), brotea);
+  log(`✓ created ${slug} (${stack}) at ${appDir}`);
+  applyTheme(appDir, opts.theme && opts.theme !== 'true' ? opts.theme : DEFAULT_THEME, brotea);
+  // i18n before the features so each brick can merge its own copy in
+  applyI18n(appDir, stack, {
+    locales: (opts.locales === 'true' ? '' : opts.locales || '')
+      .split(',').map((s) => s.trim()).filter(Boolean),
+    defaultLocale: opts['default-locale'] !== 'true' ? opts['default-locale'] : null,
+  }, brotea);
+  const features = (opts.features === 'true' ? '' : opts.features || '')
+    .split(',').map((s) => s.trim()).filter(Boolean);
+  for (const f of features) installFeature(appDir, stack, f, brotea);
+  writeJson(join(appDir, 'brotea.json'), brotea);
+  log(`✓ done. features: ${Object.keys(brotea.features).join(', ') || '(none)'}`);
+}
+
+function cmdAdd({ pos, opts }) {
+  const name = pos[0];
+  if (!name) die('usage: brotea add <feature> [--app <path>]');
+  const appDir = resolve(opts.app || process.cwd());
+  const bpath = join(appDir, 'brotea.json');
+  if (!existsSync(bpath)) die(`no brotea.json in ${appDir} — is this a brotea app?`);
+  const brotea = readJson(bpath);
+  // Normalize schema-1 lockfiles (feature values were bare version strings).
+  for (const [f, v] of Object.entries(brotea.features || {})) {
+    if (typeof v === 'string') brotea.features[f] = { version: v };
+  }
+  brotea.schema = brotea.schema || 2;
+  brotea.composer = VERSION;
+  installFeature(appDir, brotea.stack, name, brotea);
+  writeJson(bpath, brotea);
+  log(`✓ ${name} added to the ${brotea.stack} app`);
+}
+
+// C3: instantiate a factory from its manifest into a target directory. The
+// manifest references the live layout (single source of truth); this verb is
+// how a SECOND host gets its own copy. The chassis itself is not copied —
+// the new host must run the services in _chassis/chassis.json.
+function cmdNewFactory({ pos }) {
+  const [type, targetArg] = pos;
+  if (!type || !targetArg) die('usage: brotea new-factory <type> <target-dir>');
+  const manifestPath = join(FACTORIES, type, 'brotea-factory.json');
+  if (!existsSync(manifestPath)) {
+    const types = existsSync(FACTORIES)
+      ? readdirSync(FACTORIES).filter((d) => !d.startsWith('_') && existsSync(join(FACTORIES, d, 'brotea-factory.json')))
+      : [];
+    die(`unknown factory type '${type}'. available: ${types.join(', ') || '(none)'}`);
+  }
+  const m = readJson(manifestPath);
+  const target = resolve(targetArg);
+  if (existsSync(target) && readdirSync(target).length) die(`target not empty: ${target}`);
+  mkdirSync(target, { recursive: true });
+
+  const skip = /(^|\/)(node_modules|\.git|dist|\.astro|wt-[^/]+)(\/|$)/;
+  const copy = (rel) => {
+    const src = join(ROOT, rel);
+    if (!existsSync(src)) { log(`  ! missing component: ${rel}`); return; }
+    cpSync(src, join(target, rel), { recursive: true, filter: (s) => !skip.test(s) });
+    log(`+ ${rel}`);
+  };
+  for (const [key, value] of Object.entries(m.components)) {
+    if (Array.isArray(value)) value.forEach(copy);
+    else copy(value);
+    void key;
+  }
+  // the factory definition travels with the instance
+  copy(`factory-templates/_chassis`);
+  copy(`factory-templates/${type}`);
+  mkdirSync(join(target, 'projects'), { recursive: true });
+
+  writeJson(join(target, 'brotea-factory.lock'), {
+    type: m.name,
+    version: m.version,
+    composer: VERSION,
+    instantiated_from: ROOT,
+  });
+  log(`✓ factory '${m.name}' v${m.version} instantiated at ${target}`);
+  log(`  next: npm install (runtime deps) · provide ~/.config/brotea/*.env credentials`);
+  log(`  · stand up the chassis services (factory-templates/_chassis/chassis.json)`);
+  log(`  · then run the canary defined in brotea-factory.json`);
+}
+
+function cmdList({ pos }) {
+  if ((pos[0] || 'features') === 'stacks') {
+    log('stacks:');
+    for (const s of listStacks()) log(`  - ${s}`);
+    return;
+  }
+  if (pos[0] === 'locales') {
+    const c = i18nCatalog();
+    log(`locales (minimum per project: ${c.policy.minimum.join('+')}, default ${c.policy.default}):`);
+    for (const [code, l] of Object.entries(c.locales)) {
+      const min = c.policy.minimum.includes(code) ? ' [minimum]' : '';
+      log(`  - ${code}  ${l.native} (${l.english})  ${l.dir} · ${l.intl}${min}`);
+    }
+    return;
+  }
+  if (pos[0] === 'themes') {
+    log('themes:');
+    for (const n of listThemes()) {
+      const t = theme(n);
+      log(`  - ${n}@${t.version}  — ${t.description || ''}`);
+    }
+    return;
+  }
+  log('features:');
+  for (const f of listFeatures()) {
+    const m = manifest(f);
+    const req = m.requires && m.requires.length ? `  requires: ${m.requires.join(',')}` : '';
+    log(`  - ${f}@${m.version}  [${m.stacks.join(',')}]${req}  — ${m.description || ''}`);
+  }
+}
+
+const { pos, opts } = parseArgs(process.argv.slice(2));
+const cmd = pos.shift();
+if (cmd === 'new') cmdNew({ pos, opts });
+else if (cmd === 'add') cmdAdd({ pos, opts });
+else if (cmd === 'theme') cmdTheme({ pos, opts });
+else if (cmd === 'i18n') cmdI18n({ pos, opts });
+else if (cmd === 'new-factory') cmdNewFactory({ pos, opts });
+else if (cmd === 'list') cmdList({ pos, opts });
+else log(`brotea — template factory
+
+usage:
+  brotea new <slug> --stack <react|astro> [--features a,b] [--theme <name>]
+                    [--locales en,es] [--default-locale es] [--dir <path>]
+  brotea add <feature> [--app <path>]
+  brotea theme <name> [--app <path>]
+  brotea i18n init [--app <path>] [--locales en,es]  retrofit an existing app
+  brotea i18n check [--app <path>] [--fix]     translation state (CI gate lives in the app's tests)
+  brotea i18n add <locale> [--app <path>]      ship one more language
+  brotea i18n promote <locale> [--app <path>]  make it required (CI blocks if it falls behind)
+  brotea i18n sync [--app <path>]              re-copy the runtime + catalog metadata
+  brotea new-factory <type> <target-dir>
+  brotea list [stacks|features|themes|locales]`);

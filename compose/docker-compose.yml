@@ -1,0 +1,17 @@
+# Brotea platform services (docker compose).
+# Redis backs the orchestrator's BullMQ queues. Password comes from
+# /etc/brotea/redis.env (root 0600) — never hardcode it here.
+# Up: sudo docker compose --env-file /etc/brotea/redis.env -f compose/docker-compose.yml up -d
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: brotea-redis
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+volumes:
+  redis-data:

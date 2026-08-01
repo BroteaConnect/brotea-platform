@@ -1,0 +1,48 @@
+{
+  "name": "roadmap",
+  "version": "1.1.0",
+  "description": "Public roadmap page — reads the project's roadmap from the central Brotea API (api.brotea.dev/roadmap).",
+  "requires": [],
+  "provides": [
+    "roadmap"
+  ],
+  "stacks": [
+    "react",
+    "astro"
+  ],
+  "env": [],
+  "nav": [
+    {
+      "labelKey": "roadmap.nav",
+      "href": "/roadmap"
+    }
+  ],
+  "wire": {
+    "react": [
+      {
+        "file": "src/features/registry.tsx",
+        "inserts": [
+          {
+            "anchor": "// brotea:imports",
+            "line": "import { roadmap } from './roadmap/route';"
+          },
+          {
+            "anchor": "// brotea:register",
+            "line": "  roadmap,"
+          }
+        ]
+      }
+    ],
+    "astro": [
+      {
+        "file": "src/components/Nav.astro",
+        "inserts": [
+          {
+            "anchor": "<!-- brotea:nav -->",
+            "line": "  <a href={localePath(locale, '/roadmap')}>{t(locale, 'roadmap.nav')}</a>"
+          }
+        ]
+      }
+    ]
+  }
+}

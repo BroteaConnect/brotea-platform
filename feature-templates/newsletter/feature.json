@@ -1,0 +1,55 @@
+{
+  "name": "newsletter",
+  "version": "1.2.0",
+  "description": "Email capture form — installs into React apps and Astro sites (as an island).",
+  "requires": [],
+  "provides": [
+    "newsletter"
+  ],
+  "stacks": [
+    "react",
+    "astro"
+  ],
+  "env": [
+    {
+      "key": "PUBLIC_NEWSLETTER_ENDPOINT",
+      "required": false,
+      "default": "/api/newsletter",
+      "build": true
+    }
+  ],
+  "nav": [
+    {
+      "labelKey": "newsletter.nav",
+      "href": "/newsletter"
+    }
+  ],
+  "wire": {
+    "react": [
+      {
+        "file": "src/features/registry.tsx",
+        "inserts": [
+          {
+            "anchor": "// brotea:imports",
+            "line": "import { newsletter } from './newsletter/route';"
+          },
+          {
+            "anchor": "// brotea:register",
+            "line": "  newsletter,"
+          }
+        ]
+      }
+    ],
+    "astro": [
+      {
+        "file": "src/components/Nav.astro",
+        "inserts": [
+          {
+            "anchor": "<!-- brotea:nav -->",
+            "line": "  <a href={localePath(locale, '/newsletter')}>{t(locale, 'newsletter.nav')}</a>"
+          }
+        ]
+      }
+    ]
+  }
+}

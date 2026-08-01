@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(psql:*)",
+      "Bash(scripts/db.sh:*)",
+      "Bash(/home/ubuntu/brotea/scripts/db.sh:*)",
+      "Bash(scripts/notify-telegram.sh:*)",
+      "Bash(/home/ubuntu/brotea/scripts/notify-telegram.sh:*)",
+      "Bash(mmdc:*)",
+      "Bash(gh:*)",
+      "Bash(git:*)",
+      "Bash(npm:*)",
+      "Bash(node:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./secrets/**)",
+      "Bash(rm -rf:*)",
+      "Bash(git push --force:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/ubuntu/brotea/scripts/guard-bash.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

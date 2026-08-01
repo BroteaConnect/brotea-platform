@@ -1,0 +1,15 @@
+{
+  "name": "project-slug-placeholder",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "node --test src/locales/*.test.mjs && astro build"
+  },
+  "dependencies": {
+    "astro": "^5.0.0"
+  }
+}

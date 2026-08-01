@@ -1,0 +1,21 @@
+# systemd unit for the Brotea orchestrator.
+# Install:
+#   sudo cp /home/ubuntu/brotea/orchestrator/brotea-orchestrator.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now brotea-orchestrator
+# Env: /etc/brotea/orchestrator.env (root 0600).
+[Unit]
+Description=Brotea orchestrator (BullMQ + Claude Code headless)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+Environment=HOME=/home/ubuntu
+WorkingDirectory=/home/ubuntu/brotea/orchestrator
+EnvironmentFile=/etc/brotea/orchestrator.env
+ExecStart=/usr/bin/node src/index.js
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,141 @@
+-- Brotea platform schema — DRAFT 2026-07-14
+-- Derived from the bootstrap mission spec (tables, state machines, department
+-- keys). Fields beyond the spec are the minimum needed by the six skills.
+-- Must be human-approved before being applied; rename to schema.sql on apply.
+
+begin;
+
+-- ---------- enums (state machines from the spec) ----------
+create type project_status as enum
+  ('idea','landing','requirements','development','production','archived');
+create type feature_status as enum
+  ('proposed','analyzing','awaiting_approval','approved','implementing',
+   'in_review','deployed','rejected');
+create type department as enum
+  ('projects','documentation','tools','deployments','alerts');
+create type deployment_env as enum ('staging','production');
+create type deployment_status as enum ('pending','running','succeeded','failed');
+create type approval_kind as enum ('feature','deployment');
+create type approval_decision as enum ('approved','rejected');
+create type roadmap_status as enum ('planned','in_progress','shipped');
+
+-- ---------- core ----------
+create table projects (
+  id          bigint generated always as identity primary key,
+  slug        text not null unique,
+  name        text not null,
+  status      project_status not null default 'idea',
+  repo_url    text,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create table users (                       -- Telegram allowlist
+  id           bigint generated always as identity primary key,
+  telegram_id  bigint not null unique,
+  username     text,
+  display_name text,
+  is_active    boolean not null default true,
+  created_at   timestamptz not null default now()
+);
+
+create table topics (                      -- project <-> Telegram nexus
+  id          bigint generated always as identity primary key,
+  topic_id    bigint not null unique,      -- Telegram forum thread id
+  project_id  bigint references projects(id) on delete cascade,
+  department  department,                  -- department topics have no project
+  title       text,
+  created_at  timestamptz not null default now(),
+  check (project_id is not null or department is not null)
+);
+
+create table requirements (                -- from the landing form
+  id           bigint generated always as identity primary key,
+  project_id   bigint not null references projects(id) on delete cascade,
+  content      text not null,
+  source       text not null default 'landing_form',
+  submitted_by text,
+  created_at   timestamptz not null default now()
+);
+
+create table features (
+  id          bigint generated always as identity primary key,
+  project_id  bigint not null references projects(id) on delete cascade,
+  title       text not null,
+  description text,
+  status      feature_status not null default 'proposed',
+  source      text not null default 'freeform', -- 'freeform' | 'template'
+  template_name text,                      -- feature-templates/<name> when source='template'
+  diagram_url text,                        -- set by analyze-feature
+  pr_url      text,                        -- set by implement-feature
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create table approvals (                   -- human decisions, never the agent
+  id          bigint generated always as identity primary key,
+  kind        approval_kind not null,
+  feature_id  bigint references features(id) on delete cascade,
+  project_id  bigint references projects(id) on delete cascade,
+  env         deployment_env,              -- for kind='deployment'
+  approved_by bigint not null references users(id),
+  decision    approval_decision not null,
+  note        text,
+  created_at  timestamptz not null default now(),
+  check (
+    (kind = 'feature'    and feature_id is not null) or
+    (kind = 'deployment' and project_id is not null and env is not null)
+  )
+);
+
+create table deployments (
+  id          bigint generated always as identity primary key,
+  project_id  bigint not null references projects(id) on delete cascade,
+  env         deployment_env not null,
+  status      deployment_status not null default 'pending',
+  url         text,
+  commit_sha  text,
+  created_at  timestamptz not null default now(),
+  finished_at timestamptz
+);
+
+create table documents (                   -- mirror of each repo's /docs
+  id          bigint generated always as identity primary key,
+  project_id  bigint not null references projects(id) on delete cascade,
+  feature_id  bigint references features(id) on delete set null,
+  path        text not null,
+  title       text,
+  summary     text,
+  updated_at  timestamptz not null default now(),
+  unique (project_id, path)
+);
+
+create table roadmap_items (               -- public roadmap, curated per project
+  id          bigint generated always as identity primary key,
+  project_id  bigint not null references projects(id) on delete cascade,
+  feature_id  bigint references features(id) on delete set null,
+  title       text not null,               -- curated public wording
+  description text,
+  status      roadmap_status not null default 'planned',
+  sort_order  int not null default 0,
+  is_public   boolean not null default true,
+  shipped_at  timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create table events (                      -- the black box; append-only
+  id         bigint generated always as identity primary key,
+  actor      text not null,                -- 'agent' | 'orchestrator' | 'human'
+  event_type text not null,                -- 'entity.action'
+  payload    jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index events_event_type_idx on events (event_type);
+create index events_created_at_idx on events (created_at);
+create index features_project_status_idx on features (project_id, status);
+create index topics_project_idx on topics (project_id);
+create index roadmap_items_public_idx on roadmap_items (project_id, is_public, sort_order);
+
+commit;

@@ -1,0 +1,164 @@
+# Platform state (last updated 2026-07-28)
+
+## Environment variables (persisted in ~/.bashrc and ~/.profile)
+DATABASE_URL (Supabase), TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
+COOLIFY_API_TOKEN. Never print them.
+
+## Services
+- brotea-bot.service — systemd, long-polling grammY bot, env from
+  /etc/brotea/bot.env (root 0600). Logs: journalctl -u brotea-bot.
+- Coolify 4.1.2 — http://localhost:8000, API /api/v1 (Bearer token).
+  Server uuid: l28ktf74sdnjqoi4f5y198xw (localhost).
+  Traefik proxy on 80/443 (coolify-proxy).
+
+## Telegram
+Supergroup "Brotea Agent Lab" (TELEGRAM_CHAT_ID env). Department topics:
+projects=15, documentation=16, tools=17, deployments=18, alerts=19
+(also in the topics table). One topic per project (topics.project_id).
+Bot UX (since 2026-07-28, see bot/README.md): natural language via @mention
+(button-confirmed), reply-to-bot edits features, inline buttons on
+announcements and /status; /approve removed (autonomous flow). Alerts can attach
+buttons: notify-telegram.sh -b "🔁 Reintentar|retry:<job_id>".
+
+## Domains / DNS
+VPS IPv4: 51.255.162.24. Wildcard *.brotea.dev → 51.255.162.24 configured
+2026-07-15; Let's Encrypt via coolify-proxy (Traefik). Production deploys
+are autonomous since 2026-07-21: no approvals row — the only gate is green CI.
+
+## Platform chassis services (Coolify project brotea-platform)
+- uptime-kuma 2.4: service uuid pv5vhghfx2ow6xv8jkbw1tce (app
+  ajt8dyw19pzyh1aq2um1ltjm), https://uptime.brotea.dev. Deployed
+  2026-07-28 (web-factory build-out F1). 14 monitors: all production
+  app URLs + api.brotea.dev + the chassis itself; Telegram alerts →
+  alerts topic (19), single notification id=2. Admin creds in
+  ~/.config/brotea/uptime-kuma.env (0600; never print). Manage via
+  socket.io only (no REST) — see memory/uptime-kuma-headless-ops.
+  Coolify 4.1.2 can't set service-app domains via API: update
+  service_applications.fqdn in the coolify-db postgres, then restart.
+- umami: service uuid eieuy4m75no2hnlbwh1zr85y (app
+  f8sqc51e3amj0e2q8t9ulnen), https://analytics.brotea.dev. Deployed
+  2026-07-28 (F1). REST API validated for C1 provisioning (login →
+  POST /api/websites → website_id). Login brotea-admin, creds in
+  ~/.config/brotea/umami.env; default admin password rotated to a
+  random throwaway. Health: /api/heartbeat.
+- glitchtip: service uuid y1262no83zvc4m26cup9t7sd (web app
+  fmmrt2cyuiwgo2r5clszusjm + worker + migrate + postgres + redis),
+  https://errors.brotea.dev. Deployed 2026-07-28 (F1). Superuser
+  brotea.xyz@gmail.com + all-scopes API token in
+  ~/.config/brotea/glitchtip.env. Org `brotea`, team `factory`; C1
+  provisioning validated (POST teams/{org}/{team}/projects → keys →
+  DSN). EMAIL_URL=consolemail:// until the F3 SMTP decision; user
+  registration closed. Health: /_health/.
+
+## Deployed apps (Coolify)
+- hola-mundo-landing: app uuid ewyr2ifizrqxxzqk7d6nxgzt, project uuid
+  o55440mfk4ddrlzltg35kden, https://hola-mundo.brotea.dev (production,
+  approval id=1). Repo: BroteaConnect/hola-mundo.
+- arbol-madre: app uuid hvfqejxggxd3ter6dcz4cy42, project uuid
+  yn22eybyq9op72crv36wzp8f, https://app.brotea.dev (production,
+  2026-07-28). Repo: BroteaConnect/arbol-madre. Brotea's living homepage
+  (tree of projects, data from api.brotea.dev/garden); final destination
+  brotea.dev once the OVH apex A record moves to the VPS.
+
+- f4-canary: app uuid rpk6vrz4v0pghp1v1baapfa6 (Coolify project f4-canary),
+  https://f4-canary.brotea.dev — the factory's standing canary (C3), shipped
+  from factory-templates/web on 2026-07-29. Repo BroteaConnect/f4-canary.
+  Not in the projects table on purpose (infra, not a client project).
+
+## Factory registry (since 2026-07-29, C3)
+- factories table: this machine is factory #1 (brotea-web-1, type web,
+  v1.0.0, layout /home/ubuntu/brotea); projects.factory_id links every
+  project to its factory. Manifest: factory-templates/web/brotea-factory.json;
+  chassis contract: factory-templates/_chassis/chassis.json;
+  instantiate with `node cli/brotea.mjs new-factory web <target>`.
+
+## Automation (since 2026-07-15)
+- requirements-api: https://api.brotea.dev (Coolify app g12nbqndot1teg7eafq8xegg,
+  repo BroteaConnect/brotea-requirements-api). All landing forms post to it
+  (F3, 2026-07-29); notifies each project's Telegram topic.
+- Outbound email (since 2026-07-29): Brevo SMTP relay
+  (smtp-relay.brevo.com:587, creds in ~/.config/brotea/brevo.env, sender
+  no-reply@brotea.dev). GlitchTip consumes it via EMAIL_URL with the
+  smtp+tls:// scheme — django-environ rejects submission:// and the
+  service crash-loops. Test tool: scripts/smtp-test.mjs <from> <to>.
+- Error alerts (since 2026-07-29): each GlitchTip project has a
+  'telegram-relay' alert rule (1 event / 5 min) whose webhook recipient
+  posts to https://api.brotea.dev/glitchtip-webhook?project=<slug>&secret=…
+  (secret: GLITCHTIP_WEBHOOK_SECRET in ~/.config/brotea/glitchtip.env and
+  in the requirements-api Coolify envs). The relay logs event
+  error.alerted and notifies the project's Telegram topic. New projects:
+  POST /api/0/projects/brotea/<slug>/alerts/ with that recipient.
+- C1 deploy-side (since 2026-07-29): scripts/provision-services.mjs
+  <slug> <domain> <app-uuid> reads the repo's brotea.json, provisions
+  Umami/GlitchTip, sets build-time envs and ensures a Kuma monitor
+  (scripts/kuma-monitor.mjs). The deploy skill runs it on every deploy.
+- Build packs: the whole fleet (11 apps + requirements-api) builds via
+  multi-stage Dockerfile since 2026-07-29 — nixpacks retired (images were
+  1–1.8 GB and deploys ~100 s; now 92–325 MB and ~22 s). When converting an
+  ex-static app, set application_settings.is_static=false and
+  applications.publish_directory=NULL first (see memory).
+- brotea-redis: compose/docker-compose.yml, password in /etc/brotea/redis.env.
+- brotea-orchestrator.service: scans DB → BullMQ → claude -p headless.
+  Pipeline: /idea → new-project; proposed → analyze; /approve → implement.
+  Env: /etc/brotea/orchestrator.env. Logs: journalctl -u brotea-orchestrator.
+
+## i18n (since 2026-07-31)
+- Every app the factory builds is bilingual from creation (en+es minimum,
+  policy in i18n/locales.json). Copy is data in the app's repo
+  (src/locales/<code>.json), compiled at build time; default language at /,
+  the rest at /<code>/. Adding a language is `brotea i18n add <code>` — data
+  only, RTL included. CI gate lives in the app
+  (src/locales/locales.test.mjs). Contract: docs/i18n-contract.md.
+- Legacy apps built before this keep their single language; retrofitting is a
+  normal feature PR per app (extract strings → dictionaries → [...lang] pages).
+
+## Scheduled jobs (since 2026-07-30)
+- scripts/run-jobs.mjs, hourly cron at :05 (ubuntu crontab, same
+  ~/.config/brotea/backup.env; log /home/ubuntu/backups/jobs.log). ONE cron
+  entry for the whole fleet: a project gets scheduled automation by dropping
+  a module in its own repo at jobs/*.mjs — nothing to wire per project.
+- Job contract (a plain ES module, no dependencies):
+    export const when = { daily: '09:00' }   // or { hourly: true }, + dow / grace
+    export async function run(ctx)           // ctx = { pb, notify, event, log, now, slug }
+  ctx.pb is an authenticated superuser PocketBase client shaped like the
+  official SDK (pb.collection(x).getFullList()), from
+  ~/.config/brotea/pb-<slug>.env; ctx.notify(text) sends HTML to the
+  project's own Telegram topic (topics table, resolved by projects.slug);
+  ctx.event(type, payload) inserts into events. `export const job = {...}`
+  is also accepted.
+- Guarantees the chassis gives so job code stays dumb: at most one run per
+  due window (guard = a scheduled_job.ran row, NOT a state file); failures
+  isolated per job + scheduled_job.failed + alert to topic 19 + non-zero
+  exit; a job that failed 3 times today is skipped without further alerts
+  (max-3-retries rule); a daily job missed while the host was down only runs
+  inside its grace window (6 h default) — a 09:00 agenda at 23:00 is noise.
+  Event namespace is scheduled_job.* on purpose: the orchestrator already
+  writes its own job.ran/job.failed rows.
+- Only main checkouts are scanned (projects/<slug>/jobs), never a worktree:
+  what runs in production is what was merged. Use
+  `--jobs-dir <worktree>/jobs --slug <slug> --dry-run --force` to test first;
+  `--list` explains what is due and why.
+- First consumer: inmobiliaria (agenda 09:00, resumen 20:00 — see that
+  repo's docs/jobs.md and its `jobs` skill).
+
+## Backups (since 2026-07-29)
+- scripts/backup-chassis.mjs, nightly cron 04:00 (ubuntu crontab; env in
+  ~/.config/brotea/backup.env, values single-quoted — unquoted sourcing
+  breaks on special chars). Targets discovered dynamically: every
+  PocketBase (safe API backup), postgres-*/postgresql-* service DBs,
+  coolify-db, platform DB (pg_dump 17 — server is PG 17), Kuma sqlite,
+  credential files. Destination /home/ubuntu/backups/<date>, 7-day
+  retention, integrity-verified on first run, Telegram alert (topic 19)
+  on failure, chassis.backup_completed event on success. NOT off-site
+  yet — needs an object-storage bucket.
+
+## Known gaps
+- mermaid renders need: mmdc -p scripts/puppeteer-config.json.
+- Rotate credentials that transited chat: Supabase password, bot token,
+  Coolify API token (a fragment leaked again 2026-07-29 in a shell error
+  while debugging backup.env), Kuma/Umami/team/Brevo passwords, CRM demo
+  password. Scoped DB role for the agent still pending.
+- deploy skill not yet automated end-to-end (Coolify app creation is
+  manual/agent-driven; see hola-mundo pattern in this doc).
+- Platform code in git: requirements-api and bot/ (local repo, no remote
+  yet); orchestrator/ still pending.

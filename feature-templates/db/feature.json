@@ -1,0 +1,36 @@
+{
+  "name": "db",
+  "version": "1.0.0",
+  "description": "Per-app PocketBase backend — auth, collections, file storage and realtime, consumed through a dependency-free browser client (src/lib/pb.ts).",
+  "requires": [],
+  "provides": ["db", "auth"],
+  "stacks": ["react", "astro"],
+  "env": [],
+  "services": [
+    {
+      "name": "pocketbase",
+      "resource": "instance",
+      "env": [
+        { "key": "PUBLIC_PB_URL", "from": "url", "build": true }
+      ]
+    }
+  ],
+  "wire": {
+    "react": [
+      {
+        "file": "index.html",
+        "inserts": [
+          { "anchor": "<!-- brotea:head -->", "line": "    <meta name=\"pb-url\" content=\"%PUBLIC_PB_URL%\" />" }
+        ]
+      }
+    ],
+    "astro": [
+      {
+        "file": "src/layouts/Layout.astro",
+        "inserts": [
+          { "anchor": "<!-- brotea:head -->", "line": "    <meta name=\"pb-url\" content={import.meta.env.PUBLIC_PB_URL} />" }
+        ]
+      }
+    ]
+  }
+}
