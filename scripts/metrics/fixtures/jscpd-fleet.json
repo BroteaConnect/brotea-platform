@@ -1,0 +1,1098 @@
+{
+ "statistics": {
+  "total": {
+   "lines": 8663,
+   "tokens": 89366,
+   "sources": 147,
+   "clones": 48,
+   "duplicatedLines": 2272,
+   "duplicatedTokens": 25774,
+   "percentage": 26.23,
+   "percentageTokens": 28.84,
+   "newDuplicatedLines": 0,
+   "newClones": 0
+  }
+ },
+ "duplicates": [
+  {
+   "format": "markup",
+   "lines": 11,
+   "fragment": "geSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME =",
+   "tokens": 129,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/rafael-news/src/pages/[...lang]/index.astro",
+    "start": 18,
+    "end": 28,
+    "startLoc": {
+     "line": 18,
+     "column": 1,
+     "position": 950
+    },
+    "endLoc": {
+     "line": 28,
+     "column": 25,
+     "position": 1079
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 20,
+    "end": 30,
+    "startLoc": {
+     "line": 20,
+     "column": 1,
+     "position": 1008
+    },
+    "endLoc": {
+     "line": 30,
+     "column": 5,
+     "position": 1137
+    }
+   }
+  },
+  {
+   "format": "markup",
+   "lines": 88,
+   "fragment": "a.env.PUBLIC_REQUIREMENTS_ENDPOINT ?? '';\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{PROJECT_NAME}</title>\n    <meta name=\"description\" content={t(locale, 'hero.tagline')} />\n    {alternates(i18nPath).map((a) => (\n      <link rel=\"alternate\" hreflang={a.hreflang} href={abs(a.href)} />\n    ))}\n    <link rel=\"alternate\" hreflang=\"x-default\" href={abs(localePath(locale, i18nPath))} />\n    <!-- brotea:head -->\n    <script is:inline defer src={import.meta.env.PUBLIC_UMAMI_SRC} data-website-id={import.meta.env.PUBLIC_UMAMI_WEBSITE_ID}></script>\n      <script is:inline defer id=\"brotea-errors\" src=\"/brotea-errors.js\" data-dsn={import.meta.env.PUBLIC_GLITCHTIP_DSN}></script>\n  </head>\n  <body>\n    <header class=\"lang-bar\"><LanguageSwitcher locale={locale} /></header>\n    <main>\n      <section class=\"hero\">\n        <h1>{PROJECT_NAME}</h1>\n        <p>{t(locale, 'hero.tagline')}</p>\n      </section>\n\n      <section class=\"form-card\">\n        <h2>{t(locale, 'form.title')}</h2>\n        <p>{t(locale, 'form.subtitle')}</p>\n        <form\n          id=\"requirements-form\"\n          data-endpoint={ENDPOINT}\n          data-project={PROJECT_SLUG}\n          data-msg-disabled={t(locale, 'form.disabled')}\n          data-msg-sending={t(locale, 'form.sending')}\n          data-msg-thanks={t(",
+   "tokens": 352,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/rafael-news/src/pages/[...lang]/index.astro",
+    "start": 31,
+    "end": 118,
+    "startLoc": {
+     "line": 31,
+     "column": 3,
+     "position": 1132
+    },
+    "endLoc": {
+     "line": 118,
+     "column": 8,
+     "position": 1484
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 30,
+    "end": 117,
+    "startLoc": {
+     "line": 30,
+     "column": 3,
+     "position": 1137
+    },
+    "endLoc": {
+     "line": 117,
+     "column": 8,
+     "position": 1489
+    }
+   }
+  },
+  {
+   "format": "javascript",
+   "lines": 29,
+   "fragment": "ort LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Rafael Ojeda News';\nconst PROJECT_SLUG = 'rafael-news';\nconst PROJECT_DESCRIPTION = 'Personal brand and news hub for Rafael Ojeda, featuring his YouTube videos.';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT ?? '';\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{PROJECT_NAME}</title>\n    <meta name=\"description\" content={t(locale, 'hero.tagline')} />\n    {alternates(i18nPath).",
+   "tokens": 316,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/rafael-news/src/pages/[...lang]/index.astro",
+    "start": 71,
+    "end": 99,
+    "startLoc": {
+     "line": 71,
+     "column": 7,
+     "position": 179
+    },
+    "endLoc": {
+     "line": 99,
+     "column": 10,
+     "position": 495
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 70,
+    "end": 98,
+    "startLoc": {
+     "line": 70,
+     "column": 7,
+     "position": 187
+    },
+    "endLoc": {
+     "line": 98,
+     "column": 10,
+     "position": 503
+    }
+   }
+  },
+  {
+   "format": "typescript",
+   "lines": 9,
+   "fragment": "---\nimport LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nim",
+   "tokens": 124,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/rafael-news/src/pages/[...lang]/index.astro",
+    "start": 2,
+    "end": 10,
+    "startLoc": {
+     "line": 2,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 10,
+     "column": 7,
+     "position": 124
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 2,
+    "end": 10,
+    "startLoc": {
+     "line": 2,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 10,
+     "column": 6,
+     "position": 124
+    }
+   }
+  },
+  {
+   "format": "markup",
+   "lines": 11,
+   "fragment": "witcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst ",
+   "tokens": 129,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/maria-landing-empresa-limpieza/src/pages/[...lang]/index.astro",
+    "start": 21,
+    "end": 31,
+    "startLoc": {
+     "line": 21,
+     "column": 1,
+     "position": 970
+    },
+    "endLoc": {
+     "line": 31,
+     "column": 8,
+     "position": 1099
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 20,
+    "end": 30,
+    "startLoc": {
+     "line": 20,
+     "column": 1,
+     "position": 1008
+    },
+    "endLoc": {
+     "line": 30,
+     "column": 5,
+     "position": 1137
+    }
+   }
+  },
+  {
+   "format": "markup",
+   "lines": 90,
+   "fragment": " PROJECT_NAME = 'María Limpieza del Hogar';\nconst PROJECT_SLUG = 'maria-landing-empresa-limpieza';\nconst PROJECT_DESCRIPTION = 'Empresa de limpieza del hogar: servicio profesional, de confianza y a tu medida.';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\n// Override at build time with PUBLIC_REQUIREMENTS_ENDPOINT if this site\n// should post elsewhere.\nconst DEFAULT_ENDPOINT = 'https://api.brotea.dev/requirements';\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT?.trim() || DEFAULT_ENDPOINT;\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{PROJECT_NAME}</title>\n    <meta name=\"description\" content={t(locale, 'hero.tagline')} />\n    {alternates(i18nPath).map((a) => (\n      <link rel=\"alternate\" hreflang={a.hreflang} href={abs(a.href)} />\n    ))}\n    <link rel=\"alternate\" hreflang=\"x-default\" href={abs(localePath(locale, i18nPath))} />\n      <script is:inline defer src={import.meta.env.PUBLIC_UMAMI_SRC} data-website-id={import.meta.env.PUBLIC_UMAMI_WEBSITE_ID}></script>\n      <script is:inline defer id=\"brotea-errors\" src=\"/brotea-errors.js\" data-dsn={import.meta.env.PUBLIC_GLITCHTIP_DSN}></script>\n  </head>\n  <body>\n    <header class=\"lang-bar\"><LanguageSwitcher locale={locale} /></header>\n    <main>\n      <section class=\"hero\">\n        <h1>{PROJECT_NAME}</h1>\n        <p>{t(locale, 'hero.tagline')}</p>\n      </section>\n\n      <section class=\"form-card\">\n        <h2>{t(locale, 'form.title')}</h2>\n        <p>{t(locale, 'form.subtitle')}</p>\n        <form\n          id=\"requirements-form\"\n ",
+   "tokens": 402,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/maria-landing-empresa-limpieza/src/pages/[...lang]/index.astro",
+    "start": 31,
+    "end": 120,
+    "startLoc": {
+     "line": 31,
+     "column": 7,
+     "position": 1099
+    },
+    "endLoc": {
+     "line": 120,
+     "column": 8,
+     "position": 1501
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/rafael-news/src/pages/[...lang]/index.astro",
+    "start": 29,
+    "end": 117,
+    "startLoc": {
+     "line": 29,
+     "column": 5,
+     "position": 1082
+    },
+    "endLoc": {
+     "line": 117,
+     "column": 8,
+     "position": 1489
+    }
+   }
+  },
+  {
+   "format": "css",
+   "lines": 13,
+   "fragment": "ort LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'María Limpieza del Hogar';\nconst PROJECT_SLUG = 'maria-landing-empresa-limpieza';\nconst PROJECT_DESCRIPTION = 'Empresa de limpieza del hogar: servicio profesional, de confianza y a tu medida.';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\n// Override at build time with PUBLIC_REQUIREMENTS_ENDPOINT if this site\n// should post elsewhere.\nconst DEFAULT_ENDPOINT = 'https://api.brotea.dev/requirements';\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT?.trim() || DEFAULT_ENDPOINT;\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />",
+   "tokens": 430,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/maria-landing-empresa-limpieza/src/pages/[...lang]/index.astro",
+    "start": 105,
+    "end": 117,
+    "startLoc": {
+     "line": 105,
+     "column": 7,
+     "position": 517
+    },
+    "endLoc": {
+     "line": 117,
+     "column": 63,
+     "position": 947
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 102,
+    "end": 114,
+    "startLoc": {
+     "line": 102,
+     "column": 7,
+     "position": 508
+    },
+    "endLoc": {
+     "line": 114,
+     "column": 63,
+     "position": 986
+    }
+   }
+  },
+  {
+   "format": "javascript",
+   "lines": 29,
+   "fragment": "ort LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'María Limpieza del Hogar';\nconst PROJECT_SLUG = 'maria-landing-empresa-limpieza';\nconst PROJECT_DESCRIPTION = 'Empresa de limpieza del hogar: servicio profesional, de confianza y a tu medida.';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\n// Override at build time with PUBLIC_REQUIREMENTS_ENDPOINT if this site\n// should post elsewhere.\nconst DEFAULT_ENDPOINT = 'https://api.brotea.dev/requirements';\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT?.trim() || DEFAULT_ENDPOINT;\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charse",
+   "tokens": 316,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/maria-landing-empresa-limpieza/src/pages/[...lang]/index.astro",
+    "start": 73,
+    "end": 101,
+    "startLoc": {
+     "line": 73,
+     "column": 7,
+     "position": 196
+    },
+    "endLoc": {
+     "line": 101,
+     "column": 10,
+     "position": 512
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 70,
+    "end": 98,
+    "startLoc": {
+     "line": 70,
+     "column": 7,
+     "position": 187
+    },
+    "endLoc": {
+     "line": 98,
+     "column": 10,
+     "position": 503
+    }
+   }
+  },
+  {
+   "format": "typescript",
+   "lines": 10,
+   "fragment": "---\nimport LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'María Limpieza del Ho",
+   "tokens": 135,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/maria-landing-empresa-limpieza/src/pages/[...lang]/index.astro",
+    "start": 2,
+    "end": 11,
+    "startLoc": {
+     "line": 2,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 11,
+     "column": 48,
+     "position": 135
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 2,
+    "end": 11,
+    "startLoc": {
+     "line": 2,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 11,
+     "column": 41,
+     "position": 135
+    }
+   }
+  },
+  {
+   "format": "markup",
+   "lines": 100,
+   "fragment": "geSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Landing';\nconst PROJECT_SLUG = 'landing';\nconst PROJECT_DESCRIPTION = 'Landing para Javier';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT ?? '';\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{PROJECT_NAME}</title>\n    <meta name=\"description\" content={t(locale, 'hero.tagline')} />\n    {alternates(i18nPath).map((a) => (\n      <link rel=\"alternate\" hreflang={a.hreflang} href={abs(a.href)} />\n    ))}\n    <link rel=\"alternate\" hreflang=\"x-default\" href={abs(localePath(locale, i18nPath))} />\n      <script is:inline defer src={import.meta.env.PUBLIC_UMAMI_SRC} data-website-id={import.meta.env.PUBLIC_UMAMI_WEBSITE_ID}></script>\n      <script is:inline defer id=\"brotea-errors\" src=\"/brotea-errors.js\" data-dsn={import.meta.env.PUBLIC_GLITCHTIP_DSN}></script>\n  </head>\n  <body>\n    <header class=\"lang-bar\"><LanguageSwitcher locale={locale} /></header>\n    <main>\n      <section class=\"hero\">\n        <h1>{PROJECT_NAME}</h1>\n        <p>{t(locale, 'hero.tagline')}</p>\n      </section>\n\n      <section class=\"form-card\">\n        <h2>{t(locale, 'form.title')}</h2>\n        <p>{t(locale, 'form.subtitle')}</p>\n        <form\n          id=\"requirements-form\"\n          data-endpoint={ENDPOINT}\n          data-project={PROJECT_SLUG}\n          data-msg-disabled={t(locale, 'form.disabled')}\n          data-msg-sending={t(locale, 'form.sending')}\n          data-msg-thanks={t(locale, 'form.thanks')}\n          data-msg-error={t(locale, 'form.erro",
+   "tokens": 531,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/landing/src/pages/[...lang]/index.astro",
+    "start": 18,
+    "end": 117,
+    "startLoc": {
+     "line": 18,
+     "column": 1,
+     "position": 950
+    },
+    "endLoc": {
+     "line": 117,
+     "column": 8,
+     "position": 1481
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 20,
+    "end": 117,
+    "startLoc": {
+     "line": 20,
+     "column": 1,
+     "position": 1008
+    },
+    "endLoc": {
+     "line": 117,
+     "column": 8,
+     "position": 1489
+    }
+   }
+  },
+  {
+   "format": "css",
+   "lines": 13,
+   "fragment": "ort LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Landing';\nconst PROJECT_SLUG = 'landing';\nconst PROJECT_DESCRIPTION = 'Landing para Javier';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT ?? '';\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{PROJECT_NAME}</title>\n    <meta name=\"description\" content={t(locale, 'hero.tagline')} />\n    {alternates(i18nPath).map((a) => (\n      <link rel=\"alternate\" hreflang={a.hreflang} href={abs(a.href)} />\n    ))}\n    <link rel=\"alternate\" hreflang=\"x-default\" href={abs(localeP",
+   "tokens": 430,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/landing/src/pages/[...lang]/index.astro",
+    "start": 102,
+    "end": 114,
+    "startLoc": {
+     "line": 102,
+     "column": 7,
+     "position": 500
+    },
+    "endLoc": {
+     "line": 114,
+     "column": 63,
+     "position": 930
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 102,
+    "end": 114,
+    "startLoc": {
+     "line": 102,
+     "column": 7,
+     "position": 508
+    },
+    "endLoc": {
+     "line": 114,
+     "column": 63,
+     "position": 986
+    }
+   }
+  },
+  {
+   "format": "javascript",
+   "lines": 29,
+   "fragment": "ort LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Landing';\nconst PROJECT_SLUG = 'landing';\nconst PROJECT_DESCRIPTION = 'Landing para Javier';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT ?? '';\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{PROJECT_NAME}</title>\n    <meta name=\"description\" content={t(locale, 'hero.tagline')} />\n    {alternates(i18nPath).map((a) => (\n      <link rel=\"alternate\" hreflang={a.hreflang} href={a",
+   "tokens": 316,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/landing/src/pages/[...lang]/index.astro",
+    "start": 70,
+    "end": 98,
+    "startLoc": {
+     "line": 70,
+     "column": 7,
+     "position": 179
+    },
+    "endLoc": {
+     "line": 98,
+     "column": 10,
+     "position": 495
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 70,
+    "end": 98,
+    "startLoc": {
+     "line": 70,
+     "column": 7,
+     "position": 187
+    },
+    "endLoc": {
+     "line": 98,
+     "column": 10,
+     "position": 503
+    }
+   }
+  },
+  {
+   "format": "typescript",
+   "lines": 10,
+   "fragment": "---\nimport LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Land",
+   "tokens": 135,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/landing/src/pages/[...lang]/index.astro",
+    "start": 2,
+    "end": 11,
+    "startLoc": {
+     "line": 2,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 11,
+     "column": 31,
+     "position": 135
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 2,
+    "end": 11,
+    "startLoc": {
+     "line": 2,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 11,
+     "column": 41,
+     "position": 135
+    }
+   }
+  },
+  {
+   "format": "markup",
+   "lines": 14,
+   "fragment": "le) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Hola Mundo';\nconst PROJECT_SLUG = 'hola-mundo';\nconst PROJECT_DESCRIPTION = 'Página web estática con emojis saludando 👋';\nconst GREETING_EMOJI = '\\u{1F44B}';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT ?? '';\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content",
+   "tokens": 180,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/hola-mundo/src/pages/[...lang]/index.astro",
+    "start": 23,
+    "end": 36,
+    "startLoc": {
+     "line": 23,
+     "column": 43,
+     "position": 1094
+    },
+    "endLoc": {
+     "line": 36,
+     "column": 29,
+     "position": 1274
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 24,
+    "end": 36,
+    "startLoc": {
+     "line": 24,
+     "column": 26,
+     "position": 1060
+    },
+    "endLoc": {
+     "line": 36,
+     "column": 29,
+     "position": 1184
+    }
+   }
+  },
+  {
+   "format": "markup",
+   "lines": 34,
+   "fragment": "    <link rel=\"alternate\" hreflang={a.hreflang} href={abs(a.href)} />\n    ))}\n    <link rel=\"alternate\" hreflang=\"x-default\" href={abs(localePath(locale, i18nPath))} />\n      <script is:inline defer src={import.meta.env.PUBLIC_UMAMI_SRC} data-website-id={import.meta.env.PUBLIC_UMAMI_WEBSITE_ID}></script>\n      <script is:inline defer id=\"brotea-errors\" src=\"/brotea-errors.js\" data-dsn={import.meta.env.PUBLIC_GLITCHTIP_DSN}></script>\n  </head>\n  <body>\n    <header class=\"lang-bar\"><LanguageSwitcher locale={locale} /></header>\n    <main>\n      <section class=\"hero\">\n        <h1>{PROJECT_NAME} <span role=\"img\" aria-label=\"waving hand\">{GREETING_EMOJI}</span></h1>\n        <p>{t(locale, 'hero.tagline')}</p>\n        <p><a href={localePath(locale, '/roadmap')}>{t(locale, 'roadmap.nav')} &rarr;</a></p>\n      </section>\n\n      <section class=\"form-card\">\n        <h2>{t(locale, 'form.title')}</h2>\n        <p>{t(locale, 'form.subtitle')}</p>\n        <form\n          id=\"requirements-form\"\n          data-endpoint={ENDPOINT}\n          data-project={PROJECT_SLUG}\n          data-msg-disabled={t(locale, 'form.disabled",
+   "tokens": 267,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/hola-mundo/src/pages/[...lang]/index.astro",
+    "start": 38,
+    "end": 71,
+    "startLoc": {
+     "line": 38,
+     "column": 90,
+     "position": 1324
+    },
+    "endLoc": {
+     "line": 71,
+     "column": 12,
+     "position": 1591
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 36,
+    "end": 69,
+    "startLoc": {
+     "line": 36,
+     "column": 39,
+     "position": 1200
+    },
+    "endLoc": {
+     "line": 69,
+     "column": 12,
+     "position": 1467
+    }
+   }
+  },
+  {
+   "format": "javascript",
+   "lines": 29,
+   "fragment": "ort LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Hola Mundo';\nconst PROJECT_SLUG = 'hola-mundo';\nconst PROJECT_DESCRIPTION = 'Página web estática con emojis saludando 👋';\nconst GREETING_EMOJI = '\\u{1F44B}';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT ?? '';\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{PROJECT_NAME} {GREETING_EMOJI}</title>\n    <meta name=\"description\" content={t(locale, 'hero.tagline')} />\n    {alternat",
+   "tokens": 316,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/hola-mundo/src/pages/[...lang]/index.astro",
+    "start": 79,
+    "end": 107,
+    "startLoc": {
+     "line": 79,
+     "column": 7,
+     "position": 188
+    },
+    "endLoc": {
+     "line": 107,
+     "column": 10,
+     "position": 504
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 70,
+    "end": 98,
+    "startLoc": {
+     "line": 70,
+     "column": 7,
+     "position": 187
+    },
+    "endLoc": {
+     "line": 98,
+     "column": 10,
+     "position": 503
+    }
+   }
+  },
+  {
+   "format": "typescript",
+   "lines": 10,
+   "fragment": "---\nimport LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Hola Mu",
+   "tokens": 135,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/hola-mundo/src/pages/[...lang]/index.astro",
+    "start": 2,
+    "end": 11,
+    "startLoc": {
+     "line": 2,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 11,
+     "column": 34,
+     "position": 135
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 2,
+    "end": 11,
+    "startLoc": {
+     "line": 2,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 11,
+     "column": 41,
+     "position": 135
+    }
+   }
+  },
+  {
+   "format": "markup",
+   "lines": 102,
+   "fragment": "ined public roadmap page: no Layout, no React island, no env vars.\n// It must work in bare landing-astro projects, so everything (markup, fetch\n// logic, styles) lives in this one file. The installer replaces the\n// placeholders below (the CLI copies files verbatim; substitution is the\n// agent's job, same as the stack-template placeholders).\nconst PROJECT_NAME = 'Borja';\nconst PROJECT_SLUG = 'borja';\nconst ENDPOINT = `https://api.brotea.dev/roadmap?project=${PROJECT_SLUG}`;\nimport '../../styles/theme.css';\nimport { dirOf, localePath, localePaths, t } from '../../lib/i18n';\n\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst COLUMNS = ['planned', 'in_progress', 'shipped'] as const;\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{t(locale, 'roadmap.title')} — {PROJECT_NAME}</title>\n    <meta name=\"description\" content={t(locale, 'roadmap.subtitle')} />\n  </head>\n  <body>\n    <main>\n      <section class=\"hero\">\n        <h1>{t(locale, 'roadmap.title')}</h1>\n        <p>{t(locale, 'roadmap.subtitle')}</p>\n        <p><a href={localePath(locale, '/')}>{t(locale, 'roadmap.back')}</a></p>\n      </section>\n\n      <!-- The client script is shared by every locale, so its runtime strings\n           trav",
+   "tokens": 308,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/borja/src/pages/[...lang]/roadmap.astro",
+    "start": 18,
+    "end": 119,
+    "startLoc": {
+     "line": 18,
+     "column": 1,
+     "position": 1126
+    },
+    "endLoc": {
+     "line": 119,
+     "column": 8,
+     "position": 1434
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/hola-mundo/src/pages/[...lang]/roadmap.astro",
+    "start": 18,
+    "end": 119,
+    "startLoc": {
+     "line": 18,
+     "column": 1,
+     "position": 1126
+    },
+    "endLoc": {
+     "line": 119,
+     "column": 8,
+     "position": 1434
+    }
+   }
+  },
+  {
+   "format": "css",
+   "lines": 18,
+   "fragment": "Self-contained public roadmap page: no Layout, no React island, no env vars.\n// It must work in bare landing-astro projects, so everything (markup, fetch\n// logic, styles) lives in this one file. The installer replaces the\n// placeholders below (the CLI copies files verbatim; substitution is the\n// agent's job, same as the stack-template placeholders).\nconst PROJECT_NAME = 'Borja';\nconst PROJECT_SLUG = 'borja';\nconst ENDPOINT = `https://api.brotea.dev/roadmap?project=${PROJECT_SLUG}`;\nimport '../../styles/theme.css';\nimport { dirOf, localePath, localePaths, t } from '../../lib/i18n';\n\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst COLUMNS = ['planned', 'in_progress', 'shipped'] as const;\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{t(locale, 'roadmap.title')} — {PROJECT_NAME}</title>\n    <meta name=\"description\" content={t(locale, 'roadmap.subtitle')} />\n  </head>\n  <body>\n    <main>\n      <section class=\"hero\">\n        <h1>{t(locale, 'roadmap.title')}</h1>\n        <p>{t(locale, 'roadmap.subtitle')}</p>\n        <p><a href={localePath(locale, '/')}>{t(locale, 'roadmap.back')}</a></p>\n      </section>\n\n      <!-- The client script is shared by every locale, so its runtime strings\n           travel as data-* attributes rendered server-side. -->\n      ",
+   "tokens": 482,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/borja/src/pages/[...lang]/roadmap.astro",
+    "start": 99,
+    "end": 116,
+    "startLoc": {
+     "line": 99,
+     "column": 7,
+     "position": 624
+    },
+    "endLoc": {
+     "line": 116,
+     "column": 47,
+     "position": 1106
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/hola-mundo/src/pages/[...lang]/roadmap.astro",
+    "start": 99,
+    "end": 116,
+    "startLoc": {
+     "line": 99,
+     "column": 7,
+     "position": 624
+    },
+    "endLoc": {
+     "line": 116,
+     "column": 47,
+     "position": 1106
+    }
+   }
+  },
+  {
+   "format": "javascript",
+   "lines": 42,
+   "fragment": "Self-contained public roadmap page: no Layout, no React island, no env vars.\n// It must work in bare landing-astro projects, so everything (markup, fetch\n// logic, styles) lives in this one file. The installer replaces the\n// placeholders below (the CLI copies files verbatim; substitution is the\n// agent's job, same as the stack-template placeholders).\nconst PROJECT_NAME = 'Borja';\nconst PROJECT_SLUG = 'borja';\nconst ENDPOINT = `https://api.brotea.dev/roadmap?project=${PROJECT_SLUG}`;\nimport '../../styles/theme.css';\nimport { dirOf, localePath, localePaths, t } from '../../lib/i18n';\n\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst COLUMNS = ['planned', 'in_progress', 'shipped'] as const;\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{t(locale, 'roadmap.title')} — {PROJECT_NAME}</title>\n    <meta name=\"description\" content={t(locale, 'roadmap.subtitle')} />\n  </head>\n  <body>\n    <main>\n      <section class=\"hero\">\n        <h1>{t(locale, 'roadmap.title')}</h1>\n        <p>{t(locale, 'roadmap.subtitle')}</p>\n        <p><a href={localePath(locale, '/')}>{t(locale, 'roadmap.back')}</a></p>\n      </section>\n\n      <!-- The client script is shared by every locale, so its runtime strings\n           travel as data-* attributes rendered server-side. -->\n      <section\n        id=\"roadmap\"\n        data-endpoint={ENDPOINT}\n        data-msg-error={t(locale, 'roadmap.error')}\n        data-msg-empty={t(locale, 'roadmap",
+   "tokens": 502,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/borja/src/pages/[...lang]/roadmap.astro",
+    "start": 54,
+    "end": 95,
+    "startLoc": {
+     "line": 54,
+     "column": 7,
+     "position": 117
+    },
+    "endLoc": {
+     "line": 95,
+     "column": 12,
+     "position": 619
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/hola-mundo/src/pages/[...lang]/roadmap.astro",
+    "start": 54,
+    "end": 95,
+    "startLoc": {
+     "line": 54,
+     "column": 7,
+     "position": 117
+    },
+    "endLoc": {
+     "line": 95,
+     "column": 12,
+     "position": 619
+    }
+   }
+  },
+  {
+   "format": "markup",
+   "lines": 20,
+   "fragment": "geSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Borja';\nconst PROJECT_SLUG = 'borja';\nconst PROJECT_DESCRIPTION = 'landing para Borja';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT ?? '';\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{PROJECT_NAME}</title>\n    <meta name=\"description\" cont",
+   "tokens": 247,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/borja/src/pages/[...lang]/index.astro",
+    "start": 18,
+    "end": 37,
+    "startLoc": {
+     "line": 18,
+     "column": 1,
+     "position": 969
+    },
+    "endLoc": {
+     "line": 37,
+     "column": 10,
+     "position": 1216
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 20,
+    "end": 37,
+    "startLoc": {
+     "line": 20,
+     "column": 1,
+     "position": 1008
+    },
+    "endLoc": {
+     "line": 37,
+     "column": 9,
+     "position": 1205
+    }
+   }
+  },
+  {
+   "format": "markup",
+   "lines": 83,
+   "fragment": "\"alternate\" hreflang={a.hreflang} href={abs(a.href)} />\n    ))}\n    <link rel=\"alternate\" hreflang=\"x-default\" href={abs(localePath(locale, i18nPath))} />\n      <script is:inline defer src={import.meta.env.PUBLIC_UMAMI_SRC} data-website-id={import.meta.env.PUBLIC_UMAMI_WEBSITE_ID}></script>\n      <script is:inline defer id=\"brotea-errors\" src=\"/brotea-errors.js\" data-dsn={import.meta.env.PUBLIC_GLITCHTIP_DSN}></script>\n  </head>\n  <body>\n    <header class=\"lang-bar\"><LanguageSwitcher locale={locale} /></header>\n    <main>\n      <section class=\"hero\">\n        <h1>{PROJECT_NAME}</h1>\n        <p>{t(locale, 'hero.tagline')}</p>\n        <p class=\"roadmap-link\"><a href={localePath(locale, '/roadmap')}>{t(locale, 'roadmap.nav')}</a></p>\n      </section>\n\n      <section class=\"form-card\">\n        <h2>{t(locale, 'form.title')}</h2>\n        <p>{t(locale, 'form.subtitle')}</p>\n        <form\n          id=\"requirements-form\"\n          data-endpoint={ENDPOINT}\n          data-project={PROJECT_SLUG}\n          data-msg-disabled={t(locale, 'form.disabled')}\n          data-msg-sending={t(locale, 'form.sending')}\n          data-msg-thanks={t(locale, 'form.thanks')}\n          data-msg-error={t(locale, 'form.error')}\n ",
+   "tokens": 292,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/borja/src/pages/[...lang]/index.astro",
+    "start": 37,
+    "end": 119,
+    "startLoc": {
+     "line": 37,
+     "column": 100,
+     "position": 1232
+    },
+    "endLoc": {
+     "line": 119,
+     "column": 8,
+     "position": 1524
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/hola-mundo/src/pages/[...lang]/index.astro",
+    "start": 38,
+    "end": 117,
+    "startLoc": {
+     "line": 38,
+     "column": 86,
+     "position": 1321
+    },
+    "endLoc": {
+     "line": 117,
+     "column": 8,
+     "position": 1489
+    }
+   }
+  },
+  {
+   "format": "javascript",
+   "lines": 29,
+   "fragment": "ort LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Borja';\nconst PROJECT_SLUG = 'borja';\nconst PROJECT_DESCRIPTION = 'landing para Borja';\n// Endpoint that receives requirement submissions (Brotea bot/orchestrator).\nconst ENDPOINT = import.meta.env.PUBLIC_REQUIREMENTS_ENDPOINT ?? '';\n---\n\n<html lang={locale} dir={dirOf(locale)}>\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{PROJECT_NAME}</title>\n    <meta name=\"description\" content={t(locale, 'hero.tagline')} />\n    {alternates(i18nPath).map((a) => (\n      <link rel=\"alternate\" hreflang={a.hreflang} href={abs(a.",
+   "tokens": 316,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/borja/src/pages/[...lang]/index.astro",
+    "start": 71,
+    "end": 99,
+    "startLoc": {
+     "line": 71,
+     "column": 7,
+     "position": 179
+    },
+    "endLoc": {
+     "line": 99,
+     "column": 10,
+     "position": 495
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 70,
+    "end": 98,
+    "startLoc": {
+     "line": 70,
+     "column": 7,
+     "position": 187
+    },
+    "endLoc": {
+     "line": 98,
+     "column": 10,
+     "position": 503
+    }
+   }
+  },
+  {
+   "format": "typescript",
+   "lines": 10,
+   "fragment": "---\nimport LanguageSwitcher from '../../components/LanguageSwitcher.astro';\nimport { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';\n\n// One file, every language: / (default locale) and /<code>/ for the rest.\nexport const getStaticPaths = localePaths;\nconst { locale } = Astro.props;\nconst i18nPath = stripLocale(Astro.url.pathname);\nconst abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : href);\nimport '../../styles/theme.css';\nconst PROJECT_NAME = 'Bo",
+   "tokens": 135,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/borja/src/pages/[...lang]/index.astro",
+    "start": 2,
+    "end": 11,
+    "startLoc": {
+     "line": 2,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 11,
+     "column": 29,
+     "position": 135
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 2,
+    "end": 11,
+    "startLoc": {
+     "line": 2,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 11,
+     "column": 41,
+     "position": 135
+    }
+   }
+  },
+  {
+   "format": "javascript",
+   "lines": 25,
+   "fragment": "ort '../styles/theme.css';\n// Self-contained public roadmap page: no Layout, no React island, no env vars.\n// It must work in bare landing-astro projects, so everything (markup, fetch\n// logic, styles) lives in this one file. The installer replaces the\n// placeholders below (the CLI copies files verbatim; substitution is the\n// agent's job, same as the stack-template placeholders).\nconst PROJECT_NAME = 'Toby';\nconst PROJECT_SLUG = 'toby';\nconst ENDPOINT = `https://api.brotea.dev/roadmap?project=${PROJECT_SLUG}`;\n---\n\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>Roadmap — {PROJECT_NAME}</title>\n    <meta name=\"description\" content={`Public roadmap for ${PROJECT_NAME}`} />\n  </head>\n  <body>\n    <main>\n      <section class=\"hero\">\n        <h1>Roadmap</h1>\n        <p>What we're building for {PROJECT_NAME} — and what has already shipped.</p>\n        <p><a href=\"/\">&larr; Back to home</a></p>\n      </section>\n\n      <section id=\"roadmap\" data-endpoint={ENDPOINT}>\n",
+   "tokens": 316,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/toby/src/pages/roadmap.astro",
+    "start": 48,
+    "end": 72,
+    "startLoc": {
+     "line": 48,
+     "column": 7,
+     "position": 47
+    },
+    "endLoc": {
+     "line": 72,
+     "column": 49,
+     "position": 363
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/hola-mundo/src/pages/[...lang]/roadmap.astro",
+    "start": 54,
+    "end": 78,
+    "startLoc": {
+     "line": 54,
+     "column": 7,
+     "position": 117
+    },
+    "endLoc": {
+     "line": 78,
+     "column": 34,
+     "position": 433
+    }
+   }
+  },
+  {
+   "format": "javascript",
+   "lines": 16,
+   "fragment": "        <p id=\"roadmap-status\" role=\"status\">Loading roadmap…</p>\n        <div class=\"columns\" hidden>\n          <div class=\"column\" data-status=\"planned\">\n            <h2>Planned</h2>\n            <ul></ul>\n          </div>\n          <div class=\"column\" data-status=\"in_progress\">\n            <h2>In progress</h2>\n            <ul></ul>\n          </div>\n          <div class=\"column\" data-status=\"shipped\">\n            <h2>Shipped</h2>\n            <ul></ul>\n          </div>\n        </div>\n      </section>\n    </main>\n\n    <script>\n     ",
+   "tokens": 166,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/toby/src/pages/roadmap.astro",
+    "start": 72,
+    "end": 87,
+    "startLoc": {
+     "line": 72,
+     "column": 49,
+     "position": 364
+    },
+    "endLoc": {
+     "line": 87,
+     "column": 99,
+     "position": 530
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/hola-mundo/src/pages/[...lang]/roadmap.astro",
+    "start": 78,
+    "end": 93,
+    "startLoc": {
+     "line": 78,
+     "column": 51,
+     "position": 438
+    },
+    "endLoc": {
+     "line": 93,
+     "column": 36,
+     "position": 604
+    }
+   }
+  },
+  {
+   "format": "javascript",
+   "lines": 12,
+   "fragment": "DPOINT?.trim() || DEFAULT_ENDPOINT;\n---\n\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{PROJECT_NAME}</title>\n    <meta name=\"description\" content={PROJECT_DESCRIPTION} />\n      <script is:inline defer src={import.meta.env.PUBLIC_UMAMI_SRC} data-website-id={import.meta.env.PUBLIC_UMAMI_WEBSITE_ID}></script>\n      <script is:inline defer id=\"brotea-errors\" src=\"/",
+   "tokens": 106,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/toby/src/pages/index.astro",
+    "start": 69,
+    "end": 80,
+    "startLoc": {
+     "line": 69,
+     "column": 43,
+     "position": 244
+    },
+    "endLoc": {
+     "line": 80,
+     "column": 78,
+     "position": 350
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/pages/[...lang]/index.astro",
+    "start": 80,
+    "end": 91,
+    "startLoc": {
+     "line": 80,
+     "column": 53,
+     "position": 319
+    },
+    "endLoc": {
+     "line": 91,
+     "column": 12,
+     "position": 425
+    }
+   }
+  },
+  {
+   "format": "typescript",
+   "lines": 117,
+   "fragment": "// i18n runtime — copied into every app as src/lib/i18n.ts by\n// `brotea new` / `brotea i18n sync`. GENERATED FILE: fix it in the factory\n// (i18n/runtime/i18n.ts) and re-sync, never here — same rule as theme.css.\n//\n// Zero dependencies. Works in Astro and in Vite/React because the dictionaries\n// are collected with import.meta.glob at BUILD time: adding a language is\n// dropping src/locales/<code>.json and listing it in config.json. Nothing to\n// import, no codegen, no runtime fetch — a static host serves it fine and the\n// crawler sees real translated HTML.\nimport config from '../locales/config.json';\n\nexport type Locale = string;\nexport type Vars = Record<string, string | number> & { count?: number };\n\n// eager glob: every dictionary is inlined in the bundle at build time\nconst mods = import.meta.glob('../locales/*.json', { eager: true }) as Record<string, unknown>;\nconst DICTS: Record<string, Record<string, string>> = {};\nfor (const [path, mod] of Object.entries(mods)) {\n  const code = path.slice(path.lastIndexOf('/') + 1, -'.json'.length);\n  if (code === 'config') continue;\n  DICTS[code] = ((mod as { default?: Record<string, string> }).default ?? mod) as Record<string, string>;\n}\n\nexport const LOCALES: Locale[] = config.locales;\nexport const DEFAULT_LOCALE: Locale = config.defaultLocale;\nexport const REQUIRED: Locale[] = config.required;\nexport const NATIVE: Record<string, string> = config.native;\n\nexport const isLocale = (v: unknown): v is Locale => typeof v === 'string' && LOCALES.includes(v);\nexport const dirOf = (locale: Locale): 'ltr' | 'rtl' =>\n  (config.dir as Record<string, 'ltr' | 'rtl'>)[locale] ?? 'ltr';\nexport const intlOf = (locale: Locale): string =>\n  (config.intl as Record<string, string>)[locale] ?? locale;\n\nconst interpolate = (s: string, vars: Vars) =>\n  s.replace(/\\{(\\w+)\\}/g, (_, k: string) => (vars[k] != null ? String(vars[k]) : `{${k}}`));\n\n/**\n * Translate `key` for `locale`.\n * - `vars.count` selects a plural form via Intl.PluralRules: the dictionary\n *   holds `key.one` / `key.other` (and `.few` / `.many` for the languages that\n *   need them — the rule name comes from Intl, so a new language needs no code).\n * - A key missing in `locale` falls back to the default locale, then to the key\n *   itself. Never throws: a broken string must not take a page down.\n */\nexport function t(locale: Locale, key: string, vars?: Vars): string {\n  const dict = DICTS[locale] ?? {};\n  const base = DICTS[DEFAULT_LOCALE] ?? {};\n  // An EMPTY value counts as missing, not as \"translated to nothing\": that is\n  // exactly what a language being translated looks like (`brotea i18n add`\n  // creates the keys empty), and `??` alone would happily render blanks.\n  const pick = (d: Record<string, string>, k: string) => {\n    const v = d[k];\n    return v != null && String(v).trim() !== '' ? v : undefined;\n  };\n  let raw: string | undefined;\n  if (vars && typeof vars.count === 'number') {\n    const rule = new Intl.PluralRules(intlOf(locale)).select(vars.count);\n    raw = pick(dict, `${key}.${rule}`) ?? pick(dict, `${key}.other`)\n      ?? pick(base, `${key}.${rule}`) ?? pick(base, `${key}.other`);\n  }\n  raw ??= pick(dict, key) ?? pick(base, key);\n  if (raw == null) {\n    if (import.meta.env?.DEV) console.warn(`[i18n] missing key '${key}' (${locale})`);\n    return key;\n  }\n  return vars ? interpolate(raw, vars) : raw;\n}\n\n/** Bind t() to a locale — `const _ = tt(locale); _('nav.home')`. */\nexport const tt = (locale: Locale) => (key: string, vars?: Vars) => t(locale, key, vars);\n\n// -- URLs ---------------------------------------------------------------------\n// The default locale is unprefixed ('/'), every other locale lives under\n// '/<code>/'. Retrofitting a live site therefore never changes its URLs.\nexport function localePath(locale: Locale, path = '/'): string {\n  const clean = `/${String(path).replace(/^\\/+/, '')}`;\n  if (locale === DEFAULT_LOCALE) return clean;\n  return clean === '/' ? `/${locale}/` : `/${locale}${clean}`;\n}\n\n/** The locale a pathname belongs to (default when there is no prefix). */\nexport function localeFromPath(pathname: string): Locale {\n  const seg = pathname.split('/').filter(Boolean)[0];\n  return isLocale(seg) && seg !== DEFAULT_LOCALE ? seg : DEFAULT_LOCALE;\n}\n\n/** The same pathname without its locale prefix ('/en/precios' → '/precios'). */\nexport function stripLocale(pathname: string): string {\n  const parts = pathname.split('/').filter(Boolean);\n  if (isLocale(parts[0])) parts.shift();\n  return `/${parts.join('/')}`;\n}\n\n/**\n * Astro pages live at `src/pages/[...lang]/<page>.astro` and do\n * `export const getStaticPaths = localePaths;` — one line, and adding a\n * language to config.json generates its pages with no new files.\n */\nexport const localePaths = () => LOCALES.map((locale) => ({\n  params: { lang: locale === DEFAULT_LOCALE ? undefined : locale },\n  props: { locale },\n}));\n\n/** hreflang alternates for <head> — every locale, plus x-default. */\nexport const alternates = (path = '/') =>\n  LOCALES.map((locale) => ({ locale, href: localePath(locale, path), hreflang: locale }));\n\n// -- Intl formatting ----------------------------------------------------------\n// Here so no app hand-rolls number/date/currency formatting per locale again.\nexport const fmtNumber = (locale: Locale, n: number, o?: Intl.NumberFormatOptions) =>\n  new Intl.NumberFormat(intlOf(locale), o).format(n);\nexport const fmtMoney = (locale: Locale, n: number, currency: string) =>\n  new Intl.NumberFormat(intlOf(locale), { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);\nexport const fmtDate = (locale: Locale, d: Date | string | number,\n  o: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }) =>\n  new Intl.DateTimeFormat(intlOf(locale), o).format(new Date(d));",
+   "tokens": 1574,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/rafael-news/src/lib/i18n.ts",
+    "start": 1,
+    "end": 117,
+    "startLoc": {
+     "line": 1,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 117,
+     "column": 66,
+     "position": 1574
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/lib/i18n.ts",
+    "start": 1,
+    "end": 117,
+    "startLoc": {
+     "line": 1,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 117,
+     "column": 66,
+     "position": 1574
+    }
+   }
+  },
+  {
+   "format": "css",
+   "lines": 21,
+   "fragment": "\n// LanguageSwitcher.astro — GENERATED by `brotea new` / `brotea i18n sync`\n// from i18n/runtime/LanguageSwitcher.astro. Fix it in the factory, not here.\n//\n// Links to the SAME page in every shipped locale (so switching language never\n// throws the visitor back to the home page). Styled only in theme tokens.\nimport { LOCALES, NATIVE, localePath, stripLocale, t } from '../lib/i18n';\ninterface Props { loca",
+   "tokens": 148,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/rafael-news/src/components/LanguageSwitcher.astro",
+    "start": 25,
+    "end": 45,
+    "startLoc": {
+     "line": 25,
+     "column": 3,
+     "position": 80
+    },
+    "endLoc": {
+     "line": 45,
+     "column": 4,
+     "position": 228
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/components/LanguageSwitcher.astro",
+    "start": 25,
+    "end": 45,
+    "startLoc": {
+     "line": 25,
+     "column": 3,
+     "position": 80
+    },
+    "endLoc": {
+     "line": 45,
+     "column": 4,
+     "position": 228
+    }
+   }
+  },
+  {
+   "format": "typescript",
+   "lines": 117,
+   "fragment": "// i18n runtime — copied into every app as src/lib/i18n.ts by\n// `brotea new` / `brotea i18n sync`. GENERATED FILE: fix it in the factory\n// (i18n/runtime/i18n.ts) and re-sync, never here — same rule as theme.css.\n//\n// Zero dependencies. Works in Astro and in Vite/React because the dictionaries\n// are collected with import.meta.glob at BUILD time: adding a language is\n// dropping src/locales/<code>.json and listing it in config.json. Nothing to\n// import, no codegen, no runtime fetch — a static host serves it fine and the\n// crawler sees real translated HTML.\nimport config from '../locales/config.json';\n\nexport type Locale = string;\nexport type Vars = Record<string, string | number> & { count?: number };\n\n// eager glob: every dictionary is inlined in the bundle at build time\nconst mods = import.meta.glob('../locales/*.json', { eager: true }) as Record<string, unknown>;\nconst DICTS: Record<string, Record<string, string>> = {};\nfor (const [path, mod] of Object.entries(mods)) {\n  const code = path.slice(path.lastIndexOf('/') + 1, -'.json'.length);\n  if (code === 'config') continue;\n  DICTS[code] = ((mod as { default?: Record<string, string> }).default ?? mod) as Record<string, string>;\n}\n\nexport const LOCALES: Locale[] = config.locales;\nexport const DEFAULT_LOCALE: Locale = config.defaultLocale;\nexport const REQUIRED: Locale[] = config.required;\nexport const NATIVE: Record<string, string> = config.native;\n\nexport const isLocale = (v: unknown): v is Locale => typeof v === 'string' && LOCALES.includes(v);\nexport const dirOf = (locale: Locale): 'ltr' | 'rtl' =>\n  (config.dir as Record<string, 'ltr' | 'rtl'>)[locale] ?? 'ltr';\nexport const intlOf = (locale: Locale): string =>\n  (config.intl as Record<string, string>)[locale] ?? locale;\n\nconst interpolate = (s: string, vars: Vars) =>\n  s.replace(/\\{(\\w+)\\}/g, (_, k: string) => (vars[k] != null ? String(vars[k]) : `{${k}}`));\n\n/**\n * Translate `key` for `locale`.\n * - `vars.count` selects a plural form via Intl.PluralRules: the dictionary\n *   holds `key.one` / `key.other` (and `.few` / `.many` for the languages that\n *   need them — the rule name comes from Intl, so a new language needs no code).\n * - A key missing in `locale` falls back to the default locale, then to the key\n *   itself. Never throws: a broken string must not take a page down.\n */\nexport function t(locale: Locale, key: string, vars?: Vars): string {\n  const dict = DICTS[locale] ?? {};\n  const base = DICTS[DEFAULT_LOCALE] ?? {};\n  // An EMPTY value counts as missing, not as \"translated to nothing\": that is\n  // exactly what a language being translated looks like (`brotea i18n add`\n  // creates the keys empty), and `??` alone would happily render blanks.\n  const pick = (d: Record<string, string>, k: string) => {\n    const v = d[k];\n    return v != null && String(v).trim() !== '' ? v : undefined;\n  };\n  let raw: string | undefined;\n  if (vars && typeof vars.count === 'number') {\n    const rule = new Intl.PluralRules(intlOf(locale)).select(vars.count);\n    raw = pick(dict, `${key}.${rule}`) ?? pick(dict, `${key}.other`)\n      ?? pick(base, `${key}.${rule}`) ?? pick(base, `${key}.other`);\n  }\n  raw ??= pick(dict, key) ?? pick(base, key);\n  if (raw == null) {\n    if (import.meta.env?.DEV) console.warn(`[i18n] missing key '${key}' (${locale})`);\n    return key;\n  }\n  return vars ? interpolate(raw, vars) : raw;\n}\n\n/** Bind t() to a locale — `const _ = tt(locale); _('nav.home')`. */\nexport const tt = (locale: Locale) => (key: string, vars?: Vars) => t(locale, key, vars);\n\n// -- URLs ---------------------------------------------------------------------\n// The default locale is unprefixed ('/'), every other locale lives under\n// '/<code>/'. Retrofitting a live site therefore never changes its URLs.\nexport function localePath(locale: Locale, path = '/'): string {\n  const clean = `/${String(path).replace(/^\\/+/, '')}`;\n  if (locale === DEFAULT_LOCALE) return clean;\n  return clean === '/' ? `/${locale}/` : `/${locale}${clean}`;\n}\n\n/** The locale a pathname belongs to (default when there is no prefix). */\nexport function localeFromPath(pathname: string): Locale {\n  const seg = pathname.split('/').filter(Boolean)[0];\n  return isLocale(seg) && seg !== DEFAULT_LOCALE ? seg : DEFAULT_LOCALE;\n}\n\n/** The same pathname without its locale prefix ('/en/precios' → '/precios'). */\nexport function stripLocale(pathname: string): string {\n  const parts = pathname.split('/').filter(Boolean);\n  if (isLocale(parts[0])) parts.shift();\n  return `/${parts.join('/')}`;\n}\n\n/**\n * Astro pages live at `src/pages/[...lang]/<page>.astro` and do\n * `export const getStaticPaths = localePaths;` — one line, and adding a\n * language to config.json generates its pages with no new files.\n */\nexport const localePaths = () => LOCALES.map((locale) => ({\n  params: { lang: locale === DEFAULT_LOCALE ? undefined : locale },\n  props: { locale },\n}));\n\n/** hreflang alternates for <head> — every locale, plus x-default. */\nexport const alternates = (path = '/') =>\n  LOCALES.map((locale) => ({ locale, href: localePath(locale, path), hreflang: locale }));\n\n// -- Intl formatting ----------------------------------------------------------\n// Here so no app hand-rolls number/date/currency formatting per locale again.\nexport const fmtNumber = (locale: Locale, n: number, o?: Intl.NumberFormatOptions) =>\n  new Intl.NumberFormat(intlOf(locale), o).format(n);\nexport const fmtMoney = (locale: Locale, n: number, currency: string) =>\n  new Intl.NumberFormat(intlOf(locale), { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);\nexport const fmtDate = (locale: Locale, d: Date | string | number,\n  o: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }) =>\n  new Intl.DateTimeFormat(intlOf(locale), o).format(new Date(d));",
+   "tokens": 1574,
+   "firstFile": {
+    "name": "/home/ubuntu/brotea/projects/maria-landing-empresa-limpieza/src/lib/i18n.ts",
+    "start": 1,
+    "end": 117,
+    "startLoc": {
+     "line": 1,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 117,
+     "column": 66,
+     "position": 1574
+    }
+   },
+   "secondFile": {
+    "name": "/home/ubuntu/brotea/projects/sam-self-cleaning-bottle/src/lib/i18n.ts",
+    "start": 1,
+    "end": 117,
+    "startLoc": {
+     "line": 1,
+     "column": 1,
+     "position": 0
+    },
+    "endLoc": {
+     "line": 117,
+     "column": 66,
+     "position": 1574
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,67 @@
+{
+  "default": {
+    "dup_pct": {
+      "max": 28.23,
+      "severity": "medium"
+    },
+    "cross_repo_clones": {
+      "max": 50,
+      "severity": "medium"
+    },
+    "dead_files": {
+      "max": 1,
+      "severity": "high"
+    },
+    "dead_exports": {
+      "max": 13,
+      "severity": "low"
+    },
+    "unlisted_deps": {
+      "max": 0,
+      "severity": "high"
+    },
+    "dep_cycles": {
+      "max": 0,
+      "severity": "high"
+    },
+    "dep_violations": {
+      "max": 0,
+      "severity": "high"
+    },
+    "type_coverage_pct": {
+      "min": 99.13,
+      "severity": "medium"
+    },
+    "largest_file_loc": {
+      "max": 721,
+      "severity": "low"
+    },
+    "theme_missing": {
+      "max": 0,
+      "severity": "high"
+    },
+    "theme_behind": {
+      "max": 0,
+      "severity": "medium"
+    },
+    "i18n_runtime_behind": {
+      "max": 0,
+      "severity": "medium"
+    },
+    "composer_behind": {
+      "max": 1,
+      "severity": "low"
+    },
+    "gate_missing_typecheck": {
+      "max": 1,
+      "severity": "medium"
+    },
+    "gate_missing_locales": {
+      "max": 0,
+      "severity": "high"
+    }
+  },
+  "repos": {},
+  "generated": "2026-08-01",
+  "note": "Generado por `measure-fleet.mjs --baseline`. El listón solo aprieta: al regenerar, una métrica que empeora NO afloja su límite."
+}

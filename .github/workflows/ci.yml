@@ -43,6 +43,12 @@ jobs:
             xargs -r -n1 node --check
           find . -name '*.sh' | xargs -r -n1 bash -n
 
+      # 2b. Los tests de la lógica pura (normalizadores de métricas y
+      #     presupuestos). Un test que nadie ejecuta no es un gate: hoy mismo un
+      #     script `typecheck` existía en un repo y CI no lo llamaba.
+      - name: Tests de la lógica pura
+        run: node --test scripts/metrics/*.test.mjs
+
       # 3. Catálogos. Valida CADA feature.json, theme.json y el catálogo de
       #    idiomas con los validadores reales del compositor.
       - name: Catálogos válidos

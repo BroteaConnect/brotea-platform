@@ -41,6 +41,8 @@ import { homedir } from 'node:os';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const PROJECTS = join(ROOT, 'projects');
 const ALERTS_TOPIC = '19';
+const TOOLS_TOPIC = '17';   // Herramientas: donde informan los jobs de plataforma
+const PLATFORM = '_platform';
 const TZ = 'Europe/Madrid';
 const MAX_FAILURES_PER_DAY = 3;
 const DEFAULT_GRACE_HOURS = 6;
@@ -179,6 +181,7 @@ const pbClient = (slug) => {
 
 // -- Telegram -----------------------------------------------------------------
 const topicFor = (slug) => {
+  if (slug === PLATFORM) return TOOLS_TOPIC;
   const r = rows(`SELECT t.topic_id FROM topics t JOIN projects p ON p.id = t.project_id WHERE p.slug = '${slug.replaceAll("'", "''")}' LIMIT 1`);
   return r.length ? r[0][0] : null;
 };
@@ -201,6 +204,16 @@ const discover = () => {
       .map((file) => ({ slug: onlySlug, file, path: join(dir, file) }));
   }
   const found = [];
+  // Jobs de PLATAFORMA: jobs/*.mjs en la raíz de la fábrica. Son trabajo del
+  // chasis (medir la flota, revisar caducidades) y no de un proyecto, así que
+  // avisan al topic de Herramientas en vez de al de un cliente.
+  const rootJobs = join(ROOT, 'jobs');
+  if (existsSync(rootJobs) && (!onlySlug || onlySlug === PLATFORM)) {
+    for (const file of readdirSync(rootJobs).sort()) {
+      if (!file.endsWith('.mjs') || file.endsWith('.test.mjs') || file === 'lib.mjs') continue;
+      found.push({ slug: PLATFORM, file, path: join(rootJobs, file) });
+    }
+  }
   for (const slug of readdirSync(PROJECTS).sort()) {
     const dir = join(PROJECTS, slug, 'jobs');
     if (!existsSync(dir)) continue;
