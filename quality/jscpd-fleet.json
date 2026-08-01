@@ -1,0 +1,27 @@
+{
+  "minLines": 8,
+  "minTokens": 50,
+  "reporters": [
+    "json"
+  ],
+  "absolute": true,
+  "gitignore": false,
+  "format": [
+    "astro",
+    "typescript",
+    "tsx",
+    "javascript",
+    "jsx"
+  ],
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/.astro/**",
+    "**/wt-*/**",
+    "**/*.test.*",
+    "**/analysis/**",
+    "**/public/**",
+    "**/*.md",
+    "**/package-lock.json"
+  ]
+}

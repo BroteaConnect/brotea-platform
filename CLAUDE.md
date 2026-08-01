@@ -15,6 +15,9 @@ written in Spanish.
 - templates/               base scaffolds (landing-astro, api-fastapi, web-next)
 - themes/ + i18n/          design tokens and locale catalog, both DATA
                            (docs/theme-contract.md, docs/i18n-contract.md)
+- quality/ + scripts/metrics/  fleet code metrics, budgets and the tools' shared
+                           config (docs/quality-metrics.md). `node
+                           scripts/measure-fleet.mjs` is READ-ONLY; it never fixes.
 - scripts/                 utilities (notify-telegram.sh <topic> <msg> [-b botones])
 - bot/ + orchestrator/     platform services (systemd; see bot/README.md)
 - compose/                 platform docker

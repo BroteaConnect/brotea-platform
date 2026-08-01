@@ -7,7 +7,8 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test scripts/metrics/*.test.mjs",
+    "metrics": "node scripts/measure-fleet.mjs"
   },
   "keywords": [],
   "author": "",
@@ -15,5 +16,11 @@
   "dependencies": {
     "nodemailer": "^9.0.3",
     "socket.io-client": "^4.8.3"
+  },
+  "devDependencies": {
+    "dependency-cruiser": "^16.10.4",
+    "jscpd": "^4.2.5",
+    "knip": "^5.88.1",
+    "type-coverage": "^2.30.1"
   }
 }
