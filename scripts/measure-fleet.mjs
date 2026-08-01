@@ -53,6 +53,7 @@ const METRIC_SPEC = {
   composer_behind: { direction: 'down', slack: 0, severity: 'low' },
   gate_missing_typecheck: { direction: 'down', slack: 0, severity: 'medium' },
   gate_missing_locales: { direction: 'down', slack: 0, severity: 'high' , absolute: true },
+  deployed_behind: { direction: 'down', slack: 0, severity: 'medium', absolute: true },
 };
 
 // -- args ---------------------------------------------------------------------
@@ -74,6 +75,24 @@ const catalog = {
   theme: JSON.parse(readFileSync(join(ROOT, 'themes/brotea/theme.json'), 'utf8')).version,
   i18nRuntime: JSON.parse(readFileSync(join(ROOT, 'i18n/locales.json'), 'utf8')).runtime,
   composer: (readFileSync(join(ROOT, 'cli/brotea.mjs'), 'utf8').match(/VERSION = '([^']+)'/) || [])[1],
+};
+
+// -- dominios de Coolify (una sola llamada, cacheada) -------------------------
+// El nombre de la app en Coolify es el slug o "<slug>-landing" (histórico).
+let domainsCache = null;
+const domainOf = (slug) => {
+  if (domainsCache === null) {
+    domainsCache = new Map();
+    try {
+      const out = sh('node', [join(ROOT, 'scripts/coolify-api.mjs'), 'GET', '/applications'],
+        { maxBuffer: 32 * 1024 * 1024 });
+      for (const app of JSON.parse(out.split('\n').slice(1).join('\n'))) {
+        const fqdn = (app.fqdn || '').split(',')[0].trim();
+        if (fqdn) domainsCache.set(app.name, fqdn);
+      }
+    } catch { /* sin Coolify: el colector lo reporta como hueco */ }
+  }
+  return domainsCache.get(slug) ?? domainsCache.get(`${slug}-landing`) ?? null;
 };
 
 // -- descubrimiento -----------------------------------------------------------
@@ -202,6 +221,32 @@ const collectors = {
     return { metrics: fromJscpd(JSON.parse(readFileSync(rep, 'utf8'))), notes: {} };
   },
 
+  // ¿La web sirve lo que está mergeado? Es la pregunta que el plano de control
+  // no puede responder: Coolify guarda git_commit_sha: "HEAD" y un despliegue
+  // fallido deja el contenedor anterior sirviendo, con CI verde y la fila de
+  // despliegue diciendo que fue bien. Solo lo distingue el sello que publica la
+  // propia app en /version.json.
+  deployed: ({ slug, kind, sha }) => {
+    if (kind !== 'project') return { skip: 'la plataforma no se despliega' };
+    const domain = domainOf(slug);
+    if (!domain) return { metrics: { deployed_behind: null }, notes: { deployed_behind: 'sin app en Coolify' } };
+    let stamp = null;
+    try {
+      const out = sh('curl', ['-s', '--max-time', '10', `${domain}/version.json`]);
+      stamp = JSON.parse(out);
+    } catch { /* 404 o JSON inválido: no hay sello */ }
+    if (!stamp?.commit) {
+      return { metrics: { deployed_behind: null },
+        notes: { deployed_behind: 'sin sello de build (pendiente de despliegue con stamp-and-deploy)' } };
+    }
+    const live = String(stamp.commit).slice(0, 12);
+    const merged = String(sha ?? '').slice(0, 12);
+    return {
+      metrics: { deployed_behind: live === merged ? 0 : 1 },
+      notes: live === merged ? {} : { deployed_behind: `sirve ${live}, en main ${merged} (fuente: ${stamp.source})` },
+    };
+  },
+
   conformance: ({ dir, kind }) => {
     if (kind !== 'project') return { skip: 'la plataforma no lleva lockfile de app' };
     const lockPath = join(dir, 'brotea.json');
@@ -229,7 +274,7 @@ for (const target of repos()) {
   if (repo.stale) repoNotes._checkout = `no se pudo aislar origin/main: ${repo.stale}`;
   for (const [name, fn] of Object.entries(collectors)) {
     try {
-      const r = fn(repo);
+      const r = fn({ ...repo, sha });
       if (r?.skip) { repoNotes[`_${name}`] = r.skip; continue; }
       Object.assign(metrics, r.metrics);
       Object.assign(repoNotes, r.notes);

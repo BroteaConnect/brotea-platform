@@ -89,6 +89,28 @@ no es una sensación de deuda, es la factura del próximo cambio: tocar ese
 formulario son ocho PRs. El arreglo es un brick `contact-form`, y ahora hay un
 número que dirá si funcionó.
 
+## El sello de build: «¿la web sirve lo que está mergeado?»
+
+Era el hueco que ninguna métrica tapaba. Coolify guarda `git_commit_sha: "HEAD"`
+—no un SHA— y **no pasa el commit como build-arg** (solo `COOLIFY_URL`,
+`COOLIFY_FQDN`, `COOLIFY_BRANCH`, `COOLIFY_RESOURCE_UUID`, comprobado en los logs
+de build). Así que el sello lo pone la fábrica, que sí sabe qué commit despliega:
+
+- `scripts/stamp-and-deploy.mjs <slug> <app-uuid>` es **el único camino de
+  despliegue**: pone `PUBLIC_BUILD_COMMIT` como variable de build, lanza el
+  despliegue y deja el evento `deploy.stamped`.
+- La app genera `public/version.json` en cada build (`quality/build-stamp.mjs`,
+  fichero generado) y lo publica en `/version.json`.
+- La métrica `deployed_behind` compara ese sello con `origin/main`.
+
+Por qué la app tiene que servirlo y no basta la BD: **un despliegue que falla
+deja el contenedor anterior sirviendo**, con CI en verde y la fila de despliegue
+diciendo que fue bien. Pasó el 2026-08-01 con maría-limpieza (`/` respondía 200
+con la versión vieja, `/en/` daba 404) y parecía un fallo de i18n. La única señal
+que distingue «desplegado» de «desplegado y surtiendo efecto» es un sello que
+responda la propia web. Si falta, la métrica es un **hueco** («sin sello de
+build»), nunca un 0.
+
 ## Trampas encontradas al construirlo (para quien lo toque)
 
 - **knip** resuelve las rutas de su config **relativas al fichero de config**,
@@ -101,3 +123,6 @@ número que dirá si funcionó.
   ignora `projects/`, así que con `true` no encuentra un solo fichero).
 - Sin `node_modules`, knip no puede juzgar dependencias y type-coverage no
   resuelve tipos: eso son huecos declarados, no ceros.
+- **`coolify-api.mjs` solo envía cuerpo si el argumento empieza por `@`**
+  (estilo curl): un JSON en línea se toma como filtro de campos y la petición
+  sale SIN cuerpo → `HTTP 422 {}`, un error vacío que no dice nada.

@@ -40,12 +40,18 @@ Arguments: `<slug> <env>` where env is staging or production.
    and log event deployment.no_lockfile.
    For GlitchTip projects, also wire the alert webhook to the project's
    Telegram topic (see docs/platform.md § error alerts).
-3. Trigger the deployment through the Coolify API for that application
-   (token comes from the environment, never printed).
-4. Poll deployment status; on failure retry at most 3 times for the same
-   error, then stop and notify.
-5. Verify the deployed URL responds (https://<slug>.brotea.dev) and — when
-   the lockfile declares build-time envs — that the served HTML actually
+3. Deploy with `node scripts/stamp-and-deploy.mjs <slug> <app-uuid>` — never
+   by calling /deploy directly. It stamps the commit it is about to deploy as
+   the build-time env PUBLIC_BUILD_COMMIT, so the app publishes
+   `/version.json` with the commit its bundle came from, and it records a
+   deploy.stamped event. That stamp is the ONLY signal that distinguishes
+   "deployed" from "deployed and actually serving": a failed build leaves the
+   previous container up, with green CI and a deployment row saying it went
+   fine (maría-limpieza, 2026-08-01). It polls the deployment itself.
+4. On failure retry at most 3 times for the same error, then stop and notify.
+5. Verify `<url>/version.json` reports the commit you deployed (that is the
+   proof the new bundle is live, not the old container), that the URL responds
+   and — when the lockfile declares build-time envs — that the served HTML actually
    carries the injected values (a missing Dockerfile ARG fails silently).
 
 ## Output
