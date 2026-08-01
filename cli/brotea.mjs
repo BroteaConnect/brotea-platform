@@ -13,6 +13,7 @@ import {
   readFileSync, writeFileSync, existsSync, readdirSync, statSync, cpSync, mkdirSync,
 } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'); // brotea/
@@ -21,6 +22,7 @@ const FEATURES = join(ROOT, 'feature-templates');
 const THEMES = join(ROOT, 'themes');
 const FACTORIES = join(ROOT, 'factory-templates');
 const I18N = join(ROOT, 'i18n');
+const QUALITY = join(ROOT, 'quality');
 const VERSION = '0.5.0'; // composer version, recorded in every brotea.json
 const DEFAULT_THEME = 'brotea';
 
@@ -509,6 +511,123 @@ function cmdI18n({ pos, opts }) {
   die(`unknown i18n subcommand '${sub}' (check|add|promote|sync)`);
 }
 
+// ---------------------------------------------------------------------------
+// Quality gate (quality/gate.json). El gate tiene que correr en el CI del
+// proyecto, donde la fábrica NO existe, así que se MATERIALIZA dentro del repo
+// —igual que el gate de i18n— y su versión queda en el lockfile para que la
+// flota se migre con la misma maquinaria que el tema y los idiomas.
+// ---------------------------------------------------------------------------
+const gateManifest = () => {
+  const p = join(QUALITY, 'gate.json');
+  if (!existsSync(p)) die(`missing quality gate manifest: ${p}`);
+  const g = readJson(p);
+  for (const k of ['name', 'version', 'materializes', 'test_script']) {
+    if (!g[k]) die(`invalid gate.json: missing '${k}'`);
+  }
+  return g;
+};
+
+const hashOf = (p) => (existsSync(p)
+  ? createHash('sha256').update(readFileSync(p)).digest('hex').slice(0, 12) : null);
+
+function applyQuality(appDir, brotea = null) {
+  const g = gateManifest();
+  const lock = brotea ?? (existsSync(join(appDir, 'brotea.json')) ? readJson(join(appDir, 'brotea.json')) : null);
+  if (!lock?.stack) die('no brotea.json with a `stack` — run `brotea i18n init` first or scaffold with `new`');
+  const kind = stackKind(lock.stack);
+
+  for (const m of g.materializes) {
+    const dest = join(appDir, m.to);
+    mkdirSync(dirname(dest), { recursive: true });
+    cpSync(join(QUALITY, m.from), dest);
+    log(`+ ${m.to}`);
+  }
+
+  // package.json: el script `test` ES el gate (lo que ejecuta CI), y prebuild
+  // sella también los builds locales.
+  const pkgPath = join(appDir, 'package.json');
+  const pkg = existsSync(pkgPath) ? readJson(pkgPath) : { scripts: {} };
+  pkg.scripts = pkg.scripts ?? {};
+  pkg.scripts.prebuild = 'node scripts/build-stamp.mjs';
+  pkg.scripts.test = g.test_script[kind] ?? g.test_script.astro;
+  const wantDev = g.dev_dependencies?.[kind] ?? {};
+  const added = [];
+  pkg.devDependencies = pkg.devDependencies ?? {};
+  for (const [dep, range] of Object.entries(wantDev)) {
+    if (!pkg.devDependencies[dep] && !pkg.dependencies?.[dep]) {
+      pkg.devDependencies[dep] = range;
+      added.push(dep);
+    }
+  }
+  writeJson(pkgPath, pkg);
+  log(`= package.json: test + prebuild${added.length ? ` · +devDeps ${added.join(', ')}` : ''}`);
+
+  // Dockerfile: el commit entra como build-arg en el ancla estándar
+  if (existsSync(join(appDir, 'Dockerfile'))) {
+    const df = readFileSync(join(appDir, 'Dockerfile'), 'utf8');
+    if (!df.includes('PUBLIC_BUILD_COMMIT')) {
+      wireBuildArg(appDir, 'PUBLIC_BUILD_COMMIT');
+      log('= Dockerfile: ARG/ENV PUBLIC_BUILD_COMMIT');
+    }
+  }
+
+  // Ignorados: el sello es generado, y `node_modules` SIN barra (con barra no
+  // casa un symlink, y así fue como un symlink versionado tumbó un despliegue).
+  const gi = join(appDir, '.gitignore');
+  let ig = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
+  if (/^node_modules\/$/m.test(ig)) ig = ig.replace(/^node_modules\/$/m, 'node_modules');
+  if (!ig.includes('public/version.json')) {
+    ig = `${ig.replace(/\n?$/, '\n')}# sello de build (generado en cada build)\npublic/version.json\n`;
+  }
+  writeFileSync(gi, ig);
+  if (!existsSync(join(appDir, '.dockerignore'))) {
+    writeFileSync(join(appDir, '.dockerignore'), 'node_modules\ndist\n.astro\n.git\n');
+    log('+ .dockerignore');
+  }
+
+  lock.quality = { version: g.version };
+  lock.composer = VERSION;
+  writeJson(join(appDir, 'brotea.json'), lock);
+  log(`✓ gate ${g.version} materializado`);
+  if (added.length) log(`  siguiente: \`npm install\` en la app para sincronizar package-lock (npm ci lo exige)`);
+}
+
+// Deriva: ¿está la app en la versión actual del gate y sus ficheros generados
+// intactos? Un fichero generado editado a mano es deriva silenciosa.
+function qualityCheck(appDir) {
+  const g = gateManifest();
+  const lockPath = join(appDir, 'brotea.json');
+  const lock = existsSync(lockPath) ? readJson(lockPath) : {};
+  let bad = 0;
+  const have = lock.quality?.version ?? null;
+  if (have !== g.version) { log(`  ✖ gate ${have ?? '(ninguno)'} · catálogo ${g.version}`); bad++; }
+  else log(`  ✓ gate ${have}`);
+  for (const m of g.materializes) {
+    const a = hashOf(join(appDir, m.to));
+    const b = hashOf(join(QUALITY, m.from));
+    if (a === null) { log(`  ✖ falta ${m.to}`); bad++; }
+    else if (a !== b) { log(`  ✖ ${m.to} difiere del catálogo (¿editado a mano?)`); bad++; }
+  }
+  const test = (existsSync(join(appDir, 'package.json')) ? readJson(join(appDir, 'package.json')).scripts?.test : '') ?? '';
+  const kind = stackKind(lock.stack ?? 'astro');
+  if (test !== (g.test_script[kind] ?? g.test_script.astro)) { log('  ✖ el script `test` no es el del gate'); bad++; }
+  return bad;
+}
+
+function cmdQuality({ pos, opts }) {
+  const sub = pos[0] || 'check';
+  const appDir = resolve(opts.app || process.cwd());
+  if (sub === 'sync') { applyQuality(appDir); return; }
+  if (sub === 'check') {
+    log(`quality gate · ${appDir}`);
+    const bad = qualityCheck(appDir);
+    if (bad) die(`${bad} problema(s) de gate`);
+    log('✓ conforme');
+    return;
+  }
+  die(`unknown quality subcommand '${sub}' (sync|check)`);
+}
+
 function cmdTheme({ pos, opts }) {
   const name = pos[0];
   if (!name) die(`usage: brotea theme <name> [--app <path>]. available: ${listThemes().join(', ')}`);
@@ -652,6 +771,7 @@ if (cmd === 'new') cmdNew({ pos, opts });
 else if (cmd === 'add') cmdAdd({ pos, opts });
 else if (cmd === 'theme') cmdTheme({ pos, opts });
 else if (cmd === 'i18n') cmdI18n({ pos, opts });
+else if (cmd === 'quality') cmdQuality({ pos, opts });
 else if (cmd === 'new-factory') cmdNewFactory({ pos, opts });
 else if (cmd === 'list') cmdList({ pos, opts });
 else log(`brotea — template factory
@@ -666,5 +786,7 @@ usage:
   brotea i18n add <locale> [--app <path>]      ship one more language
   brotea i18n promote <locale> [--app <path>]  make it required (CI blocks if it falls behind)
   brotea i18n sync [--app <path>]              re-copy the runtime + catalog metadata
+  brotea quality sync [--app <path>]           materializa el gate (CI, test, sello, Dockerfile)
+  brotea quality check [--app <path>]          ¿va la app en la versión del gate y sin editar lo generado?
   brotea new-factory <type> <target-dir>
   brotea list [stacks|features|themes|locales]`);

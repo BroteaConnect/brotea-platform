@@ -111,6 +111,27 @@ que distingue «desplegado» de «desplegado y surtiendo efecto» es un sello qu
 responda la propia web. Si falta, la métrica es un **hueco** («sin sello de
 build»), nunca un 0.
 
+## El gate como capacidad versionada
+
+`quality/gate.json` declara qué materializa el gate en cada app y con qué
+versión; `brotea quality sync` lo escribe dentro del repo (porque tiene que
+correr en el CI del proyecto, donde la fábrica no existe) y anota
+`quality: { version }` en el lockfile. Así la flota se migra con la misma
+maquinaria que el tema y los idiomas.
+
+Sobre lo que ya había, añade dos cosas que faltaban:
+
+- **`astro check` / `tsc --noEmit` en `npm test`** — ningún repo comprobaba tipos
+  en CI. La métrica `gate_missing_typecheck` lo decía en 16 medidas, y hoy mismo
+  `tsc` cazó una variable local que tapaba la función de traducción (solo porque
+  la ejecuté a mano).
+- **Un job que construye el Dockerfile real** y comprueba que la imagen contiene
+  el sitio. Producción no construye con `npm ci`: un symlink de `node_modules`
+  versionado tumbó un despliegue con CI en verde.
+
+`brotea quality check` compara los ficheros generados con el catálogo **por
+hash**: editar a mano el CI de un repo se detecta en vez de descubrirse.
+
 ## Trampas encontradas al construirlo (para quien lo toque)
 
 - **knip** resuelve las rutas de su config **relativas al fichero de config**,
