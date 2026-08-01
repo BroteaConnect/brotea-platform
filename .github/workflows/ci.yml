@@ -24,7 +24,9 @@ jobs:
           fail=0
           while IFS= read -r pat; do
             case "$pat" in ''|'#'*) continue ;; esac
-            hits=$(grep -rlE "$pat" . --exclude-dir=.git \
+            # -e: sin él, un patrón que empieza por '-' se toma como OPCIÓN de
+            # grep, el paso falla en silencio (|| true) y el check no corre.
+            hits=$(grep -rlE -e "$pat" . --exclude-dir=.git \
                      --exclude=secret-patterns.txt || true)
             if [ -n "$hits" ]; then
               echo "::error::patrón de credencial en: $hits"
