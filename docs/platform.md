@@ -102,6 +102,27 @@ are autonomous since 2026-07-21: no approvals row — the only gate is green CI.
   Pipeline: /idea → new-project; proposed → analyze; /approve → implement.
   Env: /etc/brotea/orchestrator.env. Logs: journalctl -u brotea-orchestrator.
 
+## Platform under version control (since 2026-08-01)
+- The factory root is a **private** repo: BroteaConnect/brotea-platform. Before
+  this, cli/, scripts/, orchestrator/ were in no repository at all and bot/ had
+  no remote — no history, no revert, and a disk failure lost the factory.
+- One monorepo, not one repo per component: a real change crosses several at
+  once (the i18n contract touched cli + i18n + templates + feature-templates +
+  docs + CLAUDE.md) and the C3 manifest already treats them as one unit.
+- Out of the repo on purpose: projects/ (own repos), requirements-api/ (own
+  repo, Coolify deploys from it), credentials, and
+  **.claude/settings.local.json** — the harness records approved commands
+  verbatim, so it accumulates inline credentials (that is how the platform DB
+  connection string first reached a commit; caught by the new CI scan).
+- CI (~1 min, no external actions): credential scan (patterns in
+  .github/secret-patterns.txt; prints file names, never the match), `node
+  --check` + `bash -n` over everything, every feature.json/theme.json/locale
+  catalog through the real validators, template dictionaries, and a composer
+  canary that scaffolds an app with features and asserts the lockfile.
+- **This working tree is production** for bot/ and orchestrator/ (systemd
+  WorkingDirectory): restart after changes, never `git clean -fdx` here (it
+  would delete the twelve project clones, all gitignored).
+
 ## i18n (since 2026-07-31)
 - Every app the factory builds is bilingual from creation (en+es minimum,
   policy in i18n/locales.json). Copy is data in the app's repo
