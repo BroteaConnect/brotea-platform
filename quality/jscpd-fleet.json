@@ -22,6 +22,12 @@
     "**/analysis/**",
     "**/public/**",
     "**/*.md",
-    "**/package-lock.json"
+    "**/package-lock.json",
+    "**/scripts/build-stamp.mjs",
+    "**/tsconfig.json",
+    "**/.github/**",
+    "**/src/lib/i18n.ts",
+    "**/src/locales/locales.test.mjs",
+    "**/src/components/LanguageSwitcher.*"
   ]
 }
