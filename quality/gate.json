@@ -1,22 +1,52 @@
 {
   "name": "quality-gate",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "El gate que toda app de la fábrica lleva dentro. Se materializa con `brotea quality sync` y su versión queda en brotea.json, así que la flota se migra con la misma maquinaria que el tema y los idiomas.",
   "principle": "El gate tiene que correr en el CI del proyecto, donde la fábrica NO existe: por eso se materializa dentro del repo en vez de invocarse desde fuera. Lo mismo que aprendimos con el gate de i18n.",
   "materializes": [
-    { "from": "build-stamp.mjs", "to": "scripts/build-stamp.mjs", "generated": true },
-    { "from": "gate-ci.yml", "to": ".github/workflows/ci.yml", "generated": true }
+    {
+      "from": "build-stamp.mjs",
+      "to": "scripts/build-stamp.mjs",
+      "generated": true
+    },
+    {
+      "from": "gate-ci.yml",
+      "to": ".github/workflows/ci.yml",
+      "generated": true
+    },
+    {
+      "from": "tsconfig.astro.json",
+      "to": "tsconfig.json",
+      "ifMissing": true,
+      "stacks": [
+        "astro"
+      ],
+      "why": "sin tsconfig no hay comprobación de tipos; semilla en `base`, la app lo endurece cuando quiera"
+    }
   ],
   "checks": [
-    { "id": "tests", "cmd": "npm test", "why": "sello de build + tests de la app + comprobación de tipos + build" },
-    { "id": "docker", "cmd": "docker build", "why": "producción construye con el Dockerfile, no con npm ci: verde en CI no era prueba de despliegue verde (symlink de node_modules, 2026-08-01)" }
+    {
+      "id": "tests",
+      "cmd": "npm test",
+      "why": "sello de build + tests de la app + comprobación de tipos + build"
+    },
+    {
+      "id": "docker",
+      "cmd": "docker build",
+      "why": "producción construye con el Dockerfile, no con npm ci: verde en CI no era prueba de despliegue verde (symlink de node_modules, 2026-08-01)"
+    }
   ],
   "test_script": {
     "astro": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs && astro check && astro build",
     "react": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs && tsc --noEmit && vite build"
   },
   "dev_dependencies": {
-    "astro": { "@astrojs/check": "^0.9.0", "typescript": "^5.6.0" },
-    "react": { "typescript": "^5.6.0" }
+    "astro": {
+      "@astrojs/check": "^0.9.0",
+      "typescript": "^5.6.0"
+    },
+    "react": {
+      "typescript": "^5.6.0"
+    }
   }
 }

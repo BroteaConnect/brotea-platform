@@ -1,11 +1,11 @@
 {
   "default": {
     "dup_pct": {
-      "max": 28.23,
+      "max": 21.42,
       "severity": "medium"
     },
     "cross_repo_clones": {
-      "max": 50,
+      "max": 39,
       "severity": "medium"
     },
     "dead_files": {
@@ -29,7 +29,7 @@
       "severity": "high"
     },
     "type_coverage_pct": {
-      "min": 99.13,
+      "min": 99.14,
       "severity": "medium"
     },
     "largest_file_loc": {
@@ -49,19 +49,23 @@
       "severity": "medium"
     },
     "composer_behind": {
-      "max": 1,
+      "max": 0,
       "severity": "low"
     },
     "gate_missing_typecheck": {
-      "max": 1,
+      "max": 0,
       "severity": "medium"
     },
     "gate_missing_locales": {
       "max": 0,
       "severity": "high"
+    },
+    "deployed_behind": {
+      "max": 0,
+      "severity": "medium"
     }
   },
   "repos": {},
-  "generated": "2026-08-01",
+  "generated": "2026-08-02",
   "note": "Generado por `measure-fleet.mjs --baseline`. El listón solo aprieta: al regenerar, una métrica que empeora NO afloja su límite."
 }

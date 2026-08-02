@@ -537,7 +537,12 @@ function applyQuality(appDir, brotea = null) {
   const kind = stackKind(lock.stack);
 
   for (const m of g.materializes) {
+    if (m.stacks && !m.stacks.includes(kind)) continue;
     const dest = join(appDir, m.to);
+    // `ifMissing`: semilla, no fichero generado. Se pone si falta y a partir de
+    // ahí es de la app — sobrescribir el tsconfig de quien ya lo tiene (y lo
+    // tiene en `strict`) sería aflojarle el listón sin avisar.
+    if (m.ifMissing && existsSync(dest)) { log(`= ${m.to} (ya existe, no se toca)`); continue; }
     mkdirSync(dirname(dest), { recursive: true });
     cpSync(join(QUALITY, m.from), dest);
     log(`+ ${m.to}`);
@@ -603,6 +608,8 @@ function qualityCheck(appDir) {
   if (have !== g.version) { log(`  ✖ gate ${have ?? '(ninguno)'} · catálogo ${g.version}`); bad++; }
   else log(`  ✓ gate ${have}`);
   for (const m of g.materializes) {
+    if (m.stacks && !m.stacks.includes(stackKind(lock.stack ?? 'astro'))) continue;
+    if (m.ifMissing) continue; // semilla: es de la app, su contenido no se compara
     const a = hashOf(join(appDir, m.to));
     const b = hashOf(join(QUALITY, m.from));
     if (a === null) { log(`  ✖ falta ${m.to}`); bad++; }
