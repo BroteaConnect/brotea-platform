@@ -1,0 +1,249 @@
+{
+  "$comment": "Editorial data model of the social-calendar brick (docs/social-factory-buildout.md §4.1). Applied from the factory root with: node scripts/pb-schema.mjs <slug> pb/schema.json. Additive: it never drops existing fields. Collection order matters — relation targets resolve by NAME against what already exists or was just created (brands → assets → posts → variants; `users` ships with every PocketBase). PocketBase >=0.23 does NOT create created/updated by itself, so both autodate fields are declared on every collection: without them there is nothing to sort by. Every select carries its `values` (a select without values accepts nothing) and every relation carries maxSelect:1 (without it PocketBase makes the field multi-value). Rules are declared explicitly because pb-schema.mjs sends all five on every PATCH and nulls the ones it is not given, which locks the app's own UI out of its data.",
+  "collections": [
+    {
+      "name": "brands",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "timezone",
+          "type": "text"
+        },
+        {
+          "name": "default_locale",
+          "type": "text"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": false
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": true
+        }
+      ],
+      "rules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      }
+    },
+    {
+      "name": "assets",
+      "fields": [
+        {
+          "name": "brand",
+          "type": "relation",
+          "collection": "brands",
+          "maxSelect": 1
+        },
+        {
+          "name": "file",
+          "type": "file",
+          "maxSelect": 1,
+          "maxSize": 104857600,
+          "thumbs": [
+            "600x400"
+          ]
+        },
+        {
+          "name": "kind",
+          "type": "select",
+          "maxSelect": 1,
+          "values": [
+            "image",
+            "video",
+            "audio",
+            "document"
+          ]
+        },
+        {
+          "name": "alt_text",
+          "type": "text"
+        },
+        {
+          "name": "checksum",
+          "type": "text"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": false
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": true
+        }
+      ],
+      "rules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      }
+    },
+    {
+      "name": "posts",
+      "fields": [
+        {
+          "name": "brand",
+          "type": "relation",
+          "collection": "brands",
+          "maxSelect": 1
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "body",
+          "type": "editor"
+        },
+        {
+          "name": "slot_at",
+          "type": "date"
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "maxSelect": 1,
+          "values": [
+            "draft",
+            "in_review",
+            "approved",
+            "scheduled",
+            "published",
+            "failed"
+          ]
+        },
+        {
+          "name": "approved_by",
+          "type": "relation",
+          "collection": "users",
+          "maxSelect": 1
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": false
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": true
+        }
+      ],
+      "rules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      }
+    },
+    {
+      "name": "variants",
+      "fields": [
+        {
+          "name": "post",
+          "type": "relation",
+          "collection": "posts",
+          "maxSelect": 1
+        },
+        {
+          "name": "network",
+          "type": "select",
+          "maxSelect": 1,
+          "values": [
+            "youtube",
+            "facebook",
+            "instagram",
+            "tiktok",
+            "linkedin"
+          ]
+        },
+        {
+          "name": "body",
+          "type": "text"
+        },
+        {
+          "name": "media",
+          "type": "relation",
+          "collection": "assets",
+          "maxSelect": 1
+        },
+        {
+          "name": "first_comment",
+          "type": "text"
+        },
+        {
+          "name": "state",
+          "type": "select",
+          "maxSelect": 1,
+          "values": [
+            "draft",
+            "scheduled",
+            "queued",
+            "published",
+            "failed",
+            "handoff",
+            "skipped"
+          ]
+        },
+        {
+          "name": "gateway_job_id",
+          "type": "text"
+        },
+        {
+          "name": "network_url",
+          "type": "url"
+        },
+        {
+          "name": "telegram_message_id",
+          "type": "number",
+          "onlyInt": true
+        },
+        {
+          "name": "last_error",
+          "type": "text"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": false
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": true
+        }
+      ],
+      "rules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      }
+    }
+  ]
+}

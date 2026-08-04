@@ -1,0 +1,268 @@
+// social.ts — domain vocabulary + PocketBase access for the social calendar.
+//
+// The enumerations here are the SAME closed sets as pb/schema.json's `select`
+// values (docs/social-factory-buildout.md §4.1). If one side changes, both
+// change: the UI must never offer a value the collection would reject.
+//
+// This module is imported by client scripts, so it deliberately does NOT import
+// the i18n runtime (that would inline every dictionary into the bundle). Copy
+// travels as data: the page renders `runtimeStrings()` into a JSON island and
+// the browser reads it back with `copy()`.
+import { create, list, remove, update, type ListResult } from './pb';
+
+export const NETWORKS = ['youtube', 'facebook', 'instagram', 'tiktok', 'linkedin'] as const;
+/** Networks the gateway will publish to automatically (F2/F4). */
+export const PUBLISHING_NETWORKS = ['youtube', 'facebook', 'instagram', 'tiktok'] as const;
+/** LinkedIn's API Terms forbid automated posting: handoff is its only path. */
+export const HANDOFF_NETWORKS = ['linkedin'] as const;
+export const VARIANT_STATES = [
+  'draft', 'scheduled', 'queued', 'published', 'failed', 'handoff', 'skipped',
+] as const;
+export const POST_STATUSES = [
+  'draft', 'in_review', 'approved', 'scheduled', 'published', 'failed',
+] as const;
+export const ASSET_KINDS = ['image', 'video', 'audio', 'document'] as const;
+
+export type Network = (typeof NETWORKS)[number];
+export type VariantState = (typeof VARIANT_STATES)[number];
+export type PostStatus = (typeof POST_STATUSES)[number];
+export type AssetKind = (typeof ASSET_KINDS)[number];
+
+export const isHandoffNetwork = (n: string): boolean =>
+  (HANDOFF_NETWORKS as readonly string[]).includes(n);
+
+/** The state a fresh variant starts in — handoff networks are never queued. */
+export const initialState = (n: string): VariantState => (isHandoffNetwork(n) ? 'handoff' : 'draft');
+
+export interface Brand {
+  id: string;
+  name: string;
+  timezone: string;
+  default_locale: string;
+}
+
+export interface Asset {
+  id: string;
+  collectionId: string;
+  brand: string;
+  file: string;
+  kind: string;
+  alt_text: string;
+  checksum: string;
+}
+
+export interface Post {
+  id: string;
+  brand: string;
+  title: string;
+  body: string;
+  slot_at: string;
+  status: string;
+  approved_by: string;
+}
+
+export interface Variant {
+  id: string;
+  post: string;
+  network: string;
+  body: string;
+  media: string;
+  first_comment: string;
+  state: string;
+  gateway_job_id: string;
+  network_url: string;
+  telegram_message_id: number;
+  last_error: string;
+}
+
+// -- dates --------------------------------------------------------------------
+// Weeks are Monday-first. The brand's own time zone is F1's job (the plan's
+// §4.5); until the clock exists, the operator's local week is the honest view.
+
+export function startOfWeek(from: Date, weekOffset = 0): Date {
+  const d = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  const dow = (d.getDay() + 6) % 7; // Monday = 0
+  d.setDate(d.getDate() - dow + weekOffset * 7);
+  return d;
+}
+
+export const weekDays = (start: Date): Date[] =>
+  Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(start);
+    d.setDate(d.getDate() + i);
+    return d;
+  });
+
+export const endOfWeek = (start: Date): Date => {
+  const d = new Date(start);
+  d.setDate(d.getDate() + 7);
+  return d;
+};
+
+/** PocketBase compares dates as UTC 'YYYY-MM-DD HH:mm:ss' strings. */
+export const pbDate = (d: Date): string => d.toISOString().slice(0, 19).replace('T', ' ');
+
+/** `<input type="datetime-local">` wants local time with no zone suffix. */
+export const toLocalInput = (iso: string): string => {
+  if (!iso) return '';
+  const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');
+  if (Number.isNaN(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+export const fromLocalInput = (v: string): string => (v ? new Date(v).toISOString() : '');
+
+/** The ISO day key a slot belongs to, in the operator's local time. */
+export const dayKey = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// -- data ---------------------------------------------------------------------
+
+const EMPTY = <T>(): ListResult<T> => ({ page: 1, perPage: 0, totalItems: 0, items: [] });
+
+export const listBrands = () => list<Brand>('brands', { sort: 'name', perPage: '200' });
+
+export const listAssets = () => list<Asset>('assets', { sort: '-created', perPage: '200' });
+
+export const listPosts = () => list<Post>('posts', { sort: '-slot_at', perPage: '200' });
+
+export const listPostsBetween = (from: Date, to: Date) =>
+  list<Post>('posts', {
+    filter: `slot_at >= "${pbDate(from)}" && slot_at < "${pbDate(to)}"`,
+    sort: 'slot_at',
+    perPage: '200',
+  });
+
+/** Variants of the given posts. One row per network — never a blob. */
+export const listVariantsOf = (postIds: string[]) =>
+  (postIds.length
+    ? list<Variant>('variants', {
+      filter: postIds.map((id) => `post = "${id}"`).join(' || '),
+      sort: 'network',
+      perPage: '500',
+    })
+    : Promise.resolve(EMPTY<Variant>()));
+
+export const savePost = (id: string | null, data: Partial<Post>) =>
+  (id ? update<Post>('posts', id, data) : create<Post>('posts', data));
+
+export const saveVariant = (id: string | null, data: Partial<Variant>) =>
+  (id ? update<Variant>('variants', id, data) : create<Variant>('variants', data));
+
+export const createBrand = (data: Partial<Brand>) => create<Brand>('brands', data);
+
+export const uploadAsset = (fd: FormData) => create<Asset>('assets', fd);
+
+export const deleteAsset = (id: string) => remove('assets', id);
+
+/**
+ * One variant row per network for a post — the fan-out the whole model rests
+ * on (§2: "never one blob with a list of networks"). Idempotent: networks that
+ * already have a row are left exactly as they are.
+ */
+export async function fanOut(postId: string, existing: Variant[]): Promise<Variant[]> {
+  const have = new Set(existing.map((v) => v.network));
+  const made: Variant[] = [];
+  for (const network of NETWORKS) {
+    if (have.has(network)) continue;
+    made.push(await create<Variant>('variants', {
+      post: postId, network, state: initialState(network), body: '',
+    }));
+  }
+  return made;
+}
+
+// -- copy ---------------------------------------------------------------------
+// Every string the browser needs, resolved server-side by t() and shipped as
+// data. No user-facing literal may appear in a client script (CLAUDE.md).
+
+export const RUNTIME_KEYS: string[] = [
+  ...NETWORKS.map((n) => `social.network.${n}`),
+  ...VARIANT_STATES.map((s) => `social.state.${s}`),
+  ...POST_STATUSES.map((s) => `social.status.${s}`),
+  ...ASSET_KINDS.map((k) => `social.kind.${k}`),
+  'social.assets.alt',
+  'social.assets.brand',
+  'social.assets.checksum',
+  'social.assets.delete',
+  'social.assets.empty',
+  'social.assets.error',
+  'social.assets.kind',
+  'social.assets.loading',
+  'social.assets.uploaded',
+  'social.assets.uploading',
+  'social.auth.error',
+  'social.auth.required',
+  'social.auth.signedin',
+  'social.calendar.edit',
+  'social.calendar.emptyday',
+  'social.calendar.error',
+  'social.calendar.loading',
+  'social.calendar.week',
+  'social.composer.brandnone',
+  'social.composer.error',
+  'social.composer.loading',
+  'social.composer.nopost',
+  'social.composer.saved',
+  'social.composer.saving',
+  'social.composer.untitled',
+  'social.variant.body',
+  'social.variant.firstcomment',
+  'social.variant.lasterror',
+  'social.variant.media',
+  'social.variant.nomedia',
+  'social.variant.save',
+  'social.variant.state',
+  'social.variant.url',
+];
+
+/** Build the copy payload for the JSON island (called in Astro frontmatter). */
+export const runtimeStrings = (tr: (key: string) => string): Record<string, string> =>
+  Object.fromEntries(RUNTIME_KEYS.map((k) => [k, tr(k)]));
+
+export const COPY_ISLAND_ID = 'social-copy';
+
+/** Read the copy payload back in the browser. */
+export function copy(): Record<string, string> {
+  const el = typeof document !== 'undefined' ? document.getElementById(COPY_ISLAND_ID) : null;
+  try {
+    return el ? (JSON.parse(el.textContent || '{}') as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** `{name}` interpolation for strings that carry placeholders. */
+export const fill = (s: string, vars: Record<string, string | number>): string =>
+  String(s).replace(/\{(\w+)\}/g, (_, k: string) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+
+// -- DOM helpers --------------------------------------------------------------
+// The boards render PocketBase rows at runtime. Nodes built here carry no Astro
+// scope attribute, so every style that reaches them lives inside `:global(...)`.
+
+export function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K, cls?: string, text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text) node.textContent = text;
+  return node;
+}
+
+export function option(value: string, label: string, selected = false): HTMLOptionElement {
+  const node = document.createElement('option');
+  node.value = value;
+  node.textContent = label;
+  node.selected = selected;
+  return node;
+}
+
+// -- misc ---------------------------------------------------------------------
+
+/** SHA-256 of an upload, so F6 can dedupe media. Needs a secure context. */
+export async function checksumOf(file: File): Promise<string> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) return '';
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}

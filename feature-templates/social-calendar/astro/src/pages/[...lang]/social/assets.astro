@@ -1,0 +1,19 @@
+---
+// Asset library: what the composer can attach to a variant.
+import Layout from '../../../layouts/Layout.astro';
+import AssetLibrary from '../../../components/social/AssetLibrary.astro';
+import SocialAuth from '../../../components/social/SocialAuth.astro';
+import SocialCopy from '../../../components/social/SocialCopy.astro';
+import { localePaths, t } from '../../../lib/i18n';
+
+export const getStaticPaths = localePaths;
+const { locale } = Astro.props;
+---
+
+<Layout title={t(locale, 'social.assets.title')} locale={locale}>
+  <h1>{t(locale, 'social.assets.title')}</h1>
+  <p>{t(locale, 'social.assets.subtitle')}</p>
+  <SocialCopy locale={locale} />
+  <SocialAuth locale={locale} />
+  <AssetLibrary locale={locale} />
+</Layout>

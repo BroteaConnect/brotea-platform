@@ -69,20 +69,27 @@ jobs:
       # 5. El compositor de punta a punta, sin instalar dependencias: es el
       #    test más barato que existe del andamiaje, y ya cazó una vez que
       #    `new` sobrescribía la entrada del tema en el lockfile.
+      #    La lista de features es la que decide QUÉ se ejercita: si un brick no
+      #    está aquí, su copia y su wire no los prueba nadie. `db` entra solo
+      #    por el `requires` de social-calendar, pero se nombra igual para que
+      #    el fallo diga cuál falta.
       - name: El compositor produce una app conforme
         run: |
           node cli/brotea.mjs new ci-canary --stack astro \
-            --features analytics,error-tracking --dir /tmp/ci-canary
+            --features analytics,error-tracking,db,social-calendar --dir /tmp/ci-canary
           node cli/brotea.mjs i18n check --app /tmp/ci-canary
           for f in brotea.json src/styles/theme.css src/lib/i18n.ts \
                    src/locales/config.json 'src/pages/[...lang]/index.astro' \
-                   src/components/LanguageSwitcher.astro; do
+                   src/components/LanguageSwitcher.astro pb/schema.json \
+                   'src/pages/[...lang]/social/calendar.astro' \
+                   src/lib/social.ts; do
             test -e "/tmp/ci-canary/$f" || { echo "::error::falta $f"; exit 1; }
           done
           node -e '
             const l = require("/tmp/ci-canary/brotea.json");
             const ok = l.theme?.name && l.i18n?.locales?.length >= 2
-              && l.features?.analytics && l.features?.["error-tracking"];
+              && l.features?.analytics && l.features?.["error-tracking"]
+              && l.features?.db && l.features?.["social-calendar"];
             if (!ok) { console.error("lockfile incompleto:", JSON.stringify(l)); process.exit(1); }
             console.log("lockfile:", JSON.stringify(l.i18n), l.theme.name + "@" + l.theme.version);
           '

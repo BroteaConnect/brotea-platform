@@ -1,0 +1,14 @@
+---
+// Copy island. Every string the client scripts need is resolved server-side by
+// t() and shipped as JSON data, because a string literal inside a client script
+// is copy that no locale gate can ever see (CLAUDE.md). `is:inline` keeps Astro
+// from treating the payload as JavaScript.
+import { t } from '../../lib/i18n';
+import { COPY_ISLAND_ID, runtimeStrings } from '../../lib/social';
+
+interface Props { locale: string }
+const { locale } = Astro.props;
+const payload = JSON.stringify(runtimeStrings((key) => t(locale, key)));
+---
+
+<script id={COPY_ISLAND_ID} type="application/json" is:inline set:html={payload}></script>
