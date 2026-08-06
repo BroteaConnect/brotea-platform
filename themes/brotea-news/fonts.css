@@ -1,0 +1,24 @@
+/* Fuentes de Brotea News, servidas por la propia app: ni CDN ni dependencia en
+ * tiempo de ejecución. Subset LATINO únicamente (el portal es en español e
+ * inglés); el rango unicode es el que declara el propio subset, así que un
+ * carácter fuera de él cae al fallback en vez de descargar nada.
+ *
+ * Newsreader va en un solo peso (600) en lugar de variable: la variable con eje
+ * óptico pesa 129 KB y el peso suelto 23 KB, y en titulares no interpolamos.
+ * Inter sí va variable (47 KB) porque dos pesos sueltos suman 94 KB. */
+@font-face {
+  font-family: 'Newsreader';
+  src: url('/fonts/Newsreader-600-latin.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/Inter-var-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
