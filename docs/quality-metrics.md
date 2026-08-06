@@ -132,6 +132,34 @@ Sobre lo que ya había, añade dos cosas que faltaban:
 `brotea quality check` compara los ficheros generados con el catálogo **por
 hash**: editar a mano el CI de un repo se detecta en vez de descubrirse.
 
+### El contrato de servicio (gate 1.2.0)
+
+Ese job comprobaba `test -f /usr/share/nginx/html/index.html`. Dos problemas:
+que un fichero exista **dentro** de la imagen no prueba que la imagen **sirva**,
+y esa ruta da por supuesto un runtime concreto —nginx sirviendo estáticos—, así
+que cualquier app con servidor propio (SSR, API) suspendía un gate *generado*
+que el repo tiene prohibido editar.
+
+Ahora el gate **arranca la imagen y le habla**: `docker run` + `curl` hasta un
+200, con los logs del contenedor volcados siempre (un contenedor que muere al
+arrancar sin logs deja el fallo sin diagnóstico). El runtime es un **dato** del
+proyecto, no una rama del workflow, así que el fichero generado sigue siendo
+uno solo e idéntico en toda la flota:
+
+```json
+// brotea.json — ausente = el estático de siempre (80 y raíz)
+"runtime": { "port": 4321, "health": "/healthz" }
+```
+
+Dos reglas que se pagan caras si se ignoran:
+
+- **La ruta de salud no puede depender de servicios externos** (base de datos,
+  proveedores). Tiene que responder 200 con la imagen sola, o el gate acaba
+  midiendo la red del runner en vez de la imagen.
+- **Puerto efímero** (`-p 127.0.0.1::$port` + `docker port`), nunca uno fijo: un
+  8080 ocupado en el runner haría fallar el gate por una colisión ajena a la app.
+  Pasó al probarlo en la máquina de la fábrica.
+
 ## Trampas encontradas al construirlo (para quien lo toque)
 
 - **knip** resuelve las rutas de su config **relativas al fichero de config**,
