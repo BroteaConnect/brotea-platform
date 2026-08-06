@@ -20,6 +20,7 @@ import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { routingPatch } from './lib/routing.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = join(ROOT, 'tmp');
@@ -79,8 +80,29 @@ if (uuid) {
     `UPDATE environment_variables SET is_buildtime=true WHERE uuid='${uuid}'`]);
 }
 
-// 3. despliegue
-const dep = capi('GET', `/deploy?uuid=${appUuid}`);
+// 2.5 pre-vuelo de enrutado. El puerto que expone la app, las etiquetas de
+//     Traefik y el host del healthcheck tienen que decir lo mismo, y Coolify NO
+//     los sincroniza solo: cambiar `ports_exposes` deja las etiquetas apuntando
+//     al puerto viejo. Así tumbamos rafael-news tres minutos el 2026-08-06, con
+//     el contenedor sano y el despliegue en verde. La lógica vive en
+//     scripts/lib/routing.mjs, con test.
+const app = capi('GET', `/applications/${appUuid}`).data ?? {};
+const patch = routingPatch(app, {
+  decode: (s) => Buffer.from(s, 'base64').toString(),
+  encode: (s) => Buffer.from(s).toString('base64'),
+});
+if (patch) {
+  const r = capi('PATCH', `/applications/${appUuid}`, patch);
+  if (r.status >= 300) { console.error(`✖ no se pudo corregir el enrutado: HTTP ${r.status}`); process.exit(1); }
+  console.log(`= enrutado corregido: ${Object.keys(patch).join(', ')}`);
+}
+
+// 3. despliegue, SIEMPRE forzando la reconstrucción. Coolify cachea la imagen
+//    por SHA de commit ("No build configuration changed & image found… Build
+//    step skipped"), y una variable de build nueva no invalida esa caché: sin
+//    `force` el sello se queda con el valor con el que se construyó la imagen
+//    la primera vez, que es justo lo que este script existe para evitar.
+const dep = capi('GET', `/deploy?uuid=${appUuid}&force=true`);
 const depUuid = dep.data?.deployments?.[0]?.deployment_uuid ?? '';
 console.log(`· despliegue ${depUuid || '(sin uuid)'}`);
 

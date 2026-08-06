@@ -65,6 +65,34 @@ are autonomous since 2026-07-21: no approvals row — the only gate is green CI.
   from factory-templates/web on 2026-07-29. Repo BroteaConnect/f4-canary.
   Not in the projects table on purpose (infra, not a client project).
 
+## Apps with their own server (SSR/API) — three traps (2026-08-06)
+
+Migrating `rafael-news` from static nginx (port 80) to an Astro node server
+(4321) cost **three minutes of downtime**. All three traps are now handled by
+`scripts/stamp-and-deploy.mjs` (pre-flight in `scripts/lib/routing.mjs`, with
+tests), but they bite anyone touching Coolify by hand:
+
+1. **Coolify does not regenerate the Traefik labels when the port changes.**
+   `ports_exposes` accepted 4321 while `custom_labels` still carried
+   `loadbalancer.server.port=80`. Container healthy, deployment green,
+   **502 on the site** — the failure mode that looks like everything worked.
+2. **`localhost` inside the container resolves to `::1` first.** A node server
+   bound to `0.0.0.0` (IPv4) refuses that connection, so the healthcheck fails
+   with "connection refused" against a perfectly running app and Coolify rolls
+   the deploy back. Use `health_check_host=127.0.0.1`. (The `curl: not found`
+   in the log is noise: Coolify falls back to wget, and wget does run.)
+3. **The image cache defeats the build stamp.** Coolify keys images by commit
+   SHA — *"No build configuration changed & image found… Build step skipped"* —
+   and a changed build variable does not invalidate it. Deploying a commit
+   whose image was already built (e.g. by the auto-deploy on push) keeps the
+   **old** `PUBLIC_BUILD_COMMIT` baked in, so `/version.json` lies. Deploy with
+   `&force=true`.
+
+Also worth knowing: **push to main does auto-deploy**, so the documenter's own
+merge can trigger a build behind your back — its image is the one trap 3 finds.
+And the health check earns its keep: in the first failed attempt it is what
+kept the old container serving instead of promoting a broken one.
+
 ## Factory registry (since 2026-07-29, C3)
 - factories table: this machine is factory #1 (brotea-web-1, type web,
   v1.0.0, layout /home/ubuntu/brotea); projects.factory_id links every
