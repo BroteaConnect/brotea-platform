@@ -65,6 +65,31 @@ are autonomous since 2026-07-21: no approvals row — the only gate is green CI.
   from factory-templates/web on 2026-07-29. Repo BroteaConnect/f4-canary.
   Not in the projects table on purpose (infra, not a client project).
 
+## Databases: backups are part of creating one (2026-08-07)
+
+`rafael-news-db` is the fleet's first project database. It ran **without any
+backup for a day**, and in that window a test-data cleanup ran
+`DELETE FROM audit_log;` and wiped the real audit trail of the portal's first
+owner — sign-up and first sign-in, gone, unrecoverable.
+
+Two independent mistakes lined up: one deleted, the other made it permanent.
+Both are now closed:
+
+- **Daily backup at 04:00**, 7 local copies / 14 days retention, registered in
+  `scheduled_database_backups` and visible at `GET /databases/<uuid>/backups`.
+  Verified by forcing a run (`DatabaseBackupJob::dispatchSync`) — the dump is on
+  disk under `/data/coolify/backups/databases/…` (root-owned; `sudo` to read).
+  **A row in that table is not a backup**: force one and look at the file.
+- **`guard-bash.sh` blocks `DELETE` without `WHERE`**, statement by statement.
+  Whole-command matching would not have caught it: that cleanup was
+  `DELETE … WHERE …; DELETE … WHERE …; DELETE FROM audit_log;`, so "the command
+  mentions WHERE" was true. `scripts/metrics/guard-bash.test.mjs` pins the exact
+  command that caused the loss.
+
+**When creating a database for a project, schedule its backup in the same
+sitting.** The gap between "there is data" and "there is a backup" is where this
+kind of loss lives.
+
 ## Apps with their own server (SSR/API) — three traps (2026-08-06)
 
 Migrating `rafael-news` from static nginx (port 80) to an Astro node server
