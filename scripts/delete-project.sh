@@ -35,6 +35,12 @@ fi
 PID="${ROW%%|*}"
 REPO_URL="${ROW#*|}"
 TOPIC_ID="$(scripts/db.sh -A -t -c "SELECT topic_id FROM topics WHERE project_id=$PID LIMIT 1")"
+# Deployment URLs are the only exact key for the project's Kuma monitors (the
+# slug over-matches other projects and under-matches domain-named monitors).
+# Read them before step 6 deletes the rows.
+DEPLOY_URLS=()
+while IFS= read -r u; do [ -n "$u" ] && DEPLOY_URLS+=(--url "$u"); done < <(
+  scripts/db.sh -A -t -c "SELECT DISTINCT url FROM deployments WHERE project_id=$PID AND url <> ''")
 DEPT_TOPIC="$(scripts/db.sh -A -t -c "SELECT topic_id FROM topics WHERE department='projects' AND project_id IS NULL LIMIT 1")"
 
 # Exact-name match only: a slug like "carlos" must never match
@@ -57,6 +63,7 @@ echo "  repo:            ${REPO_URL:-none}"
 echo "  telegram topic:  ${TOPIC_ID:-none}"
 echo "  coolify app:     ${APP_UUID:-none}"
 echo "  coolify project: ${PRJ_UUID:-none}"
+echo "  deployment urls: ${DEPLOY_URLS[*]+${DEPLOY_URLS[*]//--url /}}"
 
 # ---- 2. Farewell notice on the project's own topic (it is deleted below) ----
 if [ -n "$TOPIC_ID" ]; then
@@ -103,7 +110,7 @@ fi
 # ---- 4b. Chassis services (Kuma monitor, Umami site, GlitchTip project) ----
 # Without this the Kuma monitor survives and pages the team about a site that
 # was deleted on purpose; Umami and GlitchTip just accumulate dead entries.
-node scripts/deprovision-services.mjs "$SLUG" \
+node scripts/deprovision-services.mjs "$SLUG" ${DEPLOY_URLS[@]+"${DEPLOY_URLS[@]}"} \
   || warn "chassis services for $SLUG may need manual cleanup"
 
 # ---- 5. Telegram topic ----
