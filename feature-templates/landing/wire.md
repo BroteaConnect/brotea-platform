@@ -40,3 +40,28 @@ build impossible to ship.
 landing. It gets what a landing never had: the layout, the nav, the theme
 tokens, the quality gate and the lockfile — and it can take `newsletter`,
 `roadmap` or `db` later without being rebuilt.
+
+## The sections are the copy (1.1.0)
+
+The page renders what there are words for, and nothing else:
+
+| section | appears when | keys |
+|---|---|---|
+| hero title | always | `hero.title`, or the project name if absent |
+| hero sub / CTA button | the key exists | `hero.sub`, `hero.cta` |
+| features | `features.1.title` exists | `features.title`, `features.<n>.title`, `features.<n>.body` |
+| how it works | `how.step1` exists | `how.title`, `how.step<n>` |
+| FAQ | `faq.1.q` exists | `faq.title`, `faq.<n>.q`, `faq.<n>.a` |
+| call to action | `cta.title` exists | `cta.title`, `cta.sub` |
+| the form | always | `form.*` |
+
+A numbered series is counted until the first gap, so `features.1` and
+`features.3` render one card and make the hole visible instead of hiding it.
+
+Presence is judged in the **default locale**: a page that is structurally
+different per language is a page nobody can review. The i18n gate already
+requires every key in both languages, so the two rules agree.
+
+That is what makes one brick enough for a one-screen launch page and for a full
+product landing — the difference between them is `src/locales/*.json`, which is
+data the copy editor already owns and no deploy has to think about.

@@ -121,6 +121,17 @@ jobs:
           grep -q "PUBLIC_REQUIREMENTS_ENDPOINT" /tmp/landing-canary/Dockerfile \
             || { echo "::error::the endpoint build arg was not wired"; exit 1; }
           node cli/brotea.mjs i18n check --app /tmp/landing-canary
+          # The sections come from the copy, so the composed page must ASK the
+          # dictionary rather than hard-code a layout. Rendering is proven by
+          # building the canary (locally, and by each app's own CI); what is
+          # checked here is that the wiring survived composition.
+          for probe in "series('features.{n}.title')" "series('how.step{n}')" \
+                       "series('faq.{n}.q')" "has('cta.title')"; do
+            grep -qF "$probe" "/tmp/landing-canary/src/pages/[...lang]/index.astro" \
+              || { echo "::error::the landing lost its copy-driven section: $probe"; exit 1; }
+          done
+          grep -q 'export function series' /tmp/landing-canary/src/lib/i18n.ts \
+            || { echo "::error::the i18n runtime in the app has no series()"; exit 1; }
 
       # 5a-quater. The field vocabulary and the generated model are the two
       #            halves of the tables axiom: a brick writes intent, and the

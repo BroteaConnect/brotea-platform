@@ -70,6 +70,41 @@ export function t(locale: Locale, key: string, vars?: Vars): string {
 /** Bind t() to a locale — `const _ = tt(locale); _('nav.home')`. */
 export const tt = (locale: Locale) => (key: string, vars?: Vars) => t(locale, key, vars);
 
+/**
+ * Is there real copy for this key? `t()` falls back to the key itself, so a
+ * page cannot tell "translated" from "missing" by looking at what it got back.
+ *
+ * This is what lets a page be built out of sections that exist only when
+ * somebody wrote them: the copy is the content, not a placeholder waiting to be
+ * filled in. Presence is judged in the DEFAULT locale, so a section does not
+ * appear and disappear depending on which language a visitor reads — a page
+ * that is structurally different per language is a page nobody can review.
+ */
+export const has = (key: string): boolean => {
+  const v = (DICTS[DEFAULT_LOCALE] ?? {})[key];
+  return v != null && String(v).trim() !== '';
+};
+
+/**
+ * The numbers a series actually has, from a pattern with `{n}` in it:
+ * `series('features.{n}.title')`, `series('how.step{n}')`.
+ *
+ * The pattern says where the number goes rather than the function guessing,
+ * because guessing produced `how.step.1` for keys named `how.step1` and the
+ * section simply did not render — no error, no empty heading, nothing.
+ *
+ * Counting stops at the first gap: a series with a hole is a mistake, and
+ * rendering around it would hide it.
+ */
+export function series(pattern: string, max = 24): number[] {
+  const out: number[] = [];
+  for (let n = 1; n <= max; n += 1) {
+    if (!has(pattern.replace('{n}', String(n)))) break;
+    out.push(n);
+  }
+  return out;
+}
+
 // -- URLs ---------------------------------------------------------------------
 // The default locale is unprefixed ('/'), every other locale lives under
 // '/<code>/'. Retrofitting a live site therefore never changes its URLs.
