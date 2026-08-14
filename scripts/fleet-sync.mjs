@@ -51,6 +51,8 @@ const run = (cmd, argv, opts = {}) =>
   execFileSync(cmd, argv, { encoding: 'utf8', stdio: 'pipe', ...opts }).trim();
 const git = (repo, ...argv) => run('git', ['-C', repo, ...argv]);
 const quiet = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
+/** Synchronous sleep: this script is a sequence of blocking steps, not a server. */
+const sleep = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 /** The GitHub repo a project pushes to, as owner/name. */
 function ghRepo(repo) {
@@ -133,12 +135,29 @@ this is the other half of that deal.`);
 
   if (noMerge) { say('pr-open', `#${num}`); continue; }
 
-  // Green CI is the one hard gate. `gh pr checks --watch` exits non-zero when a
-  // check fails, so its STATUS is read rather than chaining on `&&` — which is
-  // how a red PR got merged on 2026-08-13.
+  // Green CI is the one hard gate, and reading it has two traps.
+  //
+  // GitHub registers a PR's checks a moment AFTER the push, so `--watch` right
+  // away answers "no checks reported" and exits non-zero — which reads exactly
+  // like a failure. The first pass of this script called ten PRs red while all
+  // ten were green minutes later. So the checks are waited FOR before being
+  // waited ON.
+  //
+  // And `gh pr checks` exits non-zero while anything is pending or failing, so
+  // its OUTPUT is what gets read, never the exit code of a chained `&&` — that
+  // is how a red PR got merged on 2026-08-13.
+  const checksOf = () => {
+    try { return run('gh', ['pr', 'checks', num, '--repo', repoName]); }
+    catch (e) { return String(e.stdout ?? ''); }
+  };
   let checks = '';
+  for (let i = 0; i < 30 && !/\b(pass|fail|pending)\b/.test(checks); i += 1) {
+    checks = checksOf();
+    if (!/\b(pass|fail|pending)\b/.test(checks)) sleep(10_000);
+  }
+  if (!checks) { say('no-ci', `#${num} — no checks appeared, left open`); continue; }
   try { checks = run('gh', ['pr', 'checks', num, '--repo', repoName, '--watch', '--interval', '20']); }
-  catch (e) { checks = String(e.stdout ?? ''); }
+  catch (e) { checks = String(e.stdout ?? '') || checks; }
   if (!checks || /\bfail\b/.test(checks)) {
     say('red', `#${num} — left open: ${checks.split('\n').filter(Boolean).pop() ?? 'no checks reported'}`);
     continue;
@@ -152,5 +171,6 @@ this is the other half of that deal.`);
 console.log('');
 const by = (s) => report.filter((r) => r.state === s).length;
 console.log(`${report.length} project(s): ${by('merged')} merged, ${by('current')} already current, `
-  + `${by('would-sync')} would sync, ${by('red')} red, ${by('dirty') + by('branched') + by('no-remote')} skipped`);
-if (by('red')) process.exit(1);
+  + `${by('would-sync')} would sync, ${by('red') + by('no-ci')} red, `
+  + `${by('dirty') + by('branched') + by('no-remote')} skipped`);
+if (by('red') + by('no-ci')) process.exit(1);
