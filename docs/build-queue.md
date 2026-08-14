@@ -38,13 +38,83 @@ never skipped in silence.
 
 ---
 
+## Findings backlog (from the three reviews of 2026-08-14)
+
+Recorded so they survive the session. Each is small, and each has a named
+reason to exist. The coordinator may pull any of them into a task; nothing here
+is started.
+
+**B1 — The template is the only unversioned surface.** Themes, i18n, quality and
+every brick carry a version; `templates/<stack>` carries none, and `brotea.json`
+records only `"stack": "react"`. So a brick that needs `registry.tsx` to have
+`hidden?: boolean` cannot say so and cannot be refused. *First step:*
+`templates/<stack>/template.json` with a version, recorded in the lockfile.
+
+**B2 — Wiring fails soft.** `insertAfterAnchor` logs a missing anchor and the
+install still reports success; `cpSync` silently overwrites, which is why
+`social-calendar/wire.md` opens by warning that installing it destroys another
+brick's `pb/schema.json`. *First step:* make both fail hard, then compose every
+brick on both stacks to see what breaks.
+
+**B3 — Bricks couple through undeclared runtime protocols.** `auth` publishes
+`data-brotea-auth` + `brotea:signedin`; `social-calendar` publishes a rival
+`social:auth` + `social:session-lost` + a `:global(.is-hidden)` its boards
+depend on. Neither is declared anywhere. *First step:* make `social-calendar`
+require `auth` and delete its duplicate sign-in path.
+
+**B4 — Dead manifest fields.** `provides` is never read (`requires` matches
+directory names) and `nav` is never applied (`wire` does the job twice).
+`feature-templates/README.md` documents a `_core` directory that does not
+exist, and four docs cite a `brotea audit` command that was never written.
+*First step:* delete them, before the next brick author fills them in and
+expects them to work.
+
+**B5 — The auth brick's server half is invisible to provenance.** The composer
+copies `shared/` and `<stack>/`; the hook in `pb/hooks/` is `docker cp`-ed from
+the factory tree at provision time. `inmobiliaria-crm` pins `auth@1.1.0` while
+the catalog is at 1.2.0 and the running hook is whatever was last copied.
+*First step:* record the hook's version in the lockfile and assert it in
+`--check`.
+
+**B6 — Nothing reads `role` except `authRule`.** Authorization is binary today:
+"has an account". `projects/inmobiliaria/pb/schema.json` hand-types
+`@request.auth.id != ""` twenty times, and its one deliberate exception
+(`leads.create: ""`) is indistinguishable from the fleet-wide hole of §0.
+*First step:* the rule compiler of T4 — named policies (`public`, `signed-in`,
+`own`, `role:admin`) expanded in `pb-schema.mjs`.
+
+**B7 — No fleet-wide rule gate.** `quality/gate.json` has zero security checks,
+and the promise in `docs/auth-architecture.md` §7 to promote `f0.mjs`'s rule
+snapshot fleet-wide is unkept. Three instances sat open for weeks; the gate that
+would have caught it is still social-only. *First step:* extract `snapshot()`
+into `scripts/lib/` and call it from a new `checks` entry.
+
+**B8 — MFA is available and enforced nowhere.** `BROTEA_REQUIRE_MFA_FOR_ADMIN`
+is never set by any provisioner, and there is no enrolment UI. Until both exist,
+the mitigation is policy, not code: grant per-app roles instead of `staff: true`,
+because one guessed staff password is admin in every app of the fleet.
+
+**B9 — Mail is broken upstream.** Supabase cannot send: Brevo answers
+`525 5.7.1 Unauthorized IP address`. Magic links and every notification are dead
+until an authorized-IP rule is relaxed in Brevo or the relay changes. Google
+sign-in is unaffected.
+
+---
+
 ## T2 — User administration panel
 
 **Why:** granting access is a script today (`auth-grant.mjs`). A factory that
 onboards clients needs a screen, and it needs an owner: a **superadmin**.
 
 **Scope:**
-- A `superadmin` role above `admin`. Seed: `brotea.xyz@gmail.com`.
+- A `superadmin` role above `admin`. Seed: `brotea.xyz@gmail.com`. Keep the role
+  set closed (`superadmin | admin | member`) and keep it denormalised on the
+  auth record — PocketBase rules that join through a relation are a documented
+  performance cliff.
+- The panel is a UI over `scripts/auth-grant.mjs`: move its read-modify-write
+  into a shared module that both the CLI and a `superadmin`-guarded bridge route
+  require, so the service key never leaves PocketBase. Since sign-up is closed,
+  "invite" *is* enrolment: create the identity, then send the link.
 - A panel to list identities, see who holds what in which project, grant and
   revoke per project, and disable someone entirely.
 - It is an app of the fleet like any other — composed from bricks, bilingual,
