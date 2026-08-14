@@ -101,7 +101,7 @@ sign-in is unaffected.
 
 ---
 
-## T2 — User administration panel
+## T2 — User administration panel ✅
 
 **Why:** granting access is a script today (`auth-grant.mjs`). A factory that
 onboards clients needs a screen, and it needs an owner: a **superadmin**.
@@ -128,6 +128,21 @@ onboards clients needs a screen, and it needs an owner: a **superadmin**.
 - The panel is deployed, `/version.json` matches `origin/main`, and a grant made
   in it is visible in `node scripts/auth-grant.mjs --list`.
 - Every grant and revoke writes an `events` row naming actor and subject.
+
+> **Progress 2026-08-14:** done. `superadmin` is in the closed set and is
+> fleet-wide by construction (a per-app grant of it resolves to no access);
+> `brotea.xyz@gmail.com` seeded. The panel is `feature-templates/admin-users`,
+> deployed on the canary at `/admin/users` in both languages. Verified by
+> attacking it: anonymous 401, member 403, app-admin 403, app-admin
+> self-promotion 403, superadmin 200 — and the listing carries nothing beyond
+> roles. The audit trail is local (`admin_audit`, superuser-only) because a
+> PocketBase hook cannot reach the platform DB; that is a deviation from the
+> gate as written, recorded rather than hidden.
+>
+> Two VM lessons, both paid for again: helpers at a hook's top level are
+> invisible to its handler, and so are **closure variables** — a
+> `handler(action)` factory produced `ReferenceError: action is not defined` on
+> every request, reported as a generic 400. The action now comes from the URL.
 
 ---
 

@@ -249,6 +249,37 @@ to another identity is never handed over, however matching the address looks:
 otherwise anyone able to register that address upstream would inherit somebody
 else's account. Both directions are assertions in `auth-e2e.mjs`.
 
+## Administering access from a screen
+
+`feature-templates/admin-users` installs a page at `/admin/users` that lists
+identities, grants and revokes per app, and invites. It requires the `auth`
+brick and a **superadmin** session.
+
+Enable the routes on the instance that will administer — and only that one:
+
+```sh
+node scripts/auth-provision.mjs <slug> --admin      # adds the routes + audit trail
+node scripts/auth-provision.mjs <slug> --no-admin   # removes them
+```
+
+`--admin` puts Supabase's **service key** on that PocketBase. That key can make
+anyone an administrator of every app in the fleet, which is exactly why the
+panel cannot hold it: the browser talks to PocketBase, PocketBase talks to
+Supabase. Give it to one app, not to every app that happens to want a user list.
+
+Roles: `superadmin > admin > member`, closed and ordered.
+
+- `superadmin` is **fleet-wide or nothing** — it is the right to hand out
+  access, and access is handed out across apps. A per-app "superadmin" would be
+  a second, weaker kind nobody would keep straight, so the bridge resolves it to
+  no access at all.
+- Every grant and revoke writes to a local `admin_audit` collection, readable
+  only by a superuser: it names people.
+- Revoking everything from the panel clears the grant **upstream**; the local
+  projection in every other app survives until that person signs in there again.
+  The panel says so instead of implying they are out —
+  `scripts/auth-grant.mjs <email> --revoke-all` is what sweeps the fleet.
+
 ## Known edges
 
 - Two Brotea identities with the same e-mail address collide on PocketBase's

@@ -52,10 +52,24 @@ test('staff:true is required literally, not merely truthy', () => {
   assert.equal(resolveRole({ brotea: { staff: 1 } }, 'app'), '');
 });
 
-test('only admin and member ever mint a session', () => {
-  assert.deepEqual(ALLOWED_ROLES, ['admin', 'member']);
-  // whatever resolveRole returns for junk must fall outside that list
-  assert.equal(ALLOWED_ROLES.includes(resolveRole({ brotea: { apps: { a: 'superadmin' } } }, 'a')), false);
+test('a role invented in metadata never mints a session', () => {
+  // The closed set is the whole point: a per-app entry saying "root" — or
+  // "superadmin", which IS a real role but is not grantable per app — resolves
+  // to a string the bridge will not accept.
+  for (const invented of ['root', 'owner', 'Admin']) {
+    assert.equal(ALLOWED_ROLES.includes(resolveRole({ brotea: { apps: { a: invented } } }, 'a')), false);
+  }
+});
+
+test('superadmin cannot be granted per app', () => {
+  // Fleet-wide or nothing: a per-app superadmin could hand out access in one
+  // app and not another, which is a distinction nobody would keep straight.
+  assert.equal(resolveRole({ brotea: { apps: { a: 'superadmin' } } }, 'a'), '');
+  assert.equal(resolveRole({ brotea: { superadmin: true } }, 'a'), 'superadmin');
+});
+
+test('an explicit empty per-app entry still locks a staff member out', () => {
+  assert.equal(resolveRole({ brotea: { staff: true, apps: { a: '' } } }, 'a'), '');
 });
 
 test('the display name degrades to the address, never to undefined', () => {
@@ -114,4 +128,43 @@ test('a missing aal claim is read as aal1, never as satisfied', () => {
 
 test('the strict flag still applies to a user with an empty factor list', () => {
   assert.match(String(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'admin', true)), /administrators/);
+});
+
+// -- superadmin ------------------------------------------------------------------
+// The right to hand out access. It is a FLEET fact, so it outranks per-app
+// entries: being told "member in toby" cannot take away the ability to
+// administer who may enter toby.
+
+const { roleReaches } = require('../pb/hooks/brotea-roles.js');
+
+test('a superadmin is superadmin everywhere', () => {
+  const meta = { brotea: { superadmin: true } };
+  assert.equal(resolveRole(meta, 'anything'), 'superadmin');
+  assert.equal(resolveRole(meta, 'another-app'), 'superadmin');
+});
+
+test('superadmin outranks a per-app entry, including an empty one', () => {
+  const meta = { brotea: { superadmin: true, apps: { toby: 'member', 'client-hr': '' } } };
+  assert.equal(resolveRole(meta, 'toby'), 'superadmin');
+  assert.equal(resolveRole(meta, 'client-hr'), 'superadmin');
+});
+
+test('superadmin is required literally, like staff', () => {
+  assert.equal(resolveRole({ brotea: { superadmin: 'yes' } }, 'app'), '');
+  assert.equal(resolveRole({ brotea: { superadmin: 1 } }, 'app'), '');
+});
+
+test('the role set stays closed and ordered, strongest first', () => {
+  assert.deepEqual(ALLOWED_ROLES, ['superadmin', 'admin', 'member']);
+});
+
+test('roleReaches ranks by that order and refuses anything outside it', () => {
+  assert.equal(roleReaches('superadmin', 'admin'), true);
+  assert.equal(roleReaches('admin', 'admin'), true);
+  assert.equal(roleReaches('member', 'admin'), false);
+  assert.equal(roleReaches('admin', 'superadmin'), false);
+  // an unknown role never reaches anything — no "root", no typo'd "Admin"
+  assert.equal(roleReaches('root', 'member'), false);
+  assert.equal(roleReaches('', 'member'), false);
+  assert.equal(roleReaches('admin', 'nonsense'), false);
 });
