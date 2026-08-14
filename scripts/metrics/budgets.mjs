@@ -1,19 +1,20 @@
-// budgets.mjs — presupuestos por métrica. También PURO y testeado.
+// budgets.mjs — budgets per metric. Also PURE and tested.
 //
-// La idea que hace que esto se use en vez de decorar: una métrica sin
-// presupuesto es decoración. Y el presupuesto arranca en el valor de HOY
-// (baseline), no en un ideal: si el primer día todo sale rojo, al segundo día
-// alguien desactiva el gate.
+// The idea that makes this get used instead of decorate: a metric without a
+// budget is decoration. And the budget starts at TODAY's value (baseline), not
+// at an ideal: if everything comes out red on day one, on day two somebody
+// turns the gate off.
 //
-// El presupuesto solo puede apretarse (`ratchet`): al regenerar la línea base,
-// una métrica que ha mejorado baja su tope; una que ha empeorado NO lo sube. Así
-// el listón sube solo y nadie tiene que acordarse de subirlo.
+// The budget can only tighten (`ratchet`): when the baseline is regenerated, a
+// metric that has improved lowers its cap; one that has got worse does NOT
+// raise it. That way the bar rises on its own and nobody has to remember to
+// raise it.
 
 export const SEVERITIES = ['low', 'medium', 'high'];
 
-/** ¿Incumple `value` el presupuesto `b`? */
+/** Does `value` breach budget `b`? */
 const violates = (value, b) => {
-  if (value === null || value === undefined) return false; // hueco: lo reporta el propio hueco
+  if (value === null || value === undefined) return false; // hole: the hole reports itself
   if (b.max !== undefined && value > b.max) return true;
   if (b.min !== undefined && value < b.min) return true;
   return false;
@@ -23,9 +24,9 @@ const budgetFor = (budgets, repo, metric) =>
   budgets?.repos?.[repo]?.[metric] ?? budgets?.default?.[metric] ?? null;
 
 /**
- * Evalúa las métricas de un repo. Devuelve hallazgos ordenados por severidad.
- * Cada hallazgo lleva el valor y el límite: un auditor no dice "mal", dice
- * "38 frente a un tope de 30, declarado en quality/budgets.json".
+ * Evaluates a repo's metrics. Returns findings sorted by severity.
+ * Every finding carries the value and the limit: an auditor does not say
+ * "bad", it says "38 against a cap of 30, declared in quality/budgets.json".
  */
 export function evaluate(repo, metrics, budgets) {
   const out = [];
@@ -33,7 +34,7 @@ export function evaluate(repo, metrics, budgets) {
     const b = budgetFor(budgets, repo, metric);
     if (!b) continue;
     if (!violates(value, b)) continue;
-    const limit = b.max !== undefined ? `máx ${b.max}` : `mín ${b.min}`;
+    const limit = b.max !== undefined ? `max ${b.max}` : `min ${b.min}`;
     out.push({
       repo,
       metric,
@@ -45,7 +46,7 @@ export function evaluate(repo, metrics, budgets) {
   return out.sort((a, b) => SEVERITIES.indexOf(b.severity) - SEVERITIES.indexOf(a.severity));
 }
 
-/** ¿Hay algún hallazgo de severidad >= `min`? (para --fail-on) */
+/** Is there any finding with severity >= `min`? (for --fail-on) */
 export const failsOn = (findings, min) => {
   const floor = SEVERITIES.indexOf(min);
   if (floor < 0) return false;
@@ -53,23 +54,24 @@ export const failsOn = (findings, min) => {
 };
 
 /**
- * Genera (o aprieta) la línea base a partir de lo medido.
+ * Generates (or tightens) the baseline from what was measured.
  *
- * - Métrica "hacia abajo" (conteos, duplicación): tope = valor + holgura, y
- *   nunca por encima del tope anterior.
- * - Métrica `_pct` (hacia arriba): mínimo = valor - holgura, y nunca por debajo
- *   del mínimo anterior.
+ * - "Downward" metric (counts, duplication): cap = value + slack, and never
+ *   above the previous cap.
+ * - `_pct` metric (upward): minimum = value - slack, and never below the
+ *   previous minimum.
  *
- * `spec` define, por métrica, la dirección, la holgura y la severidad; así el
- * vocabulario de métricas vive en un sitio y esta función no sabe de negocio.
+ * `spec` defines, per metric, the direction, the slack and the severity; that
+ * way the metric vocabulary lives in one place and this function knows nothing
+ * about the business.
  *
- * Excepción deliberada: una métrica marcada `absolute` NUNCA se calibra. Son
- * incumplimientos de contrato (un lockfile sin tema, un ciclo de imports, un
- * import sin declarar), no calidad gradual. Calibrarlas sobre el estado actual
- * sería bendecir la violación: su presupuesto es siempre 0.
+ * Deliberate exception: a metric marked `absolute` is NEVER calibrated. Those
+ * are contract breaches (a lockfile with no theme, an import cycle, an
+ * undeclared import), not gradual quality. Calibrating them against the current
+ * state would be blessing the violation: their budget is always 0.
  */
 export function baseline(spec, measuredByRepo, previous = {}) {
-  const worst = {}; // el peor valor observado en la flota, por métrica
+  const worst = {}; // the worst value observed across the fleet, per metric
   for (const metrics of Object.values(measuredByRepo)) {
     for (const [metric, value] of Object.entries(metrics)) {
       if (typeof value !== 'number') continue;
@@ -87,7 +89,7 @@ export function baseline(spec, measuredByRepo, previous = {}) {
     const observed = worst[metric];
     const prev = previous.default?.[metric];
     if (observed === undefined) {
-      if (prev) next.default[metric] = prev; // sin datos: se conserva lo que había
+      if (prev) next.default[metric] = prev; // no data: keep what was there
       continue;
     }
     if (s.direction === 'up') {

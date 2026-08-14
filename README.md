@@ -1,59 +1,59 @@
 # brotea-platform
 
-El motor de la fábrica Brotea. Repositorio **privado**: aquí vive el código que
-convierte ideas de Telegram en proyectos desplegados.
+The Brotea factory's engine. **Private** repository: this is where the code
+that turns Telegram ideas into deployed projects lives.
 
-| Directorio | Qué es |
+| Directory | What it is |
 |---|---|
-| `cli/` | el compositor (`brotea new/add/theme/i18n/new-factory/list`) |
-| `templates/` | esqueletos de stack (astro, landing-astro, react) |
-| `feature-templates/` | bricks instalables (db, analytics, error-tracking, newsletter, roadmap) |
-| `themes/` · `i18n/` | catálogos de diseño e idiomas — **datos, no código** |
-| `factory-templates/` | manifiestos de fábrica y contrato del chasis (C3) |
-| `scripts/` | utilidades de plataforma (provisión, despliegue, backups, jobs, Telegram) |
-| `bot/` · `orchestrator/` | servicios systemd que atienden Telegram y encolan trabajo |
-| `docs/` | los contratos y la documentación interna |
-| `CLAUDE.md` · `.claude/` | instrucciones y skills del agente |
+| `cli/` | the composer (`brotea new/add/theme/i18n/new-factory/list`) |
+| `templates/` | stack skeletons (astro, landing-astro, react) |
+| `feature-templates/` | installable bricks (db, analytics, error-tracking, newsletter, roadmap) |
+| `themes/` · `i18n/` | design and language catalogs — **data, not code** |
+| `factory-templates/` | factory manifests and the chassis contract (C3) |
+| `scripts/` | platform utilities (provisioning, deployment, backups, jobs, Telegram) |
+| `bot/` · `orchestrator/` | systemd services that serve Telegram and queue work |
+| `docs/` | the contracts and the internal documentation |
+| `CLAUDE.md` · `.claude/` | the agent's instructions and skills |
 
-## Lo que NO está aquí, y por qué
+## What is NOT here, and why
 
-- **`projects/`** — cada proyecto es su propio repositorio en GitHub, con su CI
-  y su despliegue. Están ignorados a propósito.
-- **`requirements-api/`** — repositorio propio (`brotea-requirements-api`)
-  porque Coolify despliega desde él.
-- **Las credenciales** — viven fuera del árbol, un fichero por servicio en
-  `~/.config/brotea/` con modo 0600, y nunca se imprimen. Este repo es privado,
-  pero *privado* no sustituye a la higiene: un token en la historia de git hay
-  que rotarlo, no borrarlo. El CI comprueba en cada push que no ha entrado
-  ninguno.
+- **`projects/`** — each project is its own repository on GitHub, with its own
+  CI and its own deployment. They are ignored on purpose.
+- **`requirements-api/`** — its own repository (`brotea-requirements-api`)
+  because Coolify deploys from it.
+- **The credentials** — they live outside the tree, one file per service in
+  `~/.config/brotea/` with mode 0600, and they are never printed. This repo is
+  private, but *private* is no substitute for hygiene: a token in git history
+  has to be rotated, not deleted. CI checks on every push that none has got in.
 
-## La trampa: este árbol de trabajo **es** producción
+## The trap: this working tree **is** production
 
-`bot/` y `orchestrator/` corren por systemd con `WorkingDirectory` apuntando
-aquí. No hay pipeline de despliegue para ellos: el código que se ejecuta es el
-que hay en el disco. Consecuencias:
+`bot/` and `orchestrator/` run under systemd with `WorkingDirectory` pointing
+here. There is no deployment pipeline for them: the code that runs is the one
+on disk. Consequences:
 
-- Tras cambiar su código hace falta `sudo systemctl restart brotea-bot
-  brotea-orchestrator` — el proceso vivo conserva el código ya cargado.
-- **Nunca `git clean -fdx` en este árbol.** Borraría `projects/` (doce clones
-  con sus worktrees), `node_modules/` y `requirements-api/`, todos ignorados.
-- Para cambios grandes o arriesgados, trabaja en un worktree
-  (`git worktree add wt-x`) y deja el checkout principal en `main`, para que lo
-  que corre no sea una rama a medias. Para cambios pequeños, commit directo en
-  `main` y push: el CI valida después, y el árbol ya es lo que se ejecuta.
+- After changing their code you need `sudo systemctl restart brotea-bot
+  brotea-orchestrator` — the live process keeps the code it already loaded.
+- **Never `git clean -fdx` in this tree.** It would delete `projects/` (twelve
+  clones with their worktrees), `node_modules/` and `requirements-api/`, all of
+  them ignored.
+- For large or risky changes, work in a worktree (`git worktree add wt-x`) and
+  leave the main checkout on `main`, so that what runs is not a half-finished
+  branch. For small changes, commit straight to `main` and push: CI validates
+  afterwards, and the tree is already what runs.
 
-Esto es distinto de los repos de proyecto, donde la regla es estricta: nada
-llega a `main` si no es por un PR con CI verde.
+This is different from the project repos, where the rule is strict: nothing
+reaches `main` except through a PR with green CI.
 
-## Qué comprueba el CI
+## What CI checks
 
-Sin dependencias externas, ~1 minuto: que no haya credenciales, sintaxis de
-todo el JS y el shell, que **cada** `feature.json`, `theme.json` y el catálogo
-de idiomas pasen sus validadores reales, que los diccionarios de las plantillas
-estén completos, y un canario del compositor de punta a punta — genera una app
-con features y comprueba que el lockfile y los ficheros esperados salen bien.
-Cada paso está ahí por un fallo que ya costó tiempo.
+No external dependencies, ~1 minute: that there are no credentials, syntax of
+all the JS and the shell, that **every** `feature.json`, `theme.json` and the
+language catalog pass their real validators, that the templates' dictionaries
+are complete, and an end-to-end canary of the composer — it generates an app
+with features and checks that the lockfile and the expected files come out
+right. Every step is there because of a failure that already cost time.
 
-Los contratos que rigen todo esto están en `docs/`:
+The contracts that govern all of this are in `docs/`:
 `factory-contract.md`, `feature-service-contract.md`, `theme-contract.md`,
-`i18n-contract.md`, `template-factory.md` y `platform.md`.
+`i18n-contract.md`, `template-factory.md` and `platform.md`.

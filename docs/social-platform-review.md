@@ -15,16 +15,16 @@ reviewed by a human. Nothing in this file changes the recorded decisions of the
 plan; where a platform doc contradicts the plan, §5 says so instead of quietly
 rewriting it.
 
-> **Nota de estado, 2026-08-14 (10 días después).** Este documento se
-> commiteó tal cual se escribió, sin retocar sus afirmaciones: es una
-> auditoría fechada y reescribirla la convertiría en otra cosa. Dos cosas han
-> cambiado desde entonces y conviene saberlas antes de actuar sobre §6:
-> el brick `social-calendar` y `scripts/social-gates/f0.mjs` **ya existen**
-> (PR #8, abierta), así que "F0 no está implementado" ya no es cierto; y la
-> fábrica tiene desde hoy un plano de identidad propio (Supabase Auth,
-> `docs/auth-architecture.md`), que es donde vivirán las cuentas que estas
-> revisiones de plataforma acaban exigiendo. Nada de esto cambia una sola
-> conclusión sobre las puertas de revisión, que siguen siendo humanas.
+> **Status note, 2026-08-14 (10 days later).** This document was committed
+> exactly as it was written, without touching up its claims: it is a dated
+> audit and rewriting it would turn it into something else. Two things have
+> changed since then and it is worth knowing them before acting on §6:
+> the `social-calendar` brick and `scripts/social-gates/f0.mjs` **already
+> exist** (PR #8, open), so "F0 is not implemented" is no longer true; and as
+> of today the factory has an identity plane of its own (Supabase Auth,
+> `docs/auth-architecture.md`), which is where the accounts these platform
+> reviews end up demanding will live. None of this changes a single
+> conclusion about the review gates, which are still human.
 
 Every policy claim carries the doc URL and the date it was read (all reads:
 **2026-08-04**). Claims that could not be settled against a doc are in §7,
@@ -522,18 +522,18 @@ renders: `social.notice.youtube_private`, `social.notice.tiktok_self_only`,
 and are referenced. Draft copy (DRAFT):
 - `social.notice.youtube_private` — en: "Until YouTube approves our publishing
   audit, every upload stays private on your channel. We will tell you when that
-  changes." es: "Hasta que YouTube apruebe nuestra auditoría de publicación, cada
-  subida queda privada en tu canal. Te avisaremos cuando eso cambie."
+  changes." es: "Hasta que YouTube apruebe nuestra auditoría de publicación, cada  <!-- lang-sweep: allow -->
+  subida queda privada en tu canal. Te avisaremos cuando eso cambie."  <!-- lang-sweep: allow -->
 - `social.notice.tiktok_self_only` — en: "TikTok posting is not available yet:
   until our audit is approved, TikTok only allows private posts from private
   accounts. We will send this slot to Telegram so you can post it yourself." es:
-  "Publicar en TikTok todavía no está disponible: hasta que aprueben nuestra
-  auditoría, TikTok solo permite publicaciones privadas desde cuentas privadas.
-  Te enviaremos esta franja a Telegram para que la publiques tú."
+  "Publicar en TikTok todavía no está disponible: hasta que aprueben nuestra  <!-- lang-sweep: allow -->
+  auditoría, TikTok solo permite publicaciones privadas desde cuentas privadas.  <!-- lang-sweep: allow -->
+  Te enviaremos esta franja a Telegram para que la publiques tú."  <!-- lang-sweep: allow -->
 - `social.notice.linkedin_handoff` — en: "LinkedIn is always a handoff: their
   terms do not allow automated posting, so we prepare the post and you publish
   it." es: "LinkedIn es siempre entrega manual: sus condiciones no permiten
-  publicar de forma automática, así que preparamos el contenido y lo publicas
+  publicar de forma automática, así que preparamos el contenido y lo publicas  <!-- lang-sweep: allow -->
   tú."
 
 ### Should-fix

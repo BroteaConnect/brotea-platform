@@ -4,9 +4,9 @@ on:
     branches: [main]
   pull_request:
 
-# Cada paso está aquí por un fallo que ya nos ha costado tiempo. Sin
-# dependencias externas a propósito: este repo es el motor de la fábrica y su
-# gate no debe depender de acciones de terceros.
+# Every step here is here because of a failure that has already cost us time.
+# No external dependencies on purpose: this repo is the factory's engine and its
+# gate must not depend on third-party actions.
 jobs:
   platform:
     runs-on: ubuntu-latest
@@ -16,64 +16,71 @@ jobs:
         with:
           node-version: 22
 
-      # 1. Credenciales. Un token en la historia hay que rotarlo, no borrarlo.
-      #    Los patrones viven en .github/secret-patterns.txt para que el
-      #    escáner no se encuentre a sí mismo; se excluye ese fichero por nombre.
-      - name: Sin credenciales en el árbol
+      # 1. Credentials. A token in the history has to be rotated, not deleted.
+      #    The patterns live in .github/secret-patterns.txt so that the
+      #    scanner does not find itself; that file is excluded by name.
+      - name: No credentials in the tree
         run: |
           fail=0
           while IFS= read -r pat; do
             case "$pat" in ''|'#'*) continue ;; esac
-            # -e: sin él, un patrón que empieza por '-' se toma como OPCIÓN de
-            # grep, el paso falla en silencio (|| true) y el check no corre.
+            # -e: without it, a pattern starting with '-' is taken as a grep
+            # OPTION, the step fails silently (|| true) and the check never runs.
             hits=$(grep -rlE -e "$pat" . --exclude-dir=.git \
                      --exclude=secret-patterns.txt || true)
             if [ -n "$hits" ]; then
-              echo "::error::patrón de credencial en: $hits"
+              echo "::error::credential pattern in: $hits"
               fail=1
             fi
           done < .github/secret-patterns.txt
           exit $fail
 
-      # 2. Sintaxis. Un script roto solo se descubre cuando el cron lo lanza
-      #    a las 4 de la mañana.
-      - name: Sintaxis de JS y de shell
+      # 2. Syntax. A broken script is only discovered when the cron fires it
+      #    at 4 a.m.
+      - name: JS and shell syntax
         run: |
           find . -name '*.mjs' -o -name '*.js' | grep -v node_modules | \
             xargs -r -n1 node --check
           find . -name '*.sh' | xargs -r -n1 bash -n
 
-      # 2b. Los tests de la lógica pura (normalizadores de métricas y
-      #     presupuestos). Un test que nadie ejecuta no es un gate: hoy mismo un
-      #     script `typecheck` existía en un repo y CI no lo llamaba.
-      - name: Tests de la lógica pura
+      # 2a. A tree in two languages makes every reader — human or agent — guess
+      #     which half they are in. The rule and its three exceptions live in
+      #     CLAUDE.md; this only checks that it holds. A line that must stay
+      #     Spanish says so with a `lang-sweep: allow` marker.
+      - name: The tree speaks English
+        run: node scripts/lang-sweep.mjs --check
+
+      # 2b. The tests of the pure logic (metric normalizers and budgets). A
+      #     test nobody runs is not a gate: this very day a `typecheck` script
+      #     existed in a repo and CI was not calling it.
+      - name: Pure-logic tests
         run: node --test scripts/metrics/*.test.mjs feature-templates/auth/tests/*.test.mjs
 
-      # 3. Catálogos. Valida CADA feature.json, theme.json y el catálogo de
-      #    idiomas con los validadores reales del compositor.
-      - name: Catálogos válidos
+      # 3. Catalogs. Validates EVERY feature.json, theme.json and the locale
+      #    catalog with the composer's real validators.
+      - name: Valid catalogs
         run: |
           node cli/brotea.mjs list stacks
           node cli/brotea.mjs list features
           node cli/brotea.mjs list themes
           node cli/brotea.mjs list locales
 
-      # 4. Diccionarios de las plantillas: su deriva se propaga a todo
-      #    proyecto nuevo.
-      - name: i18n de las plantillas
+      # 4. The templates' dictionaries: their drift propagates to every new
+      #    project.
+      - name: Template i18n
         run: |
           for t in astro landing-astro react; do
             node cli/brotea.mjs i18n check --app "templates/$t"
           done
 
-      # 5. El compositor de punta a punta, sin instalar dependencias: es el
-      #    test más barato que existe del andamiaje, y ya cazó una vez que
-      #    `new` sobrescribía la entrada del tema en el lockfile.
-      #    La lista de features es la que decide QUÉ se ejercita: si un brick no
-      #    está aquí, su copia y su wire no los prueba nadie. `db` entra solo
-      #    por el `requires` de social-calendar, pero se nombra igual para que
-      #    el fallo diga cuál falta.
-      - name: El compositor produce una app conforme
+      # 5. The composer end to end, without installing dependencies: it is the
+      #    cheapest test of the scaffolding there is, and it already caught
+      #    once that `new` overwrote the theme entry in the lockfile.
+      #    The feature list is what decides WHAT gets exercised: if a brick is
+      #    not here, nobody tests its copy or its wiring. `db` only comes in
+      #    through social-calendar's `requires`, but it is named anyway so that
+      #    the failure says which one is missing.
+      - name: The composer produces a conforming app
         run: |
           node cli/brotea.mjs new ci-canary --stack astro \
             --features analytics,error-tracking,db,social-calendar --dir /tmp/ci-canary
@@ -94,57 +101,57 @@ jobs:
             console.log("lockfile:", JSON.stringify(l.i18n), l.theme.name + "@" + l.theme.version);
           '
 
-      # 5c. Una dependencia que EXISTE no es una dependencia que SIRVA. El brick
-      #     auth necesita `setAuthToken`, que llegó en db 1.1.0: con db 1.0.0 la
-      #     app compone, construye y revienta en el type-check (pasó en el
-      #     canario f4). El compositor tiene que negarse ANTES.
-      - name: El compositor exige la versión de la dependencia, no solo su presencia
+      # 5c. A dependency that EXISTS is not a dependency that WORKS. The auth
+      #     brick needs `setAuthToken`, which arrived in db 1.1.0: with db 1.0.0
+      #     the app composes, builds and blows up at type-check (it happened in
+      #     the f4 canary). The composer has to refuse BEFORE that.
+      - name: The composer demands the dependency's version, not just its presence
         run: |
           node cli/brotea.mjs new stale-dep --stack astro --features db --dir /tmp/stale-dep
           node -e '
             const fs = require("fs"), p = "/tmp/stale-dep/brotea.json";
             const j = JSON.parse(fs.readFileSync(p));
-            j.features.db.version = "1.0.0";   // simula una app de la flota sin migrar
+            j.features.db.version = "1.0.0";   // simulates a fleet app that never migrated
             fs.writeFileSync(p, JSON.stringify(j, null, 2));
           '
           if node cli/brotea.mjs add auth --app /tmp/stale-dep 2>/dev/null; then
-            echo "::error::el compositor aceptó auth sobre db@1.0.0"; exit 1
+            echo "::error::the composer accepted auth on top of db@1.0.0"; exit 1
           fi
           node cli/brotea.mjs add db --upgrade --app /tmp/stale-dep
           node cli/brotea.mjs add auth --app /tmp/stale-dep
           grep -q 'setAuthToken' /tmp/stale-dep/src/lib/pb.ts \
-            || { echo "::error::--upgrade no refrescó pb.ts"; exit 1; }
+            || { echo "::error::--upgrade did not refresh pb.ts"; exit 1; }
 
-      # 5b. El brick `auth` trae dependencia (`db`), copia entre stacks y
-      #     build-args: tres cosas que solo fallan al componer. Y sus claves de
-      #     idioma tienen que estar en LOS DOS diccionarios o la app se
-      #     despliega con la pantalla de acceso a medio traducir.
-      - name: El brick auth compone en los dos stacks
+      # 5b. The `auth` brick brings a dependency (`db`), copy across stacks and
+      #     build-args: three things that only fail when composing. And its
+      #     locale keys have to be in BOTH dictionaries or the app deploys
+      #     with the sign-in screen half translated.
+      - name: The auth brick composes on both stacks
         run: |
           for stack in astro react; do
             node cli/brotea.mjs new "auth-canary-$stack" --stack "$stack" \
               --features auth --dir "/tmp/auth-canary-$stack"
             node cli/brotea.mjs i18n check --app "/tmp/auth-canary-$stack"
             test -e "/tmp/auth-canary-$stack/src/lib/auth.ts" \
-              || { echo "::error::[$stack] falta src/lib/auth.ts"; exit 1; }
+              || { echo "::error::[$stack] missing src/lib/auth.ts"; exit 1; }
             test -e "/tmp/auth-canary-$stack/src/lib/pb.ts" \
-              || { echo "::error::[$stack] auth no arrastró el brick db"; exit 1; }
+              || { echo "::error::[$stack] auth did not pull in the db brick"; exit 1; }
             grep -q 'ARG PUBLIC_SUPABASE_URL' "/tmp/auth-canary-$stack/Dockerfile" \
-              || { echo "::error::[$stack] el Dockerfile no recibe PUBLIC_SUPABASE_URL"; exit 1; }
+              || { echo "::error::[$stack] the Dockerfile does not receive PUBLIC_SUPABASE_URL"; exit 1; }
             node -e '
               const dir = process.argv[1];
               const lock = require(dir + "/brotea.json");
               if (!lock.features?.auth || !lock.features?.db) {
-                console.error("lockfile sin auth+db:", JSON.stringify(lock.features)); process.exit(1);
+                console.error("lockfile without auth+db:", JSON.stringify(lock.features)); process.exit(1);
               }
               const fs = require("fs");
               const es = JSON.parse(fs.readFileSync(dir + "/src/locales/es.json"));
               const en = JSON.parse(fs.readFileSync(dir + "/src/locales/en.json"));
               const keys = Object.keys(es).filter((k) => k.startsWith("auth."));
-              if (!keys.length) { console.error("sin copy de auth en es.json"); process.exit(1); }
+              if (!keys.length) { console.error("no auth copy in es.json"); process.exit(1); }
               for (const k of keys) {
-                if (!en[k]) { console.error("falta en en.json:", k); process.exit(1); }
+                if (!en[k]) { console.error("missing from en.json:", k); process.exit(1); }
               }
-              console.log(dir.split("/").pop() + ": auth+db, " + keys.length + " claves en ambos idiomas");
+              console.log(dir.split("/").pop() + ": auth+db, " + keys.length + " keys in both languages");
             ' "/tmp/auth-canary-$stack"
           done

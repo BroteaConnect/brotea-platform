@@ -3,7 +3,7 @@
 How a Brotea factory is defined, instantiated and validated. This is the
 third contract: C1 wires features to platform services, C2 records
 provenance per app, **C3 makes the factory itself a versioned, instantiable
-artifact** — the "factoría de factorías" primitive.
+artifact** — the "factory of factories" primitive.
 
 ## Anatomy
 

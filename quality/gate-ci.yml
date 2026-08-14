@@ -1,7 +1,7 @@
 name: CI
-# FICHERO GENERADO por `brotea quality sync` (quality/gate-ci.yml en la fábrica).
-# No lo edites aquí: cambia el catálogo y re-sincroniza, o la próxima migración
-# de flota pisará tus cambios.
+# GENERATED FILE by `brotea quality sync` (quality/gate-ci.yml in the factory).
+# Do not edit it here: change the catalog and re-sync, or the next fleet
+# migration will stomp on your changes.
 on:
   push:
     branches: [main]
@@ -17,36 +17,37 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Sello de build + tests de la app + comprobación de tipos + build.
-      # El script `test` lo materializa la misma capacidad, así que todos los
-      # repos comprueban lo mismo y se actualizan en un sitio.
+      # Build stamp + the app's tests + type check + build.
+      # The `test` script is materialized by the same capability, so every repo
+      # checks the same thing and they all update in one place.
       - run: npm test
 
   docker:
-    # Producción no construye con `npm ci`: construye con el Dockerfile. Verde
-    # en CI no era prueba de despliegue verde — un symlink de node_modules
-    # versionado tumbó un despliegue el 2026-08-01 con CI en verde. Este paso
-    # construye exactamente lo que construirá Coolify.
+    # Production does not build with `npm ci`: it builds with the Dockerfile.
+    # Green CI was not proof of a green deploy — a committed node_modules
+    # symlink took a deploy down on 2026-08-01 with green CI. This step builds
+    # exactly what Coolify will build.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Construir la imagen real
+      - name: Build the real image
         run: docker build -t ci-check:${{ github.sha }} .
-      # Que exista un fichero dentro de la imagen no prueba que la imagen
-      # SIRVA. Y `test -f /usr/share/nginx/html/index.html` además daba por
-      # hecho un runtime: nginx sirviendo estáticos. Cualquier app con
-      # servidor propio (SSR, API) suspendía un gate GENERADO que el repo
-      # tiene prohibido editar. Ahora el gate arranca la imagen y le habla:
-      # vale para las dos formas y comprueba lo que de verdad importa.
-      - name: La imagen sirve de verdad
+      # A file existing inside the image does not prove the image SERVES. And
+      # `test -f /usr/share/nginx/html/index.html` additionally assumed a
+      # runtime: nginx serving static files. Any app with its own server (SSR,
+      # API) failed a GENERATED gate that the repo is forbidden to edit. Now the
+      # gate boots the image and talks to it: it works for both shapes and
+      # checks what actually matters.
+      - name: The image really serves
         run: |
-          # Contrato de servicio, en brotea.json. Por omisión, el estático de
-          # siempre: nginx en el 80 y la raíz. Así el chequeo es el mismo para
-          # toda la flota y un runtime distinto es un DATO, no otro workflow.
+          # Service contract, in brotea.json. By default, the same old static
+          # setup: nginx on 80 and the root. That way the check is the same for
+          # the whole fleet and a different runtime is DATA, not another
+          # workflow.
           port=$(jq -r '.runtime.port // 80' brotea.json)
           health=$(jq -r '.runtime.health // "/"' brotea.json)
-          # Puerto efímero, no uno fijo: un 8080 ocupado en el runner haría
-          # fallar el gate por una colisión que no tiene nada que ver con la app.
+          # Ephemeral port, not a fixed one: an occupied 8080 on the runner
+          # would fail the gate over a collision unrelated to the app.
           docker run -d --name ci-app -p 127.0.0.1::"$port" ci-check:${{ github.sha }}
           addr=$(docker port ci-app "$port"/tcp | head -1)
           for _ in $(seq 1 30); do
@@ -54,11 +55,11 @@ jobs:
             [ "$code" = "200" ] && ok=1 && break
             sleep 1
           done
-          # Los logs SIEMPRE: un contenedor que muere al arrancar sin logs
-          # deja el fallo sin diagnóstico y obliga a reproducir en local.
+          # The logs ALWAYS: a container that dies on boot with no logs leaves
+          # the failure undiagnosed and forces a local reproduction.
           echo "--- docker logs ---"; docker logs ci-app 2>&1 | tail -50
           docker rm -f ci-app >/dev/null 2>&1 || true
           [ "${ok:-}" = "1" ] || {
-            echo "::error::la imagen no sirve 200 en $health (puerto $port, último código: ${code:-sin respuesta})"
+            echo "::error::the image does not serve 200 at $health (port $port, last code: ${code:-no response})"
             exit 1
           }

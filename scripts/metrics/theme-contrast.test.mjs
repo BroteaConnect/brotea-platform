@@ -1,10 +1,10 @@
-// El contrato de tema promete accesibilidad, pero nada la comprobaba: el
-// violeta `primary` del tema `brotea` lleva desde el 2026-07-29 en 4,46:1 —falla
-// AA para texto de cuerpo por dos centésimas— y nadie se enteró, porque a ojo
-// un enlace violeta sobre hueso parece perfectamente legible.
+// The theme contract promises accessibility, but nothing checked it: the
+// `primary` violet of the `brotea` theme has been at 4.46:1 since 2026-07-29
+// —it fails AA for body text by two hundredths— and nobody noticed, because by
+// eye a violet link on bone looks perfectly legible.
 //
-// Esto recorre el catálogo entero y calcula los contrastes de verdad (WCAG 2.1
-// relative luminance). Un tema nuevo ya no puede nacer roto.
+// This walks the whole catalog and computes the contrasts for real (WCAG 2.1
+// relative luminance). A new theme can no longer be born broken.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
@@ -13,13 +13,13 @@ import { fileURLToPath } from 'node:url';
 
 const THEMES = resolve(dirname(fileURLToPath(import.meta.url)), '../../themes');
 
-// WCAG 2.1: canal sRGB → lineal, luminancia relativa, y el cociente con el 0,05
-// de reflexión ambiental. Sin dependencias: es media docena de líneas.
+// WCAG 2.1: sRGB channel → linear, relative luminance, and the ratio with the
+// 0.05 of ambient reflection. No dependencies: it is half a dozen lines.
 const channel = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 function luminance(hex) {
   const h = hex.replace('#', '');
   const full = h.length === 3 ? [...h].map((c) => c + c).join('') : h;
-  assert.match(full, /^[0-9a-fA-F]{6}$/, `color mal formado: ${hex}`);
+  assert.match(full, /^[0-9a-fA-F]{6}$/, `malformed color: ${hex}`);
   const [r, g, b] = [0, 2, 4].map((i) => channel(parseInt(full.slice(i, i + 2), 16) / 255));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
@@ -28,18 +28,18 @@ const ratio = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 
-const AA_TEXT = 4.5; // texto normal
+const AA_TEXT = 4.5; // normal text
 
-// Pares que un tema DEBE cumplir. Todos llevan texto encima: son los que WCAG
-// 1.4.3 mide.
+// Pairs a theme MUST satisfy. All of them carry text on top: they are the ones
+// WCAG 1.4.3 measures.
 //
-// `border` NO está y es deliberado. WCAG 1.4.11 pide 3:1 a los límites de un
-// control, no a un filete decorativo, y los cuatro temas del catálogo usan
-// filetes de 1,1–1,4:1 —lo normal en cualquier sistema de diseño—. Exigirlo
-// generaba ocho fallos que se habrían despachado con ocho excepciones, y una
-// lista de excepciones larga es como muere un gate. Si algún día un borde
-// delimita un control (un input), el sitio de comprobarlo es el axe de la app,
-// con el DOM delante.
+// `border` is NOT here and that is deliberate. WCAG 1.4.11 asks for 3:1 at the
+// boundaries of a control, not at a decorative hairline, and the four themes in
+// the catalog use hairlines of 1.1–1.4:1 —normal in any design system—.
+// Requiring it produced eight failures that would have been dispatched with
+// eight exceptions, and a long exception list is how a gate dies. If some day a
+// border delimits a control (an input), the place to check it is the app's axe,
+// with the DOM in front of it.
 const PAIRS = [
   ['text', 'bg', AA_TEXT], ['text', 'surface', AA_TEXT],
   ['muted', 'bg', AA_TEXT], ['muted', 'surface', AA_TEXT],
@@ -50,26 +50,28 @@ const PAIRS = [
   ['text-invert', 'bg-invert', AA_TEXT],
 ];
 
-// Deuda conocida, no permiso general: cada entrada es un fallo real que hay que
-// arreglar subiendo la versión del tema y resincronizando la flota. Un tema
-// NUEVO no puede añadirse aquí — para eso está el test.
+// Known debt, not a blanket permission: each entry is a real failure that must
+// be fixed by bumping the theme version and resyncing the fleet. A NEW theme
+// cannot be added here — that is what the test is for.
 const KNOWN_DEBT = {
-  // Sobre blanco (`surface`) el mismo violeta da 5,05:1 y pasa: falla solo
-  // sobre el hueso, que es justo el fondo de la página.
-  'brotea/light/primary-on-bg': 'Electric Violet #5F60D9 da 4,46:1 sobre el hueso #F3F1EA. Arreglado en brotea-news (#4B4CC4, 5,94:1); portarlo a `brotea` obliga a resincronizar las 13 apps que lo usan.',
-  // `brotea` no declara los `-strong`, así que se derivan de `ok`/`danger`, y
-  // esos dos son colores de adorno: como TEXTO no llegan. La derivación
-  // garantiza que la variable exista, no que cumpla — por eso el fallo sale
-  // aquí en vez de en producción. Se arregla en la misma migración que el
-  // violeta, declarando #1B7A4E y #C1272D (ya validados en brotea-news).
-  'brotea/light/ok-strong-on-bg': 'derivado de ok #2BA26B (2,87:1)',
-  'brotea/light/ok-strong-on-surface': 'derivado de ok #2BA26B (3,24:1)',
-  'brotea/light/danger-strong-on-bg': 'derivado de danger #E0443E (3,67:1)',
-  'brotea/light/danger-strong-on-surface': 'derivado de danger #E0443E (4,15:1)',
+  // On white (`surface`) the same violet gives 5.05:1 and passes: it fails only
+  // on the bone, which is exactly the page background.
+  'brotea/light/primary-on-bg': 'Electric Violet #5F60D9 gives 4.46:1 on the bone #F3F1EA. Fixed in brotea-news (#4B4CC4, 5.94:1); porting it to `brotea` forces a resync of the 13 apps that use it.',
+  // `brotea` does not declare the `-strong` ones, so they are derived from
+  // `ok`/`danger`, and those two are decorative colors: as TEXT they do not
+  // make it. Derivation guarantees the variable exists, not that it complies —
+  // that is why the failure shows up here instead of in production. It is fixed
+  // in the same migration as the violet, declaring #1B7A4E and #C1272D (already
+  // validated in brotea-news).
+  'brotea/light/ok-strong-on-bg': 'derived from ok #2BA26B (2.87:1)',
+  'brotea/light/ok-strong-on-surface': 'derived from ok #2BA26B (3.24:1)',
+  'brotea/light/danger-strong-on-bg': 'derived from danger #E0443E (3.67:1)',
+  'brotea/light/danger-strong-on-surface': 'derived from danger #E0443E (4.15:1)',
 };
 
-// Los derivados opcionales del vocabulario: si el tema no los define, el
-// compositor los deriva, y el test tiene que juzgar lo que acabará en el CSS.
+// The optional derived tokens of the vocabulary: if the theme does not define
+// them the composer derives them, and the test has to judge what will end up in
+// the CSS.
 const DERIVED = {
   'ok-strong': 'ok', 'danger-strong': 'danger', 'bg-invert': 'text', 'text-invert': 'bg',
 };
@@ -83,30 +85,30 @@ const themes = readdirSync(THEMES, { withFileTypes: true })
   .filter((d) => d.isDirectory() && existsSync(join(THEMES, d.name, 'theme.json')))
   .map((d) => d.name);
 
-test('el catálogo de temas no está vacío', () => {
-  assert.ok(themes.length > 0, 'no se ha encontrado ni un tema: ¿ruta mal?');
+test('the theme catalog is not empty', () => {
+  assert.ok(themes.length > 0, 'not a single theme was found: wrong path?');
 });
 
 for (const name of themes) {
   const t = JSON.parse(readFileSync(join(THEMES, name, 'theme.json'), 'utf8'));
   for (const mode of ['light', 'dark']) {
     if (!t.color[mode] || !Object.keys(t.color[mode]).length) continue;
-    // Un juego oscuro puede ser parcial: se completa sobre el claro, que es
-    // exactamente lo que el navegador acaba viendo.
+    // A dark set may be partial: it is completed on top of the light one, which
+    // is exactly what the browser ends up seeing.
     const set = resolveSet(mode === 'dark' ? { ...t.color.light, ...t.color.dark } : t.color.light);
-    test(`${name} · ${mode} · contraste AA`, () => {
+    test(`${name} · ${mode} · AA contrast`, () => {
       const failures = [];
       for (const [fg, bg, min] of PAIRS) {
         const key = `${name}/${mode}/${fg}-on-${bg}`;
         const r = ratio(set[fg], set[bg]);
         if (r >= min) {
-          assert.ok(!KNOWN_DEBT[key], `${key} ya cumple (${r.toFixed(2)}:1): quita su excepción de KNOWN_DEBT`);
+          assert.ok(!KNOWN_DEBT[key], `${key} already passes (${r.toFixed(2)}:1): drop its exception from KNOWN_DEBT`);
           continue;
         }
         if (KNOWN_DEBT[key]) continue;
-        failures.push(`${fg} sobre ${bg}: ${r.toFixed(2)}:1 (mínimo ${min}) — ${set[fg]} / ${set[bg]}`);
+        failures.push(`${fg} on ${bg}: ${r.toFixed(2)}:1 (minimum ${min}) — ${set[fg]} / ${set[bg]}`);
       }
-      assert.deepEqual(failures, [], `contrastes insuficientes en ${name}/${mode}:\n  ${failures.join('\n  ')}`);
+      assert.deepEqual(failures, [], `insufficient contrast in ${name}/${mode}:\n  ${failures.join('\n  ')}`);
     });
   }
 }

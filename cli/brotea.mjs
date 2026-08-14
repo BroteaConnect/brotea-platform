@@ -195,14 +195,14 @@ const THEME_COLORS = [
   'bg', 'surface', 'text', 'muted', 'primary', 'primary-contrast',
   'accent', 'border', 'ok', 'warn', 'danger',
 ];
-// Tokens del vocabulario que un tema PUEDE definir y que, si no define, se
-// derivan de uno obligatorio. Así el vocabulario crece sin volver inválido
-// ningún tema existente y sin migrar la flota: la variable existe SIEMPRE, que
-// es lo que permite a una plantilla usarla sin condicionales ni hardcodeo.
+// Vocabulary tokens a theme MAY define and which, if it does not, are derived
+// from a mandatory one. That way the vocabulary grows without invalidating any
+// existing theme and without migrating the fleet: the variable ALWAYS exists,
+// which is what lets a template use it with no conditionals and no hardcoding.
 const THEME_COLORS_OPTIONAL = {
-  'ok-strong': 'ok',          // el verde que además pasa AA como TEXTO
-  'danger-strong': 'danger',  // ídem en rojo (datos de mercado)
-  'bg-invert': 'text',        // franja a sangre con el fondo invertido
+  'ok-strong': 'ok',          // the green that also passes AA as TEXT
+  'danger-strong': 'danger',  // same in red (market data)
+  'bg-invert': 'text',        // full-bleed band with the background inverted
   'text-invert': 'bg',
 };
 const THEME_SHAPE = ['radius', 'radius-lg', 'shadow'];
@@ -215,8 +215,8 @@ function validateTheme(name, t) {
   if (t.name !== name) fail(`name '${t.name}' != directory '${name}'`);
   if (!t.fonts.sans || !t.fonts.display) fail(`fonts needs 'sans' and 'display'`);
   for (const c of THEME_COLORS) if (!t.color.light?.[c]) fail(`color.light missing '${c}'`);
-  // Un nombre desconocido es una errata que se manifestaría como color que no
-  // se aplica. `light` no se comprobaba: la errata solo saltaba en `dark`.
+  // An unknown name is a typo that would show up as a color that never
+  // applies. `light` was not checked: the typo only fired on `dark`.
   const known = [...THEME_COLORS, ...Object.keys(THEME_COLORS_OPTIONAL)];
   for (const set of ['light', 'dark']) {
     for (const c of Object.keys(t.color[set] || {})) {
@@ -237,10 +237,11 @@ function theme(name) {
 function themeCss(t) {
   const colorVars = (set, indent) =>
     Object.entries(set).map(([k, v]) => `${indent}--${k}: ${v};`).join('\n');
-  // Un derivado se resuelve CONTRA SU PROPIO juego. Si el tema redefine `ok` en
-  // oscuro pero no `ok-strong`, el `ok-strong` claro se colaría en modo oscuro
-  // —un verde pensado para fondo hueso sobre berenjena—. Y si el juego oscuro
-  // no toca ninguno de los dos, no se emite nada: que herede del claro.
+  // A derived token resolves AGAINST ITS OWN set. If the theme redefines `ok`
+  // in dark but not `ok-strong`, the light `ok-strong` would leak into dark
+  // mode — a green meant for a bone background sitting on eggplant. And if the
+  // dark set touches neither of the two, nothing is emitted: let it inherit
+  // from light.
   const light = { ...t.color.light };
   for (const [k, from] of Object.entries(THEME_COLORS_OPTIONAL)) {
     light[k] = light[k] ?? light[from];
@@ -268,12 +269,12 @@ ${t.space.map((v, i) => `  --space-${i + 1}: ${v};`).join('\n')}
 }
 `;
   if (dark) {
-    // `.invert`: una región a sangre con el suelo contrario (la franja de
-    // newsletter del portal). Con `bg-invert` sola no basta —dentro hay botones
-    // y tarjetas—, así que la región recibe el vocabulario ENTERO del otro modo
-    // y se estila con los tokens de siempre, sin hardcodear ni un color. Se
-    // emiten juegos COMPLETOS (el `dark` de un tema puede ser parcial: mezclar
-    // la mitad de cada paleta dentro de la franja daría un resultado ilegible).
+    // `.invert`: a full-bleed region on the opposite ground (the portal's
+    // newsletter band). `bg-invert` alone is not enough — there are buttons
+    // and cards inside — so the region gets the WHOLE vocabulary of the other
+    // mode and is styled with the usual tokens, without hardcoding a single
+    // color. COMPLETE sets are emitted (a theme's `dark` may be partial:
+    // mixing half of each palette inside the band would be unreadable).
     const fullDark = { ...light, ...dark };
     css += `.invert {
 ${colorVars(fullDark, '  ')}
@@ -600,10 +601,10 @@ function cmdI18n({ pos, opts }) {
 }
 
 // ---------------------------------------------------------------------------
-// Quality gate (quality/gate.json). El gate tiene que correr en el CI del
-// proyecto, donde la fábrica NO existe, así que se MATERIALIZA dentro del repo
-// —igual que el gate de i18n— y su versión queda en el lockfile para que la
-// flota se migre con la misma maquinaria que el tema y los idiomas.
+// Quality gate (quality/gate.json). The gate has to run in the project's CI,
+// where the factory does NOT exist, so it is MATERIALIZED inside the repo —
+// just like the i18n gate — and its version is recorded in the lockfile so the
+// fleet migrates with the same machinery as the theme and the languages.
 // ---------------------------------------------------------------------------
 const gateManifest = () => {
   const p = join(QUALITY, 'gate.json');
@@ -627,17 +628,18 @@ function applyQuality(appDir, brotea = null) {
   for (const m of g.materializes) {
     if (m.stacks && !m.stacks.includes(kind)) continue;
     const dest = join(appDir, m.to);
-    // `ifMissing`: semilla, no fichero generado. Se pone si falta y a partir de
-    // ahí es de la app — sobrescribir el tsconfig de quien ya lo tiene (y lo
-    // tiene en `strict`) sería aflojarle el listón sin avisar.
-    if (m.ifMissing && existsSync(dest)) { log(`= ${m.to} (ya existe, no se toca)`); continue; }
+    // `ifMissing`: a seed, not a generated file. It is placed if absent and
+    // from then on it belongs to the app — overwriting the tsconfig of someone
+    // who already has one (and has it on `strict`) would loosen their bar
+    // without warning.
+    if (m.ifMissing && existsSync(dest)) { log(`= ${m.to} (already there, left alone)`); continue; }
     mkdirSync(dirname(dest), { recursive: true });
     cpSync(join(QUALITY, m.from), dest);
     log(`+ ${m.to}`);
   }
 
-  // package.json: el script `test` ES el gate (lo que ejecuta CI), y prebuild
-  // sella también los builds locales.
+  // package.json: the `test` script IS the gate (what CI runs), and prebuild
+  // stamps local builds too.
   const pkgPath = join(appDir, 'package.json');
   const pkg = existsSync(pkgPath) ? readJson(pkgPath) : { scripts: {} };
   pkg.scripts = pkg.scripts ?? {};
@@ -655,7 +657,7 @@ function applyQuality(appDir, brotea = null) {
   writeJson(pkgPath, pkg);
   log(`= package.json: test + prebuild${added.length ? ` · +devDeps ${added.join(', ')}` : ''}`);
 
-  // Dockerfile: el commit entra como build-arg en el ancla estándar
+  // Dockerfile: the commit enters as a build-arg at the standard anchor
   if (existsSync(join(appDir, 'Dockerfile'))) {
     const df = readFileSync(join(appDir, 'Dockerfile'), 'utf8');
     if (!df.includes('PUBLIC_BUILD_COMMIT')) {
@@ -664,13 +666,14 @@ function applyQuality(appDir, brotea = null) {
     }
   }
 
-  // Ignorados: el sello es generado, y `node_modules` SIN barra (con barra no
-  // casa un symlink, y así fue como un symlink versionado tumbó un despliegue).
+  // Ignores: the stamp is generated, and `node_modules` WITHOUT a trailing
+  // slash (with the slash it does not match a symlink, and that is how a
+  // committed symlink took a deploy down).
   const gi = join(appDir, '.gitignore');
   let ig = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
   if (/^node_modules\/$/m.test(ig)) ig = ig.replace(/^node_modules\/$/m, 'node_modules');
   if (!ig.includes('public/version.json')) {
-    ig = `${ig.replace(/\n?$/, '\n')}# sello de build (generado en cada build)\npublic/version.json\n`;
+    ig = `${ig.replace(/\n?$/, '\n')}# build stamp (generated on every build)\npublic/version.json\n`;
   }
   writeFileSync(gi, ig);
   if (!existsSync(join(appDir, '.dockerignore'))) {
@@ -681,31 +684,31 @@ function applyQuality(appDir, brotea = null) {
   lock.quality = { version: g.version };
   lock.composer = VERSION;
   writeJson(join(appDir, 'brotea.json'), lock);
-  log(`✓ gate ${g.version} materializado`);
-  if (added.length) log(`  siguiente: \`npm install\` en la app para sincronizar package-lock (npm ci lo exige)`);
+  log(`✓ gate ${g.version} materialized`);
+  if (added.length) log(`  next: \`npm install\` in the app to sync package-lock (npm ci requires it)`);
 }
 
-// Deriva: ¿está la app en la versión actual del gate y sus ficheros generados
-// intactos? Un fichero generado editado a mano es deriva silenciosa.
+// Drift: is the app on the current gate version with its generated files
+// intact? A generated file edited by hand is silent drift.
 function qualityCheck(appDir) {
   const g = gateManifest();
   const lockPath = join(appDir, 'brotea.json');
   const lock = existsSync(lockPath) ? readJson(lockPath) : {};
   let bad = 0;
   const have = lock.quality?.version ?? null;
-  if (have !== g.version) { log(`  ✖ gate ${have ?? '(ninguno)'} · catálogo ${g.version}`); bad++; }
+  if (have !== g.version) { log(`  ✖ gate ${have ?? '(none)'} · catalog ${g.version}`); bad++; }
   else log(`  ✓ gate ${have}`);
   for (const m of g.materializes) {
     if (m.stacks && !m.stacks.includes(stackKind(lock.stack ?? 'astro'))) continue;
-    if (m.ifMissing) continue; // semilla: es de la app, su contenido no se compara
+    if (m.ifMissing) continue; // seed: it belongs to the app, content not compared
     const a = hashOf(join(appDir, m.to));
     const b = hashOf(join(QUALITY, m.from));
-    if (a === null) { log(`  ✖ falta ${m.to}`); bad++; }
-    else if (a !== b) { log(`  ✖ ${m.to} difiere del catálogo (¿editado a mano?)`); bad++; }
+    if (a === null) { log(`  ✖ missing ${m.to}`); bad++; }
+    else if (a !== b) { log(`  ✖ ${m.to} differs from the catalog (edited by hand?)`); bad++; }
   }
   const test = (existsSync(join(appDir, 'package.json')) ? readJson(join(appDir, 'package.json')).scripts?.test : '') ?? '';
   const kind = stackKind(lock.stack ?? 'astro');
-  if (test !== (g.test_script[kind] ?? g.test_script.astro)) { log('  ✖ el script `test` no es el del gate'); bad++; }
+  if (test !== (g.test_script[kind] ?? g.test_script.astro)) { log('  ✖ the `test` script is not the gate one'); bad++; }
   return bad;
 }
 
@@ -716,8 +719,8 @@ function cmdQuality({ pos, opts }) {
   if (sub === 'check') {
     log(`quality gate · ${appDir}`);
     const bad = qualityCheck(appDir);
-    if (bad) die(`${bad} problema(s) de gate`);
-    log('✓ conforme');
+    if (bad) die(`${bad} gate problem(s)`);
+    log('✓ conformant');
     return;
   }
   die(`unknown quality subcommand '${sub}' (sync|check)`);
@@ -882,7 +885,7 @@ usage:
   brotea i18n add <locale> [--app <path>]      ship one more language
   brotea i18n promote <locale> [--app <path>]  make it required (CI blocks if it falls behind)
   brotea i18n sync [--app <path>]              re-copy the runtime + catalog metadata
-  brotea quality sync [--app <path>]           materializa el gate (CI, test, sello, Dockerfile)
-  brotea quality check [--app <path>]          ¿va la app en la versión del gate y sin editar lo generado?
+  brotea quality sync [--app <path>]           materialize the gate (CI, test, stamp, Dockerfile)
+  brotea quality check [--app <path>]          is the app on the gate version with the generated files intact?
   brotea new-factory <type> <target-dir>
   brotea list [stacks|features|themes|locales]`);

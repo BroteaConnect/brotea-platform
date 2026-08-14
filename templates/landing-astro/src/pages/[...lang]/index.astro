@@ -70,8 +70,8 @@ const abs = (href: string) => (Astro.site ? new URL(href, Astro.site).href : hre
     </main>
 
     <script>
-      // tipado explícito: getElementById devuelve HTMLElement, y sin esto
-      // `form.reset()` y `new FormData(form)` no compilan (astro check)
+      // explicit typing: getElementById returns HTMLElement, and without this
+      // `form.reset()` and `new FormData(form)` do not compile (astro check)
       const form = document.getElementById('requirements-form') as HTMLFormElement;
       const status = document.getElementById('form-status');
       form.addEventListener('submit', async (e) => {

@@ -1,19 +1,19 @@
-// Configuración compartida de dependency-cruiser. Cuatro reglas que un auditor
-// puede defender: ni ciclos, ni módulos huérfanos, ni código de producción
-// tirando de devDependencies, ni imports de paquetes sin declarar.
+// Shared dependency-cruiser configuration. Four rules an auditor can defend:
+// no cycles, no orphan modules, no production code pulling from
+// devDependencies, no imports of undeclared packages.
 module.exports = {
   forbidden: [
     {
       name: 'sin-ciclos',
       severity: 'error',
-      comment: 'Un ciclo de imports hace imposible razonar sobre el orden de carga.',
+      comment: 'An import cycle makes it impossible to reason about load order.',
       from: {},
       to: { circular: true },
     },
     {
       name: 'sin-huerfanos',
       severity: 'warn',
-      comment: 'Módulo que nadie importa: o es un punto de entrada o es código muerto.',
+      comment: 'A module nobody imports: either it is an entry point or it is dead code.',
       from: {
         orphan: true,
         pathNot: [
@@ -31,14 +31,14 @@ module.exports = {
     {
       name: 'sin-dev-en-produccion',
       severity: 'error',
-      comment: 'Código de producción tirando de una devDependency: revienta en el build.',
+      comment: 'Production code pulling from a devDependency: it blows up at build time.',
       from: { pathNot: '\\.(test|spec)\\.(js|mjs|ts|tsx)$' },
       to: { dependencyTypes: ['npm-dev'] },
     },
     {
-      name: 'sin-deps-sin-declarar',
+      name: 'sin-deps-sin-declarar', // lang-sweep: allow — rule name read by normalize.mjs and the fixtures; renaming is its own commit
       severity: 'error',
-      comment: 'Import de un paquete que no está en package.json: va en local y falla en CI.',
+      comment: 'Import of a package that is not in package.json: works locally, fails in CI.',
       from: {},
       to: { dependencyTypes: ['npm-no-pkg', 'npm-unknown'] },
     },

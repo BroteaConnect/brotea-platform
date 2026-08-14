@@ -197,8 +197,8 @@ worker.on('failed', async (job, err) => {
     // the scanner won't auto-requeue it; a human clears it with /retry <job_id>.
     await logEvent('job.blocked', { job_id: job.id, kind: job.name, error: reason }).catch(() => {});
     await notify(ALERTS_TOPIC,
-      `🛑 Trabajo ${job.id} falló tras 3 intentos y se detuvo (regla de gasto). ` +
-      `Revisa y reactívalo con /retry ${job.id}. Error: ${reason.slice(0, 200)}`);
+      `🛑 Trabajo ${job.id} falló tras 3 intentos y se detuvo (regla de gasto). ` + // lang-sweep: allow — Telegram payload
+      `Revisa y reactívalo con /retry ${job.id}. Error: ${reason.slice(0, 200)}`); // lang-sweep: allow — Telegram payload
   }
 });
 

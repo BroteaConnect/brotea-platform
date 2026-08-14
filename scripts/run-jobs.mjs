@@ -41,7 +41,7 @@ import { homedir } from 'node:os';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const PROJECTS = join(ROOT, 'projects');
 const ALERTS_TOPIC = '19';
-const TOOLS_TOPIC = '17';   // Herramientas: donde informan los jobs de plataforma
+const TOOLS_TOPIC = '17';   // "Herramientas" topic: where platform jobs report
 const PLATFORM = '_platform';
 const TZ = 'Europe/Madrid';
 const MAX_FAILURES_PER_DAY = 3;
@@ -204,9 +204,9 @@ const discover = () => {
       .map((file) => ({ slug: onlySlug, file, path: join(dir, file) }));
   }
   const found = [];
-  // Jobs de PLATAFORMA: jobs/*.mjs en la raíz de la fábrica. Son trabajo del
-  // chasis (medir la flota, revisar caducidades) y no de un proyecto, así que
-  // avisan al topic de Herramientas en vez de al de un cliente.
+  // PLATFORM jobs: jobs/*.mjs at the factory root. They are chassis work
+  // (measuring the fleet, checking expirations) and not a project's, so they
+  // report to the Herramientas topic instead of a client's.
   const rootJobs = join(ROOT, 'jobs');
   if (existsSync(rootJobs) && (!onlySlug || onlySlug === PLATFORM)) {
     for (const file of readdirSync(rootJobs).sort()) {

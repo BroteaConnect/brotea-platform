@@ -1,21 +1,22 @@
 #!/usr/bin/env node
-// measure-fleet.mjs — mide la flota y la plataforma, y guarda una fila por
-// (repo, commit, métrica) en la BD. SOLO LECTURA sobre el código: no formatea,
-// no arregla, no commitea. Un auditor que repara no es fiable para informar.
+// measure-fleet.mjs — measures the fleet and the platform, and stores one row
+// per (repo, commit, metric) in the DB. READ-ONLY over the code: it does not
+// format, does not fix, does not commit. An auditor that repairs cannot be
+// trusted to report.
 //
 //   node scripts/measure-fleet.mjs [--repo <slug>] [--dry-run] [--json]
 //                                 [--baseline] [--fail-on low|medium|high]
 //
-// Diseño (el porqué, que es lo que no se ve en el código):
-// - La INTERPRETACIÓN de la salida de cada herramienta vive en
-//   scripts/metrics/normalize.mjs, es pura y está testeada con muestras reales.
-//   Aquí solo hay fontanería: lanzar procesos y persistir.
-// - Cada colector está AISLADO y con timeout: una herramienta que se cuelga o
-//   que cambia de formato no puede tumbar la medición de los otros doce repos.
-// - Lo que no se puede medir se guarda como NULL con su nota. Nunca 0: un 0
-//   falso aprueba presupuestos y miente en las tendencias.
-// - Se mide el checkout de `main`, no el árbol de trabajo (que puede tener
-//   cambios sin commitear — auditar el disco es auditar mi mesa).
+// Design (the why, which is what the code does not show):
+// - The INTERPRETATION of each tool's output lives in
+//   scripts/metrics/normalize.mjs, is pure and is tested with real samples.
+//   Here there is only plumbing: spawning processes and persisting.
+// - Every collector is ISOLATED and has a timeout: a tool that hangs or that
+//   changes format cannot take down the measurement of the other twelve repos.
+// - What cannot be measured is stored as NULL with its note. Never 0: a fake 0
+//   passes budgets and lies in the trends.
+// - The `main` checkout is measured, not the working tree (which may have
+//   uncommitted changes — auditing the disk is auditing my own desk).
 import { execFileSync } from 'node:child_process';
 import {
   existsSync, readFileSync, writeFileSync, readdirSync, statSync, mkdirSync, rmSync, cpSync, symlinkSync,
@@ -35,8 +36,8 @@ const TMP = join(ROOT, 'tmp', 'metrics');
 const SRC_EXT = /\.(astro|ts|tsx|js|mjs|cjs)$/;
 const SKIP_DIR = /^(node_modules|dist|\.astro|\.git|wt-.*|analysis|backups|tmp)$/;
 
-// Vocabulario de métricas: dirección, holgura para la línea base y severidad.
-// Añadir una métrica es añadir una entrada aquí (y su normalizador).
+// Metric vocabulary: direction, slack for the baseline and severity.
+// Adding a metric means adding an entry here (and its normalizer).
 const METRIC_SPEC = {
   dup_pct: { direction: 'down', slack: 2, severity: 'medium' },
   cross_repo_clones: { direction: 'down', slack: 2, severity: 'medium' },
@@ -70,15 +71,15 @@ const log = (m) => { if (!asJson) console.log(m); };
 const sh = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 240000, ...opts });
 
-// -- catálogos: qué exige la fábrica HOY --------------------------------------
+// -- catalogs: what the factory demands TODAY ---------------------------------
 const catalog = {
   theme: JSON.parse(readFileSync(join(ROOT, 'themes/brotea/theme.json'), 'utf8')).version,
   i18nRuntime: JSON.parse(readFileSync(join(ROOT, 'i18n/locales.json'), 'utf8')).runtime,
   composer: (readFileSync(join(ROOT, 'cli/brotea.mjs'), 'utf8').match(/VERSION = '([^']+)'/) || [])[1],
 };
 
-// -- dominios de Coolify (una sola llamada, cacheada) -------------------------
-// El nombre de la app en Coolify es el slug o "<slug>-landing" (histórico).
+// -- Coolify domains (a single call, cached) ----------------------------------
+// The app name in Coolify is the slug or "<slug>-landing" (historical).
 let domainsCache = null;
 const domainOf = (slug) => {
   if (domainsCache === null) {
@@ -90,12 +91,12 @@ const domainOf = (slug) => {
         const fqdn = (app.fqdn || '').split(',')[0].trim();
         if (fqdn) domainsCache.set(app.name, fqdn);
       }
-    } catch { /* sin Coolify: el colector lo reporta como hueco */ }
+    } catch { /* no Coolify: the collector reports it as a hole */ }
   }
   return domainsCache.get(slug) ?? domainsCache.get(`${slug}-landing`) ?? null;
 };
 
-// -- descubrimiento -----------------------------------------------------------
+// -- discovery ----------------------------------------------------------------
 const listSources = (dir, base = dir, out = []) => {
   for (const name of readdirSync(dir)) {
     if (SKIP_DIR.test(name)) continue;
@@ -125,18 +126,18 @@ const repos = () => {
   return found;
 };
 
-// -- medir SIEMPRE lo que está mergeado ---------------------------------------
-// El checkout local puede ir por detrás de origin/main (a mí me pasó: mergeé
-// tres PRs y nunca hice pull, así que la primera medición describía un estado
-// que ya no existía). Se mide un worktree efímero de origin/main: no toca el
-// checkout —que además es producción para bot y orquestador— y garantiza que la
-// métrica describe lo que de verdad está en main.
+// -- ALWAYS measure what is merged --------------------------------------------
+// The local checkout can lag behind origin/main (it happened to me: I merged
+// three PRs and never pulled, so the first measurement described a state that
+// no longer existed). An ephemeral worktree of origin/main is measured: it
+// does not touch the checkout —which is also production for bot and
+// orchestrator— and guarantees the metric describes what is really on main.
 //
-// El node_modules del clon se enlaza dentro del worktree para que knip y
-// type-coverage puedan resolver: es un enlace en un directorio temporal que
-// nunca se commitea (a diferencia del que rompió un despliegue esta mañana).
+// The clone's node_modules is symlinked inside the worktree so that knip and
+// type-coverage can resolve: it is a link in a temporary directory that is
+// never committed (unlike the one that broke a deploy this morning).
 function withMergedCheckout(repo, fn) {
-  if (repo.kind === 'platform') return fn(repo); // la plataforma ES el repo
+  if (repo.kind === 'platform') return fn(repo); // the platform IS the repo
   const tmp = join(TMP, 'checkout', repo.slug);
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(dirname(tmp), { recursive: true });
@@ -158,30 +159,31 @@ function withMergedCheckout(repo, fn) {
   }
 }
 
-// -- colectores: cada uno aislado, con su motivo de omisión --------------------
-// Devuelven { metrics, notes }. Nunca lanzan: un fallo es un dato, no un corte.
+// -- collectors: each isolated, each with its reason for skipping --------------
+// They return { metrics, notes }. They never throw: a failure is data, not a
+// stop.
 const collectors = {
   intrinsic: ({ dir }) => ({ metrics: intrinsic(listSources(dir)), notes: {} }),
 
   knip: ({ dir, kind }) => {
-    if (kind !== 'project') return { skip: 'knip necesita una config propia para la plataforma' };
-    // knip resuelve las rutas de su config RELATIVAS AL FICHERO de config, así
-    // que la compartida hay que dejarla dentro del repo mientras se mide.
+    if (kind !== 'project') return { skip: 'knip needs its own config for the platform' };
+    // knip resolves the paths in its config RELATIVE TO THE CONFIG FILE, so
+    // the shared one has to be dropped inside the repo while measuring.
     const tmpCfg = join(dir, 'knip.json');
     const hadCfg = existsSync(tmpCfg);
-    if (hadCfg) return { skip: 'el repo ya trae knip.json propio' };
+    if (hadCfg) return { skip: 'the repo already ships its own knip.json' };
     try {
       cpSync(join(QUALITY, 'knip.json'), tmpCfg);
-      // knip sale con código != 0 cuando ENCUENTRA hallazgos, como un linter:
-      // el JSON de stdout es válido igualmente y es lo que nos interesa.
+      // knip exits with code != 0 when it FINDS findings, like a linter: the
+      // JSON on stdout is valid all the same and is what we care about.
       let out = '';
       try { out = sh(join(BIN, 'knip'), ['--reporter', 'json', '--no-progress'], { cwd: dir }); }
       catch (e) { out = String(e.stdout ?? ''); if (!out.trim()) throw e; }
       const m = fromKnip(JSON.parse(out || '{}'));
-      // sin node_modules, knip no puede juzgar dependencias: hueco honesto
+      // without node_modules knip cannot judge dependencies: an honest hole
       if (!existsSync(join(dir, 'node_modules'))) {
         return { metrics: { dead_files: m.dead_files, dead_exports: m.dead_exports, unused_deps: null, unlisted_deps: null },
-          notes: { unused_deps: 'sin node_modules', unlisted_deps: 'sin node_modules' } };
+          notes: { unused_deps: 'no node_modules', unlisted_deps: 'no node_modules' } };
       }
       return { metrics: m, notes: {} };
     } finally {
@@ -190,9 +192,9 @@ const collectors = {
   },
 
   depcruise: ({ dir, kind }) => {
-    if (kind !== 'project') return { skip: 'la plataforma no es un grafo de módulos único' };
+    if (kind !== 'project') return { skip: 'the platform is not a single module graph' };
     const targets = ['src', 'jobs'].filter((d) => existsSync(join(dir, d)));
-    if (!targets.length) return { skip: 'sin src/' };
+    if (!targets.length) return { skip: 'no src/' };
     const out = sh(join(BIN, 'depcruise'),
       ['--config', join(QUALITY, 'depcruise.cjs'), '--output-type', 'json', ...targets], { cwd: dir });
     return { metrics: fromDepcruise(JSON.parse(out)), notes: {} };
@@ -200,14 +202,14 @@ const collectors = {
 
   typeCoverage: ({ dir }) => {
     if (!existsSync(join(dir, 'tsconfig.json'))) {
-      return { metrics: { type_coverage_pct: null }, notes: { type_coverage_pct: 'sin tsconfig.json' } };
+      return { metrics: { type_coverage_pct: null }, notes: { type_coverage_pct: 'no tsconfig.json' } };
     }
     if (!existsSync(join(dir, 'node_modules'))) {
-      return { metrics: { type_coverage_pct: null }, notes: { type_coverage_pct: 'sin node_modules: los tipos no resuelven' } };
+      return { metrics: { type_coverage_pct: null }, notes: { type_coverage_pct: 'no node_modules: types do not resolve' } };
     }
     let out = '';
     try { out = sh(join(BIN, 'type-coverage'), [], { cwd: dir }); }
-    catch (e) { out = String(e.stdout ?? ''); } // sale != 0 si baja del mínimo
+    catch (e) { out = String(e.stdout ?? ''); } // exits != 0 if below the min
     return { metrics: fromTypeCoverage(out), notes: {} };
   },
 
@@ -217,48 +219,48 @@ const collectors = {
     mkdirSync(outDir, { recursive: true });
     sh(join(BIN, 'jscpd'), ['.', '--config', join(QUALITY, 'jscpd.json'), '--output', outDir], { cwd: dir });
     const rep = join(outDir, 'jscpd-report.json');
-    if (!existsSync(rep)) return { skip: 'jscpd no generó informe' };
+    if (!existsSync(rep)) return { skip: 'jscpd produced no report' };
     return { metrics: fromJscpd(JSON.parse(readFileSync(rep, 'utf8'))), notes: {} };
   },
 
-  // ¿La web sirve lo que está mergeado? Es la pregunta que el plano de control
-  // no puede responder: Coolify guarda git_commit_sha: "HEAD" y un despliegue
-  // fallido deja el contenedor anterior sirviendo, con CI verde y la fila de
-  // despliegue diciendo que fue bien. Solo lo distingue el sello que publica la
-  // propia app en /version.json.
+  // Does the site serve what is merged? This is the question the control plane
+  // cannot answer: Coolify stores git_commit_sha: "HEAD" and a failed deploy
+  // leaves the previous container serving, with green CI and the deployment
+  // row saying it went fine. Only the stamp the app itself publishes at
+  // /version.json tells them apart.
   deployed: ({ slug, kind, sha }) => {
-    if (kind !== 'project') return { skip: 'la plataforma no se despliega' };
+    if (kind !== 'project') return { skip: 'the platform is not deployed' };
     const domain = domainOf(slug);
-    if (!domain) return { metrics: { deployed_behind: null }, notes: { deployed_behind: 'sin app en Coolify' } };
+    if (!domain) return { metrics: { deployed_behind: null }, notes: { deployed_behind: 'no app in Coolify' } };
     let stamp = null;
     try {
       const out = sh('curl', ['-s', '--max-time', '10', `${domain}/version.json`]);
       stamp = JSON.parse(out);
-    } catch { /* 404 o JSON inválido: no hay sello */ }
+    } catch { /* 404 or invalid JSON: there is no stamp */ }
     if (!stamp?.commit) {
       return { metrics: { deployed_behind: null },
-        notes: { deployed_behind: 'sin sello de build (pendiente de despliegue con stamp-and-deploy)' } };
+        notes: { deployed_behind: 'no build stamp (pending a deploy with stamp-and-deploy)' } };
     }
     const live = String(stamp.commit).slice(0, 12);
     const merged = String(sha ?? '').slice(0, 12);
     return {
       metrics: { deployed_behind: live === merged ? 0 : 1 },
-      notes: live === merged ? {} : { deployed_behind: `sirve ${live}, en main ${merged} (fuente: ${stamp.source})` },
+      notes: live === merged ? {} : { deployed_behind: `serving ${live}, ${merged} on main (source: ${stamp.source})` },
     };
   },
 
   conformance: ({ dir, kind }) => {
-    if (kind !== 'project') return { skip: 'la plataforma no lleva lockfile de app' };
+    if (kind !== 'project') return { skip: 'the platform carries no app lockfile' };
     const lockPath = join(dir, 'brotea.json');
     const pkgPath = join(dir, 'package.json');
-    if (!existsSync(lockPath)) return { skip: 'sin brotea.json' };
+    if (!existsSync(lockPath)) return { skip: 'no brotea.json' };
     const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
     const pkg = existsSync(pkgPath) ? JSON.parse(readFileSync(pkgPath, 'utf8')) : {};
     return { metrics: conformance(lock, catalog, pkg), notes: {} };
   },
 };
 
-// -- medición -----------------------------------------------------------------
+// -- measurement --------------------------------------------------------------
 mkdirSync(TMP, { recursive: true });
 const measured = {};
 const notes = {};
@@ -286,12 +288,12 @@ for (const target of repos()) {
   }
   measured[repo.slug] = { ...metrics, _sha: sha };
   notes[repo.slug] = repoNotes;
-  log(`· ${repo.slug} (${sha || 'sin commit'}): ${Object.keys(metrics).length} métricas`
-    + `${Object.keys(repoNotes).length ? ` · ${Object.keys(repoNotes).length} nota(s)` : ''}`);
+  log(`· ${repo.slug} (${sha || 'no commit'}): ${Object.keys(metrics).length} metric(s)`
+    + `${Object.keys(repoNotes).length ? ` · ${Object.keys(repoNotes).length} note(s)` : ''}`);
   });
 }
 
-// -- ámbito flota: duplicación ENTRE repos, el indicador adelantado -----------
+// -- fleet scope: duplication ACROSS repos, the leading indicator -------------
 try {
   const outDir = join(TMP, 'fleet');
   rmSync(outDir, { recursive: true, force: true });
@@ -305,12 +307,12 @@ try {
   notes._fleet = cross.pairs.length
     ? { cross_repo_clones: cross.pairs.slice(0, 5).map((p) => `${p.repos.join('↔')}:${p.clones}`).join(' ') }
     : {};
-  log(`· _fleet: ${cross.cross_repo_clones} clones entre repos distintos`);
+  log(`· _fleet: ${cross.cross_repo_clones} clones across different repos`);
 } catch (e) {
   errors.push(`_fleet/jscpd: ${String(e.message).split('\n')[0].slice(0, 160)}`);
 }
 
-// -- presupuestos -------------------------------------------------------------
+// -- budgets ------------------------------------------------------------------
 const budgetsPath = join(QUALITY, 'budgets.json');
 let budgets = existsSync(budgetsPath) ? JSON.parse(readFileSync(budgetsPath, 'utf8')) : { default: {}, repos: {} };
 
@@ -319,19 +321,20 @@ if (makeBaseline) {
     .map(([r, m]) => [r, Object.fromEntries(Object.entries(m).filter(([k]) => !k.startsWith('_')))]));
   const next = baseline(METRIC_SPEC, clean, budgets);
   next.generated = new Date().toISOString().slice(0, 10);
-  next.note = 'Generado por `measure-fleet.mjs --baseline`. El listón solo aprieta: al regenerar, una métrica que empeora NO afloja su límite.';
+  next.note = 'Generated by `measure-fleet.mjs --baseline`. The bar only tightens: on regeneration, a metric that gets worse does NOT loosen its limit.';
   if (!dryRun) writeFileSync(budgetsPath, `${JSON.stringify(next, null, 2)}\n`);
-  // Se evalúa contra la línea base RECIÉN generada, no contra la anterior: si no,
-  // un run con --baseline nunca reporta nada y las métricas `absolute` (que no se
-  // calibran) pasarían desapercibidas justo el día que se instalan.
+  // Evaluation runs against the JUST-generated baseline, not the previous one:
+  // otherwise a --baseline run never reports anything and the `absolute`
+  // metrics (which are not calibrated) would slip by unnoticed on the very day
+  // they are installed.
   budgets = next;
-  log(`\n✓ línea base ${dryRun ? '(dry-run, no escrita)' : 'escrita'} en quality/budgets.json`);
+  log(`\n✓ baseline ${dryRun ? '(dry-run, not written)' : 'written'} to quality/budgets.json`);
 }
 
 const findings = Object.entries(measured).flatMap(([repo, m]) =>
   evaluate(repo, Object.fromEntries(Object.entries(m).filter(([k]) => !k.startsWith('_'))), budgets));
 
-// -- persistencia -------------------------------------------------------------
+// -- persistence --------------------------------------------------------------
 const dbPath = join(ROOT, 'scripts', 'db.sh');
 if (!dryRun) {
   const rows = [];
@@ -349,24 +352,24 @@ if (!dryRun) {
       ON CONFLICT (repo, commit_sha, metric)
       DO UPDATE SET value = EXCLUDED.value, note = EXCLUDED.note, measured_at = now()`;
     execFileSync(dbPath, ['-q', '-c', sql], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    log(`\n✓ ${rows.length} filas en code_metrics`);
+    log(`\n✓ ${rows.length} rows in code_metrics`);
   }
 }
 
-// -- informe ------------------------------------------------------------------
+// -- report -------------------------------------------------------------------
 if (asJson) {
   console.log(JSON.stringify({ catalog, measured, notes, findings, errors }, null, 2));
 } else {
   if (findings.length) {
-    log(`\n${findings.length} hallazgo(s) contra presupuesto:`);
+    log(`\n${findings.length} finding(s) against budget:`);
     for (const f of findings) log(`  [${f.severity}] ${f.repo} · ${f.metric} = ${f.value} (${f.limit})`);
-  } else log('\n✓ ningún presupuesto incumplido');
+  } else log('\n✓ no budget breached');
   const holes = Object.entries(notes).flatMap(([r, n]) => Object.entries(n).map(([k, v]) => `${r}/${k}: ${v}`));
   if (holes.length) {
-    log(`\n${holes.length} hueco(s) — lo que NO se pudo medir y por qué:`);
+    log(`\n${holes.length} hole(s) — what could NOT be measured, and why:`);
     for (const h of holes.slice(0, 12)) log(`  · ${h}`);
   }
-  if (errors.length) log(`\n${errors.length} error(es) de colector: ${errors.slice(0, 3).join(' | ')}`);
+  if (errors.length) log(`\n${errors.length} collector error(s): ${errors.slice(0, 3).join(' | ')}`);
 }
 
 if (failOn && failsOn(findings, failOn)) process.exit(1);

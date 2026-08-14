@@ -1,177 +1,181 @@
-# Métricas de código (desde 2026-08-01)
+# Code metrics (since 2026-08-01)
 
-Cómo la fábrica se mide a sí misma. La pregunta que responde no es «¿está bien
-este código?» sino **«¿lo siguiente que genere el agente saldrá bien?»**, y esa
-se contesta con tendencia, no con una foto.
+How the factory measures itself. The question it answers is not "is this code
+good?" but **"will the next thing the agent generates come out right?"**, and
+that one is answered with a trend, not a snapshot.
 
-## La decisión de fondo: comprar la commodity, construir lo específico
+## The underlying decision: buy the commodity, build the specific
 
-No existe un equivalente de [DCM](https://dcm.dev/) para JS/TS: DCM empaqueta
-reglas, métricas, código muerto y arquitectura para un solo lenguaje. En JS/TS
-cada pilar tiene su herramienta, todas con salida JSON, y eso nos viene mejor
-porque lo que consume los datos es un agente, no una persona mirando un panel.
+There is no equivalent of [DCM](https://dcm.dev/) for JS/TS: DCM packages
+rules, metrics, dead code and architecture for a single language. In JS/TS
+each pillar has its own tool, all of them with JSON output, and that suits us
+better because what consumes the data is an agent, not a person watching a
+panel.
 
-| Pilar | Herramienta | Nota |
+| Pillar | Tool | Note |
 |---|---|---|
-| código y ficheros sin usar | **knip** | plugin de Astro; entiende que las páginas son entry points |
-| duplicación | **jscpd** | tokeniza `.astro` por bloques |
-| arquitectura y dependencias | **dependency-cruiser** | ciclos, huérfanos, deps sin declarar, prod→dev |
-| cobertura de tipos | **type-coverage** | solo donde hay `tsconfig.json` |
-| conformidad con los contratos | **nuestro** (`normalize.mjs`) | ninguna herramienta del mercado conoce el contrato de temas ni el de i18n |
+| unused code and files | **knip** | Astro plugin; understands that pages are entry points |
+| duplication | **jscpd** | tokenizes `.astro` by blocks |
+| architecture and dependencies | **dependency-cruiser** | cycles, orphans, undeclared deps, prod→dev |
+| type coverage | **type-coverage** | only where there is a `tsconfig.json` |
+| contract conformance | **ours** (`normalize.mjs`) | no off-the-shelf tool knows the theme contract or the i18n one |
 
-Descartado **SonarQube**: recomienda 8 GB de RAM (más que toda la plataforma
-junta) para analizar doce mil líneas, y no parsea `.astro`, que es el 45% del
-código de la flota.
+**SonarQube** was discarded: it recommends 8 GB of RAM (more than the whole
+platform put together) to analyze twelve thousand lines, and it does not parse
+`.astro`, which is 45% of the fleet's code.
 
-Las herramientas viven en el repo de plataforma y auditan los proyectos **desde
-fuera**: doce `node_modules` con un linter dentro significan doce PRs para subir
-una versión y doce sitios donde derivar.
+The tools live in the platform repo and audit the projects **from the
+outside**: twelve `node_modules` with a linter inside means twelve PRs to bump
+one version and twelve places to drift.
 
-## Cómo está construido
+## How it is built
 
 ```
-quality/          configuración compartida: knip.json, depcruise.cjs, jscpd*.json, budgets.json
+quality/          shared configuration: knip.json, depcruise.cjs, jscpd*.json, budgets.json
 scripts/metrics/
-  normalize.mjs   PURO: salida de la herramienta → métricas. Testeado con muestras REALES.
-  budgets.mjs     PURO: métricas + presupuestos → hallazgos. Testeado.
-  fixtures/       salida real capturada de la flota (no inventada)
-scripts/measure-fleet.mjs   fontanería: lanza procesos, persiste, evalúa
-jobs/metricas-flota.mjs     job de plataforma, lunes 08:30 → digest a Herramientas
+  normalize.mjs   PURE: tool output → metrics. Tested with REAL samples.
+  budgets.mjs     PURE: metrics + budgets → findings. Tested.
+  fixtures/       real output captured from the fleet (not made up)
+scripts/measure-fleet.mjs   plumbing: spawns processes, persists, evaluates
+jobs/metricas-flota.mjs     platform job, Mondays 08:30 → digest to Herramientas
 ```
 
-La separación es el punto: **lo que puede estar mal es la interpretación de la
-salida**, no el `spawn`. Así que la interpretación es pura y va con tests
-(19 casos, con fixtures capturados de las herramientas de verdad), y la
-fontanería se queda fina y sin lógica que testear.
+The separation is the point: **what can be wrong is the interpretation of the
+output**, not the `spawn`. So the interpretation is pure and comes with tests
+(19 cases, with fixtures captured from the real tools), and the plumbing stays
+thin and with no logic to test.
 
-## Reglas que hacen que esto se use
+## Rules that make this get used
 
-**Un hueco no es un cero.** Lo que no se puede medir se guarda como `NULL` con
-su motivo (`sin tsconfig.json`, `sin node_modules: los tipos no resuelven`). Un
-0 falso aprueba presupuestos y miente en las tendencias.
+**A hole is not a zero.** What cannot be measured is stored as `NULL` with its
+reason (`no tsconfig.json`, `no node_modules: types do not resolve`). A
+false 0 passes budgets and lies in the trends.
 
-**Una métrica sin presupuesto es decoración.** Cada una tiene su tope en
-`quality/budgets.json`, y `--fail-on high` permite cerrar el paso.
+**A metric without a budget is decoration.** Each one has its ceiling in
+`quality/budgets.json`, and `--fail-on high` allows blocking the way.
 
-**El listón solo aprieta.** `--baseline` calibra los presupuestos sobre el
-estado actual —si el primer día todo sale rojo, al segundo alguien desactiva el
-gate— y al regenerar, una métrica que ha empeorado **no** afloja su límite.
+**The bar only tightens.** `--baseline` calibrates the budgets against the
+current state —if everything comes out red on day one, on day two somebody
+turns the gate off— and on regeneration, a metric that has got worse does
+**not** loosen its limit.
 
-**Las métricas de contrato no se calibran.** Un lockfile sin tema, un ciclo de
-imports o un import sin declarar son incumplimientos, no calidad gradual: su
-presupuesto es siempre 0 (`absolute: true`). Calibrarlos sería bendecir la
-violación.
+**Contract metrics are not calibrated.** A lockfile with no theme, an import
+cycle or an undeclared import are violations, not gradual quality: their
+budget is always 0 (`absolute: true`). Calibrating them would be blessing the
+violation.
 
-**Se mide `origin/main`, no el árbol de trabajo.** Cada repo se mide en un
-worktree efímero de `origin/main`. Auditar el disco es auditar la mesa de quien
-programó: la primera ejecución de esto reportó tres hallazgos falsos porque el
-checkout local iba tres merges por detrás.
+**`origin/main` is what gets measured, not the working tree.** Each repo is
+measured in an ephemeral worktree of `origin/main`. Auditing the disk is
+auditing the desk of whoever was programming: the first run of this reported
+three false findings because the local checkout was three merges behind.
 
-## Uso
+## Usage
 
 ```
-node scripts/measure-fleet.mjs                  # mide, guarda y evalúa
-node scripts/measure-fleet.mjs --repo landing   # un repo
-node scripts/measure-fleet.mjs --dry-run --json # sin escribir, salida completa
-node scripts/measure-fleet.mjs --baseline       # (re)calibra los presupuestos
-node scripts/measure-fleet.mjs --fail-on high   # sale != 0 si hay algo grave
+node scripts/measure-fleet.mjs                  # measure, store and evaluate
+node scripts/measure-fleet.mjs --repo landing   # one repo
+node scripts/measure-fleet.mjs --dry-run --json # without writing, full output
+node scripts/measure-fleet.mjs --baseline       # (re)calibrates the budgets
+node scripts/measure-fleet.mjs --fail-on high   # exits != 0 if there is anything serious
 ```
 
-Los datos van a `code_metrics` (una fila por repo/commit/métrica, idempotente
-por esa clave), así que la deriva es una serie temporal y no una anécdota.
+The data goes to `code_metrics` (one row per repo/commit/metric, idempotent by
+that key), so drift is a time series and not an anecdote.
 
-## Lo que mide hoy, y el indicador que más importa
+## What it measures today, and the indicator that matters most
 
-La métrica con más valor predictivo no es la complejidad: es **`cross_repo_clones`**,
-los clones cuyos dos lados están en repositorios distintos. La primera medición
-dio **48**, casi todos el formulario de contacto copiado en ocho landings. Eso
-no es una sensación de deuda, es la factura del próximo cambio: tocar ese
-formulario son ocho PRs. El arreglo es un brick `contact-form`, y ahora hay un
-número que dirá si funcionó.
+The metric with the most predictive value is not complexity: it is
+**`cross_repo_clones`**, the clones whose two sides are in different
+repositories. The first measurement gave **48**, nearly all of them the contact
+form copied across eight landings. That is not a feeling of debt, it is the
+bill for the next change: touching that form is eight PRs. The fix is a
+`contact-form` brick, and now there is a number that will say whether it worked.
 
-## El sello de build: «¿la web sirve lo que está mergeado?»
+## The build stamp: "is the site serving what is merged?"
 
-Era el hueco que ninguna métrica tapaba. Coolify guarda `git_commit_sha: "HEAD"`
-—no un SHA— y **no pasa el commit como build-arg** (solo `COOLIFY_URL`,
-`COOLIFY_FQDN`, `COOLIFY_BRANCH`, `COOLIFY_RESOURCE_UUID`, comprobado en los logs
-de build). Así que el sello lo pone la fábrica, que sí sabe qué commit despliega:
+It was the hole that no metric covered. Coolify stores `git_commit_sha: "HEAD"`
+—not a SHA— and **does not pass the commit as a build-arg** (only `COOLIFY_URL`,
+`COOLIFY_FQDN`, `COOLIFY_BRANCH`, `COOLIFY_RESOURCE_UUID`, verified in the build
+logs). So the stamp is put on by the factory, which does know which commit it
+deploys:
 
-- `scripts/stamp-and-deploy.mjs <slug> <app-uuid>` es **el único camino de
-  despliegue**: pone `PUBLIC_BUILD_COMMIT` como variable de build, lanza el
-  despliegue y deja el evento `deploy.stamped`.
-- La app genera `public/version.json` en cada build (`quality/build-stamp.mjs`,
-  fichero generado) y lo publica en `/version.json`.
-- La métrica `deployed_behind` compara ese sello con `origin/main`.
+- `scripts/stamp-and-deploy.mjs <slug> <app-uuid>` is **the only deployment
+  path**: it sets `PUBLIC_BUILD_COMMIT` as a build variable, launches the
+  deployment and leaves the `deploy.stamped` event.
+- The app generates `public/version.json` on every build
+  (`quality/build-stamp.mjs`, a generated file) and publishes it at
+  `/version.json`.
+- The `deployed_behind` metric compares that stamp against `origin/main`.
 
-Por qué la app tiene que servirlo y no basta la BD: **un despliegue que falla
-deja el contenedor anterior sirviendo**, con CI en verde y la fila de despliegue
-diciendo que fue bien. Pasó el 2026-08-01 con maría-limpieza (`/` respondía 200
-con la versión vieja, `/en/` daba 404) y parecía un fallo de i18n. La única señal
-que distingue «desplegado» de «desplegado y surtiendo efecto» es un sello que
-responda la propia web. Si falta, la métrica es un **hueco** («sin sello de
-build»), nunca un 0.
+Why the app has to serve it and the DB is not enough: **a deployment that fails
+leaves the previous container serving**, with green CI and the deployment row
+saying it went fine. It happened on 2026-08-01 with maría-limpieza (`/` answered
+200 with the old version, `/en/` gave 404) and it looked like an i18n failure.
+The only signal that distinguishes "deployed" from "deployed and taking effect"
+is a stamp answered by the site itself. If it is missing, the metric is a
+**hole** ("no build stamp"), never a 0.
 
-## El gate como capacidad versionada
+## The gate as a versioned capability
 
-`quality/gate.json` declara qué materializa el gate en cada app y con qué
-versión; `brotea quality sync` lo escribe dentro del repo (porque tiene que
-correr en el CI del proyecto, donde la fábrica no existe) y anota
-`quality: { version }` en el lockfile. Así la flota se migra con la misma
-maquinaria que el tema y los idiomas.
+`quality/gate.json` declares what the gate materializes in each app and with
+which version; `brotea quality sync` writes it inside the repo (because it has
+to run in the project's CI, where the factory does not exist) and records
+`quality: { version }` in the lockfile. That way the fleet is migrated with the
+same machinery as the theme and the languages.
 
-Sobre lo que ya había, añade dos cosas que faltaban:
+On top of what was already there, it adds two things that were missing:
 
-- **`astro check` / `tsc --noEmit` en `npm test`** — ningún repo comprobaba tipos
-  en CI. La métrica `gate_missing_typecheck` lo decía en 16 medidas, y hoy mismo
-  `tsc` cazó una variable local que tapaba la función de traducción (solo porque
-  la ejecuté a mano).
-- **Un job que construye el Dockerfile real** y comprueba que la imagen contiene
-  el sitio. Producción no construye con `npm ci`: un symlink de `node_modules`
-  versionado tumbó un despliegue con CI en verde.
+- **`astro check` / `tsc --noEmit` in `npm test`** — no repo was checking types
+  in CI. The `gate_missing_typecheck` metric said so in 16 measurements, and
+  this very day `tsc` caught a local variable that was shadowing the translation
+  function (only because I ran it by hand).
+- **A job that builds the real Dockerfile** and checks that the image contains
+  the site. Production does not build with `npm ci`: a committed `node_modules`
+  symlink took down a deployment with green CI.
 
-`brotea quality check` compara los ficheros generados con el catálogo **por
-hash**: editar a mano el CI de un repo se detecta en vez de descubrirse.
+`brotea quality check` compares the generated files against the catalog **by
+hash**: hand-editing a repo's CI gets detected instead of discovered.
 
-### El contrato de servicio (gate 1.2.0)
+### The service contract (gate 1.2.0)
 
-Ese job comprobaba `test -f /usr/share/nginx/html/index.html`. Dos problemas:
-que un fichero exista **dentro** de la imagen no prueba que la imagen **sirva**,
-y esa ruta da por supuesto un runtime concreto —nginx sirviendo estáticos—, así
-que cualquier app con servidor propio (SSR, API) suspendía un gate *generado*
-que el repo tiene prohibido editar.
+That job checked `test -f /usr/share/nginx/html/index.html`. Two problems: that
+a file exists **inside** the image does not prove the image **serves**, and that
+path presumes a specific runtime —nginx serving statics— so any app with its own
+server (SSR, API) failed a *generated* gate that the repo is forbidden to edit.
 
-Ahora el gate **arranca la imagen y le habla**: `docker run` + `curl` hasta un
-200, con los logs del contenedor volcados siempre (un contenedor que muere al
-arrancar sin logs deja el fallo sin diagnóstico). El runtime es un **dato** del
-proyecto, no una rama del workflow, así que el fichero generado sigue siendo
-uno solo e idéntico en toda la flota:
+Now the gate **starts the image and talks to it**: `docker run` + `curl` until a
+200, with the container logs always dumped (a container that dies at startup
+with no logs leaves the failure with no diagnosis). The runtime is a **datum**
+of the project, not a branch of the workflow, so the generated file is still a
+single one and identical across the whole fleet:
 
 ```json
-// brotea.json — ausente = el estático de siempre (80 y raíz)
+// brotea.json — absent = the usual static one (80 and root)
 "runtime": { "port": 4321, "health": "/healthz" }
 ```
 
-Dos reglas que se pagan caras si se ignoran:
+Two rules that cost dearly if ignored:
 
-- **La ruta de salud no puede depender de servicios externos** (base de datos,
-  proveedores). Tiene que responder 200 con la imagen sola, o el gate acaba
-  midiendo la red del runner en vez de la imagen.
-- **Puerto efímero** (`-p 127.0.0.1::$port` + `docker port`), nunca uno fijo: un
-  8080 ocupado en el runner haría fallar el gate por una colisión ajena a la app.
-  Pasó al probarlo en la máquina de la fábrica.
+- **The health path cannot depend on external services** (database, providers).
+  It has to answer 200 with the image alone, or the gate ends up measuring the
+  runner's network instead of the image.
+- **Ephemeral port** (`-p 127.0.0.1::$port` + `docker port`), never a fixed one:
+  an occupied 8080 on the runner would make the gate fail over a collision that
+  has nothing to do with the app. It happened while testing it on the factory
+  machine.
 
-## Trampas encontradas al construirlo (para quien lo toque)
+## Traps found while building it (for whoever touches it)
 
-- **knip** resuelve las rutas de su config **relativas al fichero de config**,
-  así que la compartida se copia dentro del repo mientras se mide. Y **sale con
-  código ≠ 0 cuando encuentra hallazgos**, como un linter: hay que leer su
-  stdout igualmente.
-- **knip** valida su esquema y **rechaza una clave `"//"`** de comentario.
-- **jscpd** solo funciona de forma fiable con fichero de configuración, y para
-  el barrido de flota necesita `gitignore: false` (el `.gitignore` de la fábrica
-  ignora `projects/`, así que con `true` no encuentra un solo fichero).
-- Sin `node_modules`, knip no puede juzgar dependencias y type-coverage no
-  resuelve tipos: eso son huecos declarados, no ceros.
-- **`coolify-api.mjs` solo envía cuerpo si el argumento empieza por `@`**
-  (estilo curl): un JSON en línea se toma como filtro de campos y la petición
-  sale SIN cuerpo → `HTTP 422 {}`, un error vacío que no dice nada.
+- **knip** resolves the paths in its config **relative to the config file**, so
+  the shared one is copied inside the repo while measuring. And it **exits with
+  code != 0 when it finds findings**, like a linter: you have to read its stdout
+  anyway.
+- **knip** validates its schema and **rejects a `"//"` comment key**.
+- **jscpd** only works reliably with a configuration file, and for the fleet
+  sweep it needs `gitignore: false` (the factory's `.gitignore` ignores
+  `projects/`, so with `true` it does not find a single file).
+- Without `node_modules`, knip cannot judge dependencies and type-coverage does
+  not resolve types: those are declared holes, not zeros.
+- **`coolify-api.mjs` only sends a body if the argument starts with `@`**
+  (curl style): an inline JSON is taken as a field filter and the request goes
+  out WITHOUT a body → `HTTP 422 {}`, an empty error that says nothing.
