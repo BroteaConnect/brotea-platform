@@ -178,6 +178,44 @@ function runClaude(prompt) {
   });
 }
 
+/**
+ * Is this failure a wall rather than a fault, and when does the wall come down?
+ *
+ * 109 job starts produced 28 implementations. Every recorded failure and every
+ * block was a session or OAuth limit — not one was a real error. The retries
+ * did nothing but hit the same wall three times, burn the attempt budget, and
+ * leave the feature blocked waiting for a human who then had to /retry work
+ * that had never actually failed.
+ *
+ * Claude states the reset time in the message ("resets 6pm (UTC)"), so the wait
+ * does not have to be guessed.
+ *
+ * @returns milliseconds to wait, or null if this is a genuine failure
+ */
+function waitFor(message) {
+  const text = String(message);
+
+  // An expired OAuth session cannot be waited out: it needs a human to
+  // re-authenticate. Retrying is pure waste, and so is waiting.
+  if (/OAuth session expired|could not be refreshed/i.test(text)) return null;
+
+  const limit = text.match(/session limit.*?resets\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i);
+  if (!limit) return null;
+
+  const [, rawHour, rawMinute, meridiem] = limit;
+  let hour = Number(rawHour) % 12;
+  if (meridiem.toLowerCase() === 'pm') hour += 12;
+  const now = new Date();
+  const reset = new Date(Date.UTC(
+    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, Number(rawMinute || 0), 0,
+  ));
+  // A reset that already passed today is tomorrow's.
+  if (reset <= now) reset.setUTCDate(reset.getUTCDate() + 1);
+  // Two minutes of margin: coming back the same second the window opens is how
+  // a "wait" turns into another failed attempt.
+  return (reset - now) + 120_000;
+}
+
 const worker = new Worker('brotea-jobs', async (job) => {
   await logEvent('job.started', { job_id: job.id, kind: job.name, attempt: job.attemptsMade + 1 });
   console.log(`running ${job.id} (attempt ${job.attemptsMade + 1})`);
@@ -187,8 +225,22 @@ const worker = new Worker('brotea-jobs', async (job) => {
 }, { connection, concurrency: 1 });
 
 worker.on('failed', async (job, err) => {
-  const final = job && job.attemptsMade >= (job.opts.attempts ?? 1);
   const reason = String(err.message).slice(0, 500);
+
+  // A limit is not a failure, so it must not spend the failure budget. Requeue
+  // the same work for after the window reopens and say so; the 3-attempt
+  // ceiling stays for errors that are actually the job's fault.
+  const wait = job && waitFor(reason);
+  if (wait) {
+    const minutes = Math.round(wait / 60_000);
+    await logEvent('job.deferred', { job_id: job.id, kind: job.name, minutes, error: reason })
+      .catch(() => {});
+    console.log(`deferring ${job.id} for ${minutes} min (limit, not a fault)`);
+    await queue.add(job.name, job.data, { ...job.opts, jobId: undefined, delay: wait });
+    return;
+  }
+
+  const final = job && job.attemptsMade >= (job.opts.attempts ?? 1);
   await logEvent('job.failed', {
     job_id: job?.id, kind: job?.name, attempt: job?.attemptsMade, final, error: reason,
   }).catch(() => {});
