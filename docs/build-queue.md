@@ -293,3 +293,49 @@ composable and configurable as the brick model allows.
 > **Still open from T4:** the field registry, the auth brick's server half,
 > `templates/astro-ssr`, the list and pagination brick, `landing` as a brick,
 > and one speed item (the three Docker builds per merged feature).
+
+> **Progress 2026-08-14 (later).** The rest of the axioms, and the two speed
+> items:
+>
+> 8. **The tables axiom is closed** (#46). A brick writes intent
+>    (`{ "name": "network", "select": ["youtube", "tiktok"] }`) and the
+>    vocabulary expands it, remembering the four PocketBase details that had
+>    each cost a debugging session. And `src/lib/model.ts` is GENERATED from the
+>    merged schema: `social.ts` hand-wrote three unions that `pb/schema.json`
+>    already declared, so the copy the database enforces was not the one the
+>    screen read. Types only — a generated table is what every low-code tool
+>    regrets. Proven by re-expressing three real fields byte-identically and by
+>    matching the generated unions against the hand-written ones.
+> 9. **A stack that runs, and a brick that can require one** (#47).
+>    `templates/astro-ssr` is what `rafael-news` built by hand in 5,078 lines:
+>    node adapter, three-stage Dockerfile, `HOST=0.0.0.0`, `/healthz`, and
+>    double-submit CSRF instead of the origin check that cannot work behind this
+>    adapter. A stack now declares `family` and `render` in `stack.json`: a
+>    brick listing the family works on every stack in it, and a brick that ships
+>    request handlers is REFUSED on a static stack.
+>
+>    It also found the trap it would have shipped with: `getStaticPaths` is
+>    IGNORED when `output: 'server'`, so all eleven `[...lang]` pages rendered
+>    Spanish at `/en/` with a green build. `localeOf(Astro)` reads the props
+>    when there are props and the URL when there are not.
+> 10. **One image per feature instead of three** (#48). The same tree was built
+>     on the PR, again on the push, and a third time by Coolify. The gate now
+>     builds on pull requests only — a trade whose failure mode is a failed
+>     deploy with the old container still serving, not a broken site. The same
+>     gate learned where to ask for its 200: `runtime` comes from the stack, not
+>     from a human remembering that a server answers on 4321.
+> 11. **The fleet migrates with one command** (#49, fixed by #50). The gate
+>     lives inside each repo because it must run without the factory; the bill
+>     is ten branches, ten PRs and ten merges every time the catalog moves.
+>     `scripts/fleet-sync.mjs` does the pass and refuses everything that has
+>     cost us something: a dirty repo, a branch, a push to the trunk, a merge on
+>     red, and a devDependency without a lockfile refresh.
+>
+>     Its first pass called ten green PRs red: `gh pr checks --watch` answers
+>     "no checks reported" and exits non-zero when GitHub has not registered the
+>     checks yet. It waits for them to exist now. **All 10 projects are on gate
+>     1.4.0**, each by its own green PR.
+>
+> **Still open from T4:** the list and pagination brick, and migrating the seven
+> `landing-astro` projects to `astro + landing` so the deprecated stack can be
+> deleted.
