@@ -79,13 +79,28 @@ function manifest(name) {
 
 // Idempotent: insert `line` right after the first line containing `anchor`,
 // unless the line is already present. Re-running install is a no-op.
+/**
+ * Wire a line into a base file, and FAIL if it cannot.
+ *
+ * This used to log a warning and carry on, so a brick whose anchor had moved
+ * installed "successfully" and simply did nothing — the nav link never
+ * appeared, the meta tag never rendered, and the first sign was a canary that
+ * could not read its own configuration. A wiring step that cannot wire has not
+ * partially succeeded; it has failed.
+ */
 function insertAfterAnchor(file, anchor, line) {
-  if (!existsSync(file)) { log(`  ! wire target missing: ${file}`); return; }
+  if (!existsSync(file)) {
+    die(`wire target missing: ${file}\n  The brick expects this file to exist in the stack it declares.`);
+  }
   const src = readFileSync(file, 'utf8');
   if (src.split('\n').some((l) => l.trim() === line.trim())) return; // already wired
   const lines = src.split('\n');
   const idx = lines.findIndex((l) => l.includes(anchor));
-  if (idx === -1) { log(`  ! anchor '${anchor}' not found in ${file}`); return; }
+  if (idx === -1) {
+    die(`anchor '${anchor}' not found in ${file}\n`
+      + '  Either the base template moved it or the brick is aimed at the wrong file.\n'
+      + '  Refusing rather than installing a brick that would silently do nothing.');
+  }
   lines.splice(idx + 1, 0, line);
   writeFileSync(file, lines.join('\n'));
 }
@@ -138,6 +153,27 @@ function cmpVersions(a, b) {
   return 0;
 }
 
+/** Every file a brick would copy, as paths relative to the app root. */
+function filesUnder(dir, prefix = '') {
+  const out = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    const rel = prefix ? `${prefix}/${entry}` : entry;
+    if (statSync(full).isDirectory()) out.push(...filesUnder(full, rel));
+    else out.push(rel);
+  }
+  return out;
+}
+
+/** path -> the brick that installed it, from the lockfile. */
+function fileOwners(brotea) {
+  const owners = new Map();
+  for (const [feat, meta] of Object.entries(brotea.features || {})) {
+    for (const f of (meta && meta.files) || []) owners.set(f, feat);
+  }
+  return owners;
+}
+
 function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
   const m = manifest(name);
   if (!m.stacks.includes(stack)) die(`feature '${name}' does not support stack '${stack}'`);
@@ -166,9 +202,24 @@ function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
     log(`↻ upgrading ${name} ${brotea.features[name].version} → ${m.version}`);
   }
   const fdir = join(FEATURES, name);
+  // Who owns which file. `cpSync` overwrites without a word, so two bricks
+  // shipping the same path — two `pb/schema.json`, say — used to mean the
+  // second one silently deleted the first one's model. The lockfile records
+  // ownership so the collision becomes a refusal instead of a data loss.
+  const owners = fileOwners(brotea);
+  const installed = [];
   for (const sub of ['shared', stack]) {
     const s = join(fdir, sub);
-    if (existsSync(s)) cpSync(s, appDir, { recursive: true });
+    if (!existsSync(s)) continue;
+    for (const rel of filesUnder(s)) {
+      const owner = owners.get(rel);
+      if (owner && owner !== name) {
+        die(`'${name}' would overwrite ${rel}, which belongs to '${owner}'.\n`
+          + '  Two bricks cannot ship the same file. Rename one, or make one require the other.');
+      }
+      installed.push(rel);
+    }
+    cpSync(s, appDir, { recursive: true });
   }
   for (const w of ((m.wire && m.wire[stack]) || [])) {
     const file = join(appDir, w.file);
@@ -182,6 +233,7 @@ function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
   mergeFeatureI18n(appDir, name);
   brotea.features[name] = {
     version: m.version,
+    ...(installed.length ? { files: installed.sort() } : {}),
     ...(m.services && m.services.length
       ? { services: m.services.map((s) => s.name) } : {}),
   };
