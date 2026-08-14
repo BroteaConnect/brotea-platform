@@ -116,11 +116,30 @@ jobs:
         run: |
           node cli/brotea.mjs new landing-canary --stack astro --features landing \
             --dir /tmp/landing-canary
+          # Wiring declared for the family applies to every stack in it: the
+          # same brick on the server stack must still prove its form.
+          node cli/brotea.mjs new landing-ssr-canary --stack astro-ssr --features landing \
+            --dir /tmp/landing-ssr-canary
+          grep -q "data-endpoint" /tmp/landing-ssr-canary/Dockerfile \
+            || { echo "::error::the landing's build gate did not reach the server stack"; exit 1; }
           grep -q "data-endpoint" /tmp/landing-canary/Dockerfile \
             || { echo "::error::the landing's build gate did not reach the Dockerfile"; exit 1; }
           grep -q "PUBLIC_REQUIREMENTS_ENDPOINT" /tmp/landing-canary/Dockerfile \
             || { echo "::error::the endpoint build arg was not wired"; exit 1; }
           node cli/brotea.mjs i18n check --app /tmp/landing-canary
+          # Nothing may reach an app still carrying the markers: a landing went
+          # to production with data-project="__PROJECT_SLUG__", so its form
+          # named a project that does not exist.
+          if grep -rn '__PROJECT_' /tmp/landing-canary /tmp/ci-canary /tmp/ssr-canary; then
+            echo "::error::a composed app still carries an identity placeholder"; exit 1
+          fi
+          node -e '
+            const p = require("/tmp/landing-canary/brotea.json").project;
+            if (p?.slug !== "landing-canary" || !p?.name) {
+              console.error("::error::the lockfile does not record who the project is:", JSON.stringify(p));
+              process.exit(1);
+            }
+          '
           # The sections come from the copy, so the composed page must ASK the
           # dictionary rather than hard-code a layout. Rendering is proven by
           # building the canary (locally, and by each app's own CI); what is
@@ -163,6 +182,17 @@ jobs:
             || { echo "::error::nothing starts the server"; exit 1; }
           test ! -e /tmp/ssr-canary/stack.json \
             || { echo "::error::stack.json is catalog metadata, not app content"; exit 1; }
+          # The check that was missing when this stack shipped: a brick's
+          # directories are named after stacks, so on `astro-ssr` only
+          # `shared/` matched and every astro brick installed NOTHING while
+          # reporting success. Nobody noticed because `[...lang]/index.astro`
+          # is a rest route that answers any URL with the home page.
+          for f in 'src/pages/[...lang]/social/calendar.astro' \
+                   'src/pages/[...lang]/auth/callback.astro' \
+                   'src/components/social/CalendarBoard.astro'; do
+            test -e "/tmp/ssr-canary/$f" \
+              || { echo "::error::the brick installed nothing on the server stack: $f"; exit 1; }
+          done
           node cli/brotea.mjs i18n check --app /tmp/ssr-canary
           # The generated quality gate boots the image and asks it for a 200;
           # where to ask comes from the stack, or an SSR app fails a file it is

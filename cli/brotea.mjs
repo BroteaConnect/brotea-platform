@@ -12,7 +12,7 @@
 import {
   readFileSync, writeFileSync, existsSync, readdirSync, statSync, cpSync, mkdirSync,
 } from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve, dirname, basename } from 'node:path';
 import { renderModel } from '../scripts/lib/model.mjs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,52 @@ const stackMeta = (stack) => {
   if (!m.runtime.port || !m.runtime.health) die(`${p}: runtime needs 'port' and 'health'`);
   return m;
 };
+
+// Templates and bricks ship files with the project's identity punched out:
+// `__PROJECT_NAME__` in a title, `__PROJECT_SLUG__` in the form that tells the
+// factory which project a requirement belongs to. NOTHING used to replace them.
+// Every app that reads correctly today reads correctly because a human edited
+// it by hand — and the one time nobody did, a landing went to production with
+// `data-project="__PROJECT_SLUG__"`, so its form named a project that does not
+// exist.
+const PLACEHOLDER = /__PROJECT_(NAME|SLUG|DESCRIPTION)__/;
+const SKIP_DIRS = /(^|\/)(node_modules|\.git|dist|\.astro|public\/fonts)(\/|$)/;
+// Fonts, images and lockfiles: nothing to substitute, and reading them as text
+// would corrupt them on write.
+const SKIP_FILES = /\.(otf|ttf|woff2?|png|jpe?g|gif|webp|ico|pdf|zip)$|package-lock\.json$/i;
+
+/** A human name for a slug, when nobody passed one: `my-app` → `My App`. */
+const nameFromSlug = (slug) =>
+  slug.split(/[-_]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+
+/**
+ * Replace the identity markers everywhere under `dir`. Idempotent: a file with
+ * no marker is not rewritten, so re-running `add` touches nothing.
+ */
+function substituteIdentity(dir, project) {
+  const values = {
+    __PROJECT_NAME__: project.name,
+    __PROJECT_SLUG__: project.slug,
+    __PROJECT_DESCRIPTION__: project.description,
+  };
+  let touched = 0;
+  const walk = (d) => {
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      const full = join(d, entry.name);
+      if (SKIP_DIRS.test(full)) continue;
+      if (entry.isDirectory()) { walk(full); continue; }
+      if (!entry.isFile() || SKIP_FILES.test(entry.name)) continue;
+      let text;
+      try { text = readFileSync(full, 'utf8'); } catch { continue; }
+      if (!PLACEHOLDER.test(text)) continue;
+      for (const [marker, value] of Object.entries(values)) text = text.split(marker).join(value);
+      writeFileSync(full, text);
+      touched += 1;
+    }
+  };
+  walk(dir);
+  return touched;
+}
 
 /** Does this brick fit this stack? By name, or by family. */
 const supportsStack = (m, stack) =>
@@ -304,7 +350,17 @@ function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
   // ownership so the collision becomes a refusal instead of a data loss.
   const owners = fileOwners(brotea);
   const installed = [];
-  for (const sub of ['shared', stack]) {
+  // `shared/`, then the FAMILY, then the stack by name — later wins, so a brick
+  // may ship an `astro-ssr/` variant of a file it also ships under `astro/`.
+  //
+  // The family step is why this list exists. A brick's directories are named
+  // after stacks, so on `astro-ssr` only `shared/` used to match: every astro
+  // brick reported "installed" and copied NOTHING — no pages, no components,
+  // the soft failure this composer refuses everywhere else. It was invisible
+  // because `[...lang]/index.astro` is a REST route: it answers /anything/at/all
+  // with the home page, so the missing calendar page still returned 200.
+  const family = stackMeta(stack).family;
+  for (const sub of [...new Set(['shared', family, stack])]) {
     const s = join(fdir, sub);
     if (!existsSync(s)) continue;
     for (const rel of filesUnder(s)) {
@@ -317,7 +373,10 @@ function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
     }
     cpSync(s, appDir, { recursive: true });
   }
-  for (const w of ((m.wire && m.wire[stack]) || [])) {
+  // Wiring follows the same rule: what the family declares applies to every
+  // stack in it, and a stack may add its own on top.
+  const wires = [...(m.wire?.[family] ?? []), ...(family === stack ? [] : m.wire?.[stack] ?? [])];
+  for (const w of wires) {
     const file = join(appDir, w.file);
     for (const ins of (w.inserts || [])) insertAfterAnchor(file, ins.anchor, ins.line);
   }
@@ -899,7 +958,7 @@ function cmdTheme({ pos, opts }) {
 
 function cmdNew({ pos, opts }) {
   const slug = pos[0];
-  if (!slug) die('usage: brotea new <slug> --stack <stack> [--features a,b] [--dir <path>]');
+  if (!slug) die('usage: brotea new <slug> --stack <stack> [--features a,b] [--name "Human Name"] [--dir <path>]');
   const { stack } = opts;
   if (!stack) die('--stack is required');
   if (!listStacks().includes(stack)) die(`unknown stack '${stack}'. available: ${listStacks().join(', ')}`);
@@ -922,8 +981,18 @@ function cmdNew({ pos, opts }) {
   // from a human remembering: an app on a server stack answers on 4321 at
   // /healthz, and a gate that assumed nginx on 80 would fail a file the repo
   // is not allowed to edit.
+  // Who this project is, recorded so `add` can substitute the same way later —
+  // a brick installed next month must not have to guess the slug from a
+  // directory name.
+  const project = {
+    slug,
+    name: opts.name && opts.name !== 'true' ? opts.name : nameFromSlug(slug),
+    description: opts.description && opts.description !== 'true'
+      ? opts.description
+      : (opts.name && opts.name !== 'true' ? opts.name : nameFromSlug(slug)),
+  };
   const brotea = {
-    schema: 2, composer: VERSION, stack, runtime: stackMeta(stack).runtime, features: {},
+    schema: 2, composer: VERSION, stack, project, runtime: stackMeta(stack).runtime, features: {},
   };
   writeJson(join(appDir, 'brotea.json'), brotea);
   log(`✓ created ${slug} (${stack}) at ${appDir}`);
@@ -937,6 +1006,9 @@ function cmdNew({ pos, opts }) {
   const features = (opts.features === 'true' ? '' : opts.features || '')
     .split(',').map((s) => s.trim()).filter(Boolean);
   for (const f of features) installFeature(appDir, stack, f, brotea);
+  // Last, so it covers the stack's files AND everything the bricks brought in.
+  const touched = substituteIdentity(appDir, project);
+  if (touched) log(`= ${project.name} (${project.slug}) written into ${touched} file(s)`);
   writeJson(join(appDir, 'brotea.json'), brotea);
   log(`✓ done. features: ${Object.keys(brotea.features).join(', ') || '(none)'}`);
 }
@@ -956,6 +1028,20 @@ function cmdAdd({ pos, opts }) {
   brotea.composer = VERSION;
   const upgrade = opts.upgrade === 'true' || opts.upgrade === true;
   installFeature(appDir, brotea.stack, name, brotea, [], { upgrade });
+
+  // A brick's files carry the identity markers too. An app scaffolded before
+  // the lockfile recorded who it is falls back to its directory name, which is
+  // the slug for every project in the fleet — and the substitution is
+  // idempotent, so it can only ever help.
+  const project = brotea.project ?? {
+    slug: basename(appDir),
+    name: nameFromSlug(basename(appDir)),
+    description: nameFromSlug(basename(appDir)),
+  };
+  brotea.project = project;
+  const touched = substituteIdentity(appDir, project);
+  if (touched) log(`= ${project.name} (${project.slug}) written into ${touched} file(s)`);
+
   writeJson(bpath, brotea);
   log(`✓ ${name} ${upgrade ? 'upgraded in' : 'added to'} the ${brotea.stack} app`);
 }
