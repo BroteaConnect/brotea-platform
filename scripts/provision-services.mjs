@@ -136,6 +136,17 @@ if (existsSync(schemaPath) && lock.features?.db) {
   log('data model applied');
 }
 
+// -- 3c. the server-side half of the app's bricks -----------------------------------
+// A brick can ship behaviour, not only files: `pb/hooks/*.js` reaches the
+// instance here, with brick@version and a hash recorded per file. Before this,
+// the only brick with server code copied it from a bespoke script, and the
+// running code was invisible to the lockfile.
+if (lock.features?.db) {
+  const hooks = sh(`node ${ROOT}/scripts/pb-hooks.mjs ${slug} ${repo}`);
+  const line = hooks.split('\n').filter(Boolean).pop();
+  if (line) log(line.replace(/^\[hooks:[^\]]+\]\s*/, ''));
+}
+
 // -- 4. uptime monitor (universal, no manifest needed) ---------------------------
 const kuma = sh(`node ${ROOT}/scripts/kuma-monitor.mjs ${slug} https://${domain}`);
 log(kuma.includes('+ monitor') ? 'kuma monitor added' : 'kuma monitor exists');

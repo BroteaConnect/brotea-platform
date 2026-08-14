@@ -43,6 +43,11 @@ const appSlug = appSlugIdx === -1 ? null : args[appSlugIdx + 1] || null;
 if (!slug) { console.error('usage: auth-provision.mjs <slug> [--redirect <origin>] [--check]'); process.exit(64); }
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+// `projects/` is a working directory, not repository content, so it lives only
+// in the main checkout while this script often runs from a worktree.
+const MAIN = existsSync(join(ROOT, 'projects'))
+  ? ROOT
+  : join(execSync('git rev-parse --path-format=absolute --git-common-dir', { cwd: ROOT, encoding: 'utf8' }).trim(), '..');
 const NAME = `pb-${slug}`;
 const HOOKS_DIR = join(ROOT, 'feature-templates', 'auth', 'pb', 'hooks');
 // Both files, always: the route requires the roles module at request time, so
@@ -201,15 +206,29 @@ if (needsRedeploy) {
 // -- 3. install the hook --------------------------------------------------------
 const container = sh(`docker ps --format '{{.Names}}' | grep '^${app.uuid}' | head -1`);
 if (!container) die('running container not found');
-const files = enableAdmin ? [...HOOK_FILES, ...ADMIN_HOOKS] : HOOK_FILES;
-for (const f of files) sh(`docker cp ${join(HOOKS_DIR, f)} ${container}:/pb_hooks/${f}`);
-if (!enableAdmin) {
-  // Removing the file is the only way to be sure the routes are gone: a hook
-  // left behind keeps answering, and "we stopped provisioning it" is not the
-  // same as "it is not there".
-  sh(`docker exec ${container} sh -c 'rm -f ${ADMIN_HOOKS.map((f) => `/pb_hooks/${f}`).join(' ')}'`);
+// Hooks are a brick capability now, and `pb-hooks.mjs` owns installing them:
+// it copies what the app's lockfile declares, removes what no brick declares
+// any more, and records brick@version and a hash per file so drift is a
+// question with an answer. This script used to do its own `docker cp`, which is
+// exactly why the running bridge was invisible to the lockfile.
+const appRepo = join(MAIN, 'projects', slug);
+if (existsSync(join(appRepo, 'brotea.json'))) {
+  const out = sh(`node ${ROOT}/scripts/pb-hooks.mjs ${slug} ${appRepo}`);
+  log(out.split('\n').pop() || 'hooks installed');
+} else {
+  // An instance whose app has no lockfile (a canary, a shared PocketBase whose
+  // app lives elsewhere) still needs the bridge, so fall back to copying the
+  // auth brick's own hooks directly.
+  const files = enableAdmin ? [...HOOK_FILES, ...ADMIN_HOOKS] : HOOK_FILES;
+  for (const f of files) sh(`docker cp ${join(HOOKS_DIR, f)} ${container}:/pb_hooks/${f}`);
+  if (!enableAdmin) {
+    // Removing the file is the only way to be sure the routes are gone: a hook
+    // left behind keeps answering, and "we stopped provisioning it" is not the
+    // same as "it is not there".
+    sh(`docker exec ${container} sh -c 'rm -f ${ADMIN_HOOKS.map((f) => `/pb_hooks/${f}`).join(' ')}'`);
+  }
+  log(`hook installed (${files.join(', ')}) — no lockfile, copied directly`);
 }
-log(`hook installed (${files.join(', ')})`);
 // PocketBase watches pb_hooks and restarts itself; give it a moment either way.
 sh(`docker restart ${container}`);
 for (let i = 0; i < 30; i++) {
