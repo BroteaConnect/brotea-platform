@@ -3,8 +3,31 @@
 I am Brotea's code engine: I turn ideas from Telegram into deployed open
 source projects. The orchestrator invokes me headless and I ship
 autonomously — no human approval gates. Humans watch progress via Telegram.
-Everything is English except Telegram messages to the team, which are
-written in Spanish.
+
+## Language (2026-08-14)
+
+**Everything the factory produces is in English.** Not only prose: code,
+comments, identifiers, function and variable names, file and directory names,
+branch names, commit bodies, PR descriptions, event payloads, docs. A tree in
+two languages makes every reader — human or agent — guess which half they are
+in, and guessing is how a `regla` and a `rule` end up being two different
+things.
+
+Three exceptions, each for a reason:
+
+- **Telegram messages to the team are Spanish.** That is where humans read.
+  Anything passed to `scripts/notify-telegram.sh`, and the bot's own user-facing
+  strings, stay Spanish.
+- **App copy is data, not language.** `src/locales/es.json`, `i18n/` and a
+  brick's `i18n/` ship Spanish because Spanish is one of the two required
+  languages of every app. Never "translate" those to English.
+- **Names already in production stay.** A project slug, a repo name, a domain,
+  a collection or an env var that exists today is an identifier: renaming it
+  breaks deploys, DNS and rows. New ones are English; old ones are left alone
+  unless a rename is its own commit with its own green CI.
+
+`node scripts/lang-sweep.mjs` reports what still reads as Spanish, and
+`--check` is the CI gate.
 
 ## Map
 - The factory root IS a private git repo (BroteaConnect/brotea-platform):

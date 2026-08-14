@@ -3,10 +3,10 @@
 # in git history has to be rotated, not deleted.
 
 # --- secrets ---------------------------------------------------------------
-# El harness graba aquí los comandos aprobados TAL CUAL se escribieron, así que
-# este fichero acaba conteniendo credenciales en línea: una cadena de conexión
-# aprobada una sola vez queda guardada con su contraseña dentro.
-# Es local por definición: nunca se versiona.
+# The harness records approved commands here EXACTLY as they were typed, so this
+# file ends up holding inline credentials: a connection string approved once is
+# stored with its password inside it.
+# It is local by definition: never versioned.
 .claude/settings.local.json
 # Credentials live outside the tree, in ~/.config/brotea/*.env (mode 0600).
 secrets/

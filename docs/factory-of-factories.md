@@ -65,7 +65,7 @@ factories/
 
 ## Meta-workflow (mirrors the app workflow exactly)
 
-1. Telegram: "quiero una factoría de apps Flutter" → meta-analyst picks
+1. Telegram: "quiero una factoría de apps Flutter" → meta-analyst picks  <!-- lang-sweep: allow -->
    the factory template (judgment).
 2. `brotea new-factory <slug> --template flutter` — deterministic
    composition: copy, parameterize, provision toolchain (mechanical).

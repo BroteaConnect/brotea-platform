@@ -1,7 +1,7 @@
-// El guardián de Bash es lo que impide que un descuido llegue a producción, y
-// hasta hoy nada comprobaba que siguiera funcionando: un `grep` mal editado lo
-// deja abierto sin que nada falle. Aquí se le pasan comandos reales y se mira
-// si bloquea (código 2) o deja pasar (código 0).
+// The Bash guard is what stops a slip from reaching production, and until today
+// nothing checked that it still worked: one badly edited `grep` leaves it wide
+// open without anything failing. Here it is fed real commands and we watch
+// whether it blocks (code 2) or lets through (code 0).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const GUARD = resolve(dirname(fileURLToPath(import.meta.url)), '../guard-bash.sh');
 
-/** Devuelve el motivo del bloqueo, o null si el comando pasa. */
+/** Returns the reason for the block, or null if the command passes. */
 function guard(command, cwd = '/tmp') {
   const r = spawnSync('bash', [GUARD], {
     input: JSON.stringify({ tool_input: { command }, cwd }),
@@ -19,52 +19,53 @@ function guard(command, cwd = '/tmp') {
   return r.status === 2 ? (r.stderr || '').trim() : null;
 }
 
-test('deja pasar lo normal', () => {
+test('lets normal commands through', () => {
   assert.equal(guard('ls -la'), null);
   assert.equal(guard('npm test'), null);
-  assert.equal(guard('gh pr merge 12 --squash'), null, 'la fusión por PR es el camino bueno');
+  assert.equal(guard('gh pr merge 12 --squash'), null, 'merging by PR is the good path');
 });
 
-test('bloquea DROP y TRUNCATE, como ya hacía', () => {
+test('blocks DROP and TRUNCATE, as it already did', () => {
   assert.match(guard('psql "$DATABASE_URL" -c "DROP TABLE stories"') ?? '', /DROP\/TRUNCATE/);
   assert.match(guard('psql -c "TRUNCATE audit_log"') ?? '', /DROP\/TRUNCATE/);
 });
 
-test('bloquea un DELETE sin WHERE: es vaciar una tabla con otro nombre', () => {
-  const motivo = guard('psql -c "DELETE FROM audit_log;"');
-  assert.match(motivo ?? '', /DELETE without WHERE/);
+test('blocks a DELETE with no WHERE: that is emptying a table under another name', () => {
+  const reason = guard('psql -c "DELETE FROM audit_log;"');
+  assert.match(reason ?? '', /DELETE without WHERE/);
 });
 
-test('EL CASO REAL: varias sentencias, y solo la última sin filtro', () => {
-  // Así fue como se perdió la auditoría del primer responsable: comprobar «el
-  // comando menciona WHERE» lo habría dejado pasar.
+test('THE REAL CASE: several statements, and only the last one unfiltered', () => {
+  // This is how the first owner's audit log was lost: checking «the command
+  // mentions WHERE» would have let it through.
   const cmd = 'docker exec db psql -U u -d d -A -c "DELETE FROM story_i18n WHERE story_id=\'x\'; '
     + 'DELETE FROM stories WHERE id=\'x\'; DELETE FROM audit_log;"';
-  assert.match(guard(cmd) ?? '', /DELETE without WHERE/, 'tiene que caer por la tercera');
+  assert.match(guard(cmd) ?? '', /DELETE without WHERE/, 'it has to fail on the third one');
 });
 
-test('deja pasar los DELETE que sí filtran', () => {
+test('lets through the DELETEs that do filter', () => {
   assert.equal(guard('psql -c "DELETE FROM stories WHERE id = \'st-1\'"'), null);
   assert.equal(
     guard('psql -c "DELETE FROM a WHERE x=1; DELETE FROM b WHERE y=2"'),
     null,
-    'todas filtradas: no hay motivo para bloquear',
+    'all of them filtered: no reason to block',
   );
-  // Un WHERE al final de una subconsulta también vale.
+  // A WHERE at the end of a subquery counts too.
   assert.equal(guard("psql -c \"DELETE FROM s WHERE id IN (SELECT id FROM t WHERE k='v')\""), null);
 });
 
-test('solo mira comandos que hablan con la base', () => {
-  // Sin psql/DATABASE_URL/db.sh de por medio no es asunto suyo: bloquear aquí
-  // convertiría el guardián en un estorbo y acabaría desactivado.
-  assert.equal(guard('echo "DELETE FROM algo"'), null);
+test('only looks at commands that talk to the database', () => {
+  // With no psql/DATABASE_URL/db.sh involved it is none of its business:
+  // blocking here would turn the guard into a nuisance and it would end up
+  // disabled.
+  assert.equal(guard('echo "DELETE FROM something"'), null);
 });
 
-test('también vigila el ayudante de la fábrica', () => {
+test('it also watches the factory helper', () => {
   assert.match(guard('./scripts/db.sh -c "DELETE FROM events"') ?? '', /DELETE without WHERE/);
 });
 
-test('sigue bloqueando el push a main y la lectura de secretos', () => {
+test('still blocks pushing to main and reading secrets', () => {
   assert.match(guard('git push origin HEAD:main') ?? '', /pushing to main/);
   assert.match(guard('cat .env') ?? '', /secrets/);
 });

@@ -9,11 +9,18 @@ This document analyses the fleet as it is today, states the one technical
 constraint that decides the whole shape, describes the architecture, and turns
 it into a phased roadmap with verifiable gates.
 
-**Status, 2026-08-14 (third pass).** The identity plane is decided —
+**Status, 2026-08-14 (fourth pass).** The identity plane is decided —
 **Supabase Auth** (§3) — the app-side half is **built**, and the chain has been
 **proven end to end on a live canary**: a real Supabase identity signs in and
-receives a working PocketBase session, and the refusals refuse (§8, A1–A3
-done). What remains is migrating the two apps that already exist (A4, A5).
+receives a working PocketBase session, and the refusals refuse. The CRM is
+migrated (A4). `document-manager` (A5) is not, and needs a backend first.
+
+Since this document was written the model gained a third role, `superadmin`,
+which is fleet-wide by construction and is the only one that may hand out
+access; §6 describes the two-role world that preceded it. A new PocketBase is
+now born with self-registration closed by `pocketbase-provision.mjs` — §0
+describes a sweep of three instances, which fixed the instances and not the
+thing that makes them.
 
 ---
 
@@ -302,11 +309,13 @@ cannot be *revoked* is not authorization:
   removing someone upstream left them working access for up to five days. One
   hour bounds it, and costs nothing: the brick re-bridges on every page load and
   on any 401 (`withFreshSession`).
-- Rate limits **on**, with 20 req/min on `/api/brotea-auth`. PocketBase ships
+- Rate limits **on**, with 60 req/min on `/api/brotea-auth`. PocketBase ships
   sensible rules with the feature disabled — easy to read as "configured". The
   bridge is unauthenticated by necessity and makes one outbound call to Supabase
   per request: without a cap it is a free amplifier aimed at our own identity
-  provider.
+  provider. It started at 20/min and had to be raised: that limit turned the
+  project's own end-to-end gate red, and a limit that makes verification fail is
+  a limit somebody eventually switches off.
 
 Roles are re-read on every sign-in **and every session restore**, so revoking
 someone upstream lands on their next page load rather than at token expiry.

@@ -1,11 +1,12 @@
-/* Fuentes de Brotea News, servidas por la propia app: ni CDN ni dependencia en
- * tiempo de ejecución. Subset LATINO únicamente (el portal es en español e
- * inglés); el rango unicode es el que declara el propio subset, así que un
- * carácter fuera de él cae al fallback en vez de descargar nada.
+/* Brotea News faces, served by the app itself: no CDN, no runtime dependency.
+ * LATIN subset only (the portal is in Spanish and English); the unicode range
+ * is the one the subset itself declares, so a character outside it falls back
+ * instead of downloading anything.
  *
- * Newsreader va en un solo peso (600) en lugar de variable: la variable con eje
- * óptico pesa 129 KB y el peso suelto 23 KB, y en titulares no interpolamos.
- * Inter sí va variable (47 KB) porque dos pesos sueltos suman 94 KB. */
+ * Newsreader ships in a single weight (600) instead of variable: the variable
+ * one with an optical axis weighs 129 KB and the single weight 23 KB, and we
+ * do not interpolate in headlines. Inter does ship variable (47 KB) because
+ * two single weights add up to 94 KB. */
 @font-face {
   font-family: 'Newsreader';
   src: url('/fonts/Newsreader-600-latin.woff2') format('woff2');

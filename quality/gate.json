@@ -1,8 +1,8 @@
 {
   "name": "quality-gate",
-  "version": "1.2.0",
-  "description": "El gate que toda app de la fábrica lleva dentro. Se materializa con `brotea quality sync` y su versión queda en brotea.json, así que la flota se migra con la misma maquinaria que el tema y los idiomas.",
-  "principle": "El gate tiene que correr en el CI del proyecto, donde la fábrica NO existe: por eso se materializa dentro del repo en vez de invocarse desde fuera. Lo mismo que aprendimos con el gate de i18n.",
+  "version": "1.3.0",
+  "description": "The gate every app of the factory carries inside. It is materialized with `brotea quality sync` and its version is recorded in brotea.json, so the fleet migrates with the same machinery as the theme and the languages.",
+  "principle": "The gate has to run in the project's CI, where the factory does NOT exist: that is why it is materialized inside the repo instead of being invoked from outside. The same lesson we learned with the i18n gate.",
   "materializes": [
     {
       "from": "build-stamp.mjs",
@@ -21,33 +21,33 @@
       "stacks": [
         "astro"
       ],
-      "why": "sin tsconfig no hay comprobación de tipos; semilla en `base`, la app lo endurece cuando quiera"
+      "why": "without a tsconfig there is no type checking; seeded at `base`, the app hardens it whenever it wants"
     }
   ],
   "checks": [
     {
       "id": "tests",
       "cmd": "npm test",
-      "why": "sello de build + tests de la app + comprobación de tipos + build"
+      "why": "build stamp + the app's tests + type checking + build"
     },
     {
       "id": "docker",
       "cmd": "docker build",
-      "why": "producción construye con el Dockerfile, no con npm ci: verde en CI no era prueba de despliegue verde (symlink de node_modules, 2026-08-01)"
+      "why": "production builds with the Dockerfile, not with npm ci: green CI was not proof of a green deploy (node_modules symlink, 2026-08-01)"
     },
     {
       "id": "serves",
       "cmd": "docker run + curl $health",
-      "why": "que un fichero exista dentro de la imagen no prueba que la imagen sirva; y comprobar /usr/share/nginx/html/index.html daba por supuesto un runtime (nginx estático), así que toda app con servidor propio suspendía un gate generado que no puede editar (2026-08-06)"
+      "why": "a file existing inside the image does not prove the image serves; and checking /usr/share/nginx/html/index.html assumed a runtime (static nginx), so every app with its own server failed a generated gate it cannot edit (2026-08-06)"
     }
   ],
   "service_contract": {
-    "why": "el runtime es un DATO del proyecto, no una rama del workflow: un único gate-ci.yml idéntico en toda la flota sirve para el estático de nginx y para una app con servidor propio.",
+    "why": "the runtime is project DATA, not a branch of the workflow: a single gate-ci.yml, identical across the whole fleet, works both for the static nginx and for an app with its own server.",
     "keys": {
-      "runtime.port": "puerto que expone la imagen (por omisión 80, el nginx estático)",
-      "runtime.health": "ruta que debe devolver 200 con la imagen recién arrancada (por omisión '/')"
+      "runtime.port": "port the image exposes (80 by default, the static nginx)",
+      "runtime.health": "path that must return 200 with the image freshly started ('/' by default)"
     },
-    "rule": "la ruta de salud NO puede depender de servicios externos (base de datos, proveedores): tiene que responder 200 con la imagen sola, o el gate mide la red del runner en vez de la imagen."
+    "rule": "the health path must NOT depend on external services (database, providers): it has to answer 200 with the image alone, or the gate measures the runner's network instead of the image."
   },
   "test_script": {
     "astro": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs && astro check && astro build",

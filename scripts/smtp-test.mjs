@@ -25,8 +25,8 @@ try {
   const info = await transport.sendMail({
     from,
     to,
-    subject: 'Brotea — prueba del relay SMTP',
-    text: 'Correo de prueba enviado por la fábrica para validar el relay de Brevo. Puedes ignorarlo.',
+    subject: 'Brotea — SMTP relay test',
+    text: 'Test email sent by the factory to validate the Brevo relay. You can ignore it.',
   });
   console.log(`✓ sent: ${info.response}`);
 } catch (e) {

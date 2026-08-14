@@ -1,21 +1,22 @@
 #!/usr/bin/env node
-// stamp-and-deploy.mjs — sella el commit que se va a desplegar y lanza el
-// despliegue. Es el único camino de despliegue que deja rastro verificable.
+// stamp-and-deploy.mjs — stamps the commit that is about to be deployed and
+// launches the deploy. It is the only deploy path that leaves a verifiable
+// trace.
 //
 //   node scripts/stamp-and-deploy.mjs <slug> <app-uuid> [--no-wait]
 //
-// Por qué la fábrica pone el sello y no Coolify: Coolify no pasa el commit como
-// build-arg (solo COOLIFY_URL/FQDN/BRANCH/RESOURCE_UUID) y guarda
-// `git_commit_sha: "HEAD"`, así que el plano de control no sabe qué código
-// sirve. Aquí sí lo sabemos: es origin/main del repo.
+// Why the factory puts the stamp and not Coolify: Coolify does not pass the
+// commit as a build-arg (only COOLIFY_URL/FQDN/BRANCH/RESOURCE_UUID) and stores
+// `git_commit_sha: "HEAD"`, so the control plane does not know which code is
+// being served. Here we do know: it is the repo's origin/main.
 //
-// Deja DOS rastros independientes, y esa redundancia es el punto:
-//   1. `deployments` en la BD: qué commit mandamos desplegar.
-//   2. `PUBLIC_BUILD_COMMIT` como variable de BUILD → la app publica
-//      /version.json con el commit del que salió su bundle.
-// Si (1) y (2) no coinciden, el despliegue no surtió efecto y el contenedor
-// anterior sigue sirviendo — el fallo silencioso de maría-limpieza del
-// 2026-08-01, que CI en verde y la fila de despliegue no detectaron.
+// It leaves TWO independent traces, and that redundancy is the point:
+//   1. `deployments` in the DB: which commit we ordered to be deployed.
+//   2. `PUBLIC_BUILD_COMMIT` as a BUILD variable → the app publishes
+//      /version.json with the commit its bundle came from.
+// If (1) and (2) do not match, the deploy had no effect and the previous
+// container is still serving — the silent failure of maría-limpieza on
+// 2026-08-01, which green CI and the deployment row did not catch.
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,11 +33,11 @@ if (!slug || !appUuid) {
 const noWait = flags.includes('--no-wait');
 const sh = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
-// Dos cosas del contrato de coolify-api.mjs que hay que respetar:
-//  1. el cuerpo se pasa como '@fichero' (estilo curl); un JSON en línea se
-//     interpreta como filtro de campos y la petición sale SIN cuerpo → 422 vacío;
-//  2. sale != 0 cuando la respuesta no es 2xx, y el cuerpo del error es justo lo
-//     que hace falta para diagnosticar: hay que leerlo, no perderlo.
+// Two things in coolify-api.mjs's contract that must be respected:
+//  1. the body is passed as '@file' (curl style); inline JSON is interpreted as
+//     a field filter and the request goes out WITH NO body → empty 422;
+//  2. it exits != 0 when the response is not 2xx, and the error body is exactly
+//     what is needed to diagnose: it has to be read, not lost.
 const capi = (method, path, body) => {
   const args = [join(ROOT, 'scripts/coolify-api.mjs'), method, path];
   if (body) {
@@ -55,14 +56,14 @@ const capi = (method, path, body) => {
   return { status: Number.isFinite(status) ? status : 0, data };
 };
 
-// 1. el commit que vamos a desplegar
+// 1. the commit we are going to deploy
 const repo = join(ROOT, 'projects', slug);
 sh('git', ['-C', repo, 'fetch', '-q', 'origin']);
 const commit = sh('git', ['-C', repo, 'rev-parse', 'origin/main']);
 console.log(`· ${slug} → ${commit.slice(0, 12)}`);
 
-// 2. variable de BUILD con el commit (crear o actualizar) + flag is_buildtime,
-//    que la API de Coolify 4.1.2 no acepta y hay que poner en la columna
+// 2. BUILD variable with the commit (create or update) + is_buildtime flag,
+//    which the Coolify 4.1.2 API does not accept and must be set in the column
 const envs = capi('GET', `/applications/${appUuid}/envs`).data ?? [];
 const existing = envs.find((e) => e.key === 'PUBLIC_BUILD_COMMIT');
 if (existing) {
@@ -80,12 +81,12 @@ if (uuid) {
     `UPDATE environment_variables SET is_buildtime=true WHERE uuid='${uuid}'`]);
 }
 
-// 2.5 pre-vuelo de enrutado. El puerto que expone la app, las etiquetas de
-//     Traefik y el host del healthcheck tienen que decir lo mismo, y Coolify NO
-//     los sincroniza solo: cambiar `ports_exposes` deja las etiquetas apuntando
-//     al puerto viejo. Así tumbamos rafael-news tres minutos el 2026-08-06, con
-//     el contenedor sano y el despliegue en verde. La lógica vive en
-//     scripts/lib/routing.mjs, con test.
+// 2.5 routing pre-flight. The port the app exposes, the Traefik labels and the
+//     healthcheck host all have to say the same thing, and Coolify does NOT
+//     sync them by itself: changing `ports_exposes` leaves the labels pointing
+//     at the old port. That is how we took rafael-news down for three minutes
+//     on 2026-08-06, with a healthy container and a green deploy. The logic
+//     lives in scripts/lib/routing.mjs, with a test.
 const app = capi('GET', `/applications/${appUuid}`).data ?? {};
 const patch = routingPatch(app, {
   decode: (s) => Buffer.from(s, 'base64').toString(),
@@ -97,17 +98,17 @@ if (patch) {
   console.log(`= enrutado corregido: ${Object.keys(patch).join(', ')}`);
 }
 
-// 3. despliegue, SIEMPRE forzando la reconstrucción. Coolify cachea la imagen
-//    por SHA de commit ("No build configuration changed & image found… Build
-//    step skipped"), y una variable de build nueva no invalida esa caché: sin
-//    `force` el sello se queda con el valor con el que se construyó la imagen
-//    la primera vez, que es justo lo que este script existe para evitar.
+// 3. deploy, ALWAYS forcing the rebuild. Coolify caches the image by commit SHA
+//    ("No build configuration changed & image found… Build step skipped"), and
+//    a new build variable does not invalidate that cache: without `force` the
+//    stamp keeps the value the image was first built with, which is exactly
+//    what this script exists to prevent.
 const dep = capi('GET', `/deploy?uuid=${appUuid}&force=true`);
 const depUuid = dep.data?.deployments?.[0]?.deployment_uuid ?? '';
-console.log(`· despliegue ${depUuid || '(sin uuid)'}`);
+console.log(`· deployment ${depUuid || '(no uuid)'}`);
 
-// 4. rastro en la BD (idempotente por (project, commit): re-desplegar el mismo
-//    commit actualiza la fila en vez de duplicarla)
+// 4. trace in the DB (idempotent by (project, commit): re-deploying the same
+//    commit updates the row instead of duplicating it)
 const pid = sh(join(ROOT, 'scripts/db.sh'), ['-Aqt', '-c', `SELECT id FROM projects WHERE slug='${slug}'`]);
 if (pid) {
   sh(join(ROOT, 'scripts/db.sh'), ['-q', '-c',

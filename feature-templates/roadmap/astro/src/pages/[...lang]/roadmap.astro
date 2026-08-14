@@ -51,8 +51,8 @@ const COLUMNS = ['planned', 'in_progress', 'shipped'] as const;
     </main>
 
     <script>
-      // Tipado explícito: getElementById devuelve HTMLElement|null y
-      // querySelector devuelve Element, que no tiene dataset ni hidden.
+      // Explicit typing: getElementById returns HTMLElement|null and
+      // querySelector returns Element, which has neither dataset nor hidden.
       const root = document.getElementById('roadmap') as HTMLElement;
       const status = document.getElementById('roadmap-status') as HTMLElement;
       const columns = root.querySelector('.columns') as HTMLElement;

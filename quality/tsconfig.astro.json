@@ -1,5 +1,5 @@
 {
   "extends": "astro/tsconfigs/base",
-  "//": "Fichero SEMILLA: lo pone `brotea quality sync` solo si la app no tiene tsconfig, y a partir de ahí es de la app (nunca se sobrescribe). Arranca en `base`, no en `strict`, a propósito: adoptar la comprobación de tipos en una app que nunca la tuvo con el listón alto la deja en rojo el primer día y el gate acaba desactivado. Subir a `strict` es un PR de la app, cuando toque.",
+  "//": "SEED file: `brotea quality sync` drops it only if the app has no tsconfig, and from then on it belongs to the app (it is never overwritten). It starts at `base`, not at `strict`, on purpose: adopting type checking in an app that never had it with the bar set high leaves it red on day one and the gate ends up disabled. Moving up to `strict` is an app PR, when the time comes.",
   "exclude": ["dist", ".astro", "wt-*"]
 }

@@ -1,17 +1,18 @@
-// metricas-flota.mjs — job de PLATAFORMA (lunes 08:30 Madrid): mide la flota y
-// cuenta lo que ha cambiado desde la última medición.
+// metricas-flota.mjs — PLATFORM job (Monday 08:30 Madrid): measures the fleet
+// and reports what has changed since the last measurement.
 //
-// Por qué semanal y no diario: el valor de esta métrica está en la TENDENCIA, y
-// una tendencia con ruido diario no se lee. Semanal es una frecuencia a la que
-// un humano puede reaccionar, y el digest cabe en una pantalla.
+// Why weekly and not daily: the value of this metric is in the TREND, and a
+// trend with daily noise cannot be read. Weekly is a frequency a human can
+// react to, and the digest fits on one screen.
 //
-// El job no calcula nada: lanza `measure-fleet.mjs`, que ya sabe medir y
-// guardar, y luego lee de la BD para contar la historia. Así la lógica de
-// medición vive en un sitio y el job es solo el mensajero.
+// The job computes nothing: it launches `measure-fleet.mjs`, which already
+// knows how to measure and store, and then reads from the DB to tell the
+// story. That way the measuring logic lives in one place and the job is just
+// the messenger.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
-export const when = { daily: '08:30', dow: [1] }; // lunes
+export const when = { daily: '08:30', dow: [1] }; // Monday
 
 const ROOT = new URL('../', import.meta.url).pathname.replace(/\/$/, '');
 const sql = (q) => execFileSync(join(ROOT, 'scripts/db.sh'), ['-Aqt', '-F', '\t', '-c', q],
@@ -22,7 +23,7 @@ const num = (v) => (v === '' || v === null ? null : Number(v));
 const fmt = (v, d = 0) => (v === null ? '—' : v.toFixed(d));
 
 export async function run({ notify, event, log, dryRun }) {
-  // 1. medir (measure-fleet guarda las filas; aquí solo nos interesa que corra)
+  // 1. measure (measure-fleet stores the rows; here we only care that it runs)
   const args = ['scripts/measure-fleet.mjs', ...(dryRun ? ['--dry-run'] : []), '--json'];
   let report = {};
   try {
@@ -31,14 +32,15 @@ export async function run({ notify, event, log, dryRun }) {
     });
     report = JSON.parse(out);
   } catch (e) {
-    // Si la medición falla, el digest tiene que decirlo: un informe que se calla
-    // un fallo es peor que no enviar informe.
-    await notify(`📉 <b>Métricas de la flota</b>\n\nLa medición ha fallado: `
+    // If the measurement fails, the digest has to say so: a report that keeps
+    // quiet about a failure is worse than sending no report at all.
+    // (Telegram payload stays Spanish: humans read it there.)
+    await notify(`📉 <b>Métricas de la flota</b>\n\nLa medición ha fallado: ` // lang-sweep: allow — Telegram payload
       + `<code>${String(e.message).split('\n')[0].slice(0, 200)}</code>`);
     throw e;
   }
 
-  // 2. deltas contra la penúltima medición de cada métrica
+  // 2. deltas against the second-to-last measurement of each metric
   const prev = new Map();
   for (const [repo, metric, value] of sql(`
     SELECT repo, metric, value FROM (
@@ -67,7 +69,7 @@ export async function run({ notify, event, log, dryRun }) {
   const lineas = [
     `📊 <b>Métricas de la flota</b>`,
     '',
-    `${totals.repos} repos · <b>${totals.loc}</b> líneas de código${delta('_fleet', 'loc_src', totals.loc)}`,
+    `${totals.repos} repos · <b>${totals.loc}</b> líneas de código${delta('_fleet', 'loc_src', totals.loc)}`, // lang-sweep: allow — Telegram payload
     `Duplicación: <b>${fmt(fleet.dup_pct, 1)}%</b>${delta('_fleet', 'dup_pct', fleet.dup_pct)}`
       + ` · ${fleet.cross_repo_clones ?? '—'} clones entre repos distintos`
       + `${delta('_fleet', 'cross_repo_clones', fleet.cross_repo_clones)}`,
@@ -79,15 +81,15 @@ export async function run({ notify, event, log, dryRun }) {
     for (const f of findings.slice(0, 8)) {
       lineas.push(`• ${f.repo} · <code>${f.metric}</code> = ${f.value} (${f.limit})`);
     }
-    if (findings.length > 8) lineas.push(`… y ${findings.length - 8} más`);
+    if (findings.length > 8) lineas.push(`… y ${findings.length - 8} más`); // lang-sweep: allow — Telegram payload
   } else {
     lineas.push('', '✅ Ningún presupuesto incumplido.');
   }
 
   const huecos = Object.values(report.notes ?? {}).reduce((n, o) => n + Object.keys(o).length, 0);
   if (huecos) {
-    lineas.push('', `<i>${huecos} métricas no medibles hoy (falta node_modules o tsconfig en algún`
-      + ` repo). Un hueco se declara; nunca se cuenta como cero.</i>`);
+    lineas.push('', `<i>${huecos} métricas no medibles hoy (falta node_modules o tsconfig en algún` // lang-sweep: allow — Telegram payload
+      + ` repo). Un hueco se declara; nunca se cuenta como cero.</i>`); // lang-sweep: allow — Telegram payload
   }
 
   await event('metrics.fleet_measured', {
@@ -95,6 +97,6 @@ export async function run({ notify, event, log, dryRun }) {
     cross_repo_clones: fleet.cross_repo_clones, findings: findings.length, high: altos.length, holes: huecos,
   });
   await notify(lineas.join('\n'));
-  log(`digest enviado · ${findings.length} hallazgo(s), ${huecos} hueco(s)`);
-  return `${totals.loc} líneas, ${findings.length} hallazgos`;
+  log(`digest sent · ${findings.length} finding(s), ${huecos} hole(s)`);
+  return `${totals.loc} lines, ${findings.length} findings`;
 }

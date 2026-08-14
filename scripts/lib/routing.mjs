@@ -1,41 +1,41 @@
-// Coherencia de enrutado de una app de Coolify: el puerto que expone, las
-// etiquetas de Traefik y el host del healthcheck tienen que decir lo mismo.
+// Routing coherence of a Coolify app: the port it exposes, the Traefik labels
+// and the healthcheck host all have to say the same thing.
 //
-// Existe porque el 2026-08-06 tumbamos rafael-news durante tres minutos. Al
-// pasar la app de nginx estático (80) a servidor node (4321), Coolify aceptó el
-// nuevo `ports_exposes` pero NO regeneró sus etiquetas: Traefik siguió mandando
-// el tráfico al 80, donde ya no había nadie. El contenedor estaba sano, la
-// pantalla de despliegue en verde, y la web devolvía 502.
+// It exists because on 2026-08-06 we took rafael-news down for three minutes.
+// Moving the app from static nginx (80) to a node server (4321), Coolify
+// accepted the new `ports_exposes` but did NOT regenerate its labels: Traefik
+// kept sending traffic to 80, where there was nobody left. The container was
+// healthy, the deploy screen green, and the site returned 502.
 //
-// Funciones puras y sin red: lo que decidía si producción vivía o no tiene que
-// poder probarse sin desplegar nada.
+// Pure functions, no network: whatever decided if production lived or not has
+// to be testable without deploying anything.
 
-/** El puerto al que Traefik debe mandar el tráfico. `ports_exposes` puede traer
- *  varios separados por coma; el primero es el que enruta Coolify. */
+/** The port Traefik must send traffic to. `ports_exposes` can carry several
+ *  separated by commas; the first one is the one Coolify routes. */
 export const routedPort = (portsExposes) =>
   String(portsExposes ?? '').split(',')[0].trim();
 
 /**
- * Reescribe el puerto de las etiquetas de Traefik. Devuelve las etiquetas tal
- * cual si ya son correctas, para que quien llama sepa si hay algo que mandar.
+ * Rewrites the port in the Traefik labels. Returns the labels unchanged if they
+ * are already correct, so the caller knows whether there is anything to send.
  */
 export function labelsWithPort(labels, port) {
   if (!labels || !port) return labels ?? '';
   return String(labels).replace(/(loadbalancer\.server\.port=)\d+/g, `$1${port}`);
 }
 
-/** Los puertos que las etiquetas dicen hoy (para diagnosticar y para el test). */
+/** The ports the labels state today (for diagnosis and for the test). */
 export const portsInLabels = (labels) =>
   [...String(labels ?? '').matchAll(/loadbalancer\.server\.port=(\d+)/g)].map((m) => m[1]);
 
 /**
- * El parche que hay que aplicarle a la app antes de desplegar, o null si no
- * hace falta ninguno.
+ * The patch that must be applied to the app before deploying, or null if none
+ * is needed.
  *
- * `health_check_host`: 'localhost' dentro del contenedor resuelve primero a
- * `::1`, y un servidor node escuchando en 0.0.0.0 (IPv4) rechaza esa conexión.
- * El healthcheck daba «connection refused» con la app perfectamente arrancada,
- * y Coolify revertía el despliegue. 127.0.0.1 no tiene esa ambigüedad.
+ * `health_check_host`: 'localhost' inside the container resolves to `::1`
+ * first, and a node server listening on 0.0.0.0 (IPv4) refuses that connection.
+ * The healthcheck gave «connection refused» with the app perfectly booted, and
+ * Coolify rolled the deploy back. 127.0.0.1 has no such ambiguity.
  */
 export function routingPatch(app, { decode, encode }) {
   const patch = {};

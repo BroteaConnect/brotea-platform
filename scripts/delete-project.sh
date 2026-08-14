@@ -67,8 +67,8 @@ echo "  deployment urls: ${DEPLOY_URLS[*]+${DEPLOY_URLS[*]//--url /}}"
 
 # ---- 2. Farewell notice on the project's own topic (it is deleted below) ----
 if [ -n "$TOPIC_ID" ]; then
-  scripts/notify-telegram.sh "$TOPIC_ID" \
-    "🗑️ Este proyecto va a ser eliminado de la plataforma (despliegue, repositorio y datos). Este topic desaparecerá en unos segundos." \
+  BYE_MSG="🗑️ Este proyecto va a ser eliminado de la plataforma (despliegue, repositorio y datos). Este topic desaparecerá en unos segundos."  # lang-sweep: allow — Telegram payload
+  scripts/notify-telegram.sh "$TOPIC_ID" "$BYE_MSG" \
     || warn "could not send farewell message to topic $TOPIC_ID"
 fi
 
@@ -139,13 +139,13 @@ scripts/db.sh -q -c "INSERT INTO events (actor, event_type, payload) VALUES
 if [ -n "$DEPT_TOPIC" ]; then
   case "$REPO_FATE" in
     deleted)  REPO_MSG="repositorio borrado" ;;
-    archived) REPO_MSG="repositorio archivado (falta el scope delete_repo para borrarlo)" ;;
+    archived) REPO_MSG="repositorio archivado (falta el scope delete_repo para borrarlo)" ;;  # lang-sweep: allow — Telegram payload
     none)         REPO_MSG="sin repositorio" ;;
     already-gone) REPO_MSG="el repositorio ya no existía" ;;
     *)        REPO_MSG="repositorio NO borrado (revisar a mano)" ;;
   esac
-  scripts/notify-telegram.sh "$DEPT_TOPIC" \
-    "🗑️ Proyecto «$SLUG» eliminado por completo: app y proyecto de Coolify borrados, fila de BD (con cascada) y clon local eliminados, topic cerrado. Estado del repo: $REPO_MSG." \
+  DONE_MSG="🗑️ Proyecto «$SLUG» eliminado por completo: app y proyecto de Coolify borrados, fila de BD (con cascada) y clon local eliminados, topic cerrado. Estado del repo: $REPO_MSG."  # lang-sweep: allow — Telegram payload
+  scripts/notify-telegram.sh "$DEPT_TOPIC" "$DONE_MSG" \
     || warn "could not notify department topic $DEPT_TOPIC"
 fi
 

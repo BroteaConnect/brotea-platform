@@ -146,7 +146,7 @@ onboards clients needs a screen, and it needs an owner: a **superadmin**.
 
 ---
 
-## T3 — Documentation review, and English everywhere
+## T3 — Documentation review, and English everywhere ✅
 
 **Why:** the tree is bilingual by accident — Spanish comments in `cli/`,
 `scripts/` and several bricks, English elsewhere. Mixed languages make every
@@ -161,6 +161,34 @@ future contributor (human or agent) guess.
   bricks or provisioning matches what the scripts actually do today.
 - No behaviour change lands with the translation. Renames that touch code paths
   are their own commit with green CI.
+
+> **Progress 2026-08-14:** done. 667 flagged lines across 67 files → **0**, with
+> `scripts/lang-sweep.mjs --check` now a CI step. 67/67 tests unchanged before
+> and after.
+>
+> Three classes of Spanish stay, and each says so on its own line with a
+> `lang-sweep: allow` marker rather than hiding in a skip list: Telegram
+> payloads (14 lines), app copy quoted inside docs (7), and the depcruise rule
+> name `sin-deps-sin-declarar`, which `normalize.mjs` and a fixture match by
+> string — renaming it is its own commit. `bot/` is skipped wholesale because it
+> *is* the Telegram UI, and `scripts/metrics/fixtures/` because editing captured
+> evidence to please a language sweep would be editing the evidence.
+>
+> Two couplings the sweep alone would not have caught: `budgets.mjs` builds
+> `` `máx ${n}` `` and its test asserts that exact string, so both moved
+> together; and `measure-fleet.mjs` regenerates the note inside
+> `quality/budgets.json`, so translating the file without the generator would
+> have been undone by the next `--baseline` run.
+>
+> **Fleet consequence, recorded:** `quality/` holds *materialized* files whose
+> hash `brotea quality check` compares against every app's copy. Translating
+> them makes each app report drift until it re-syncs, so `gate.json` goes to
+> **1.3.0** — which is precisely the machinery C2 exists for, and turns "someone
+> hand-edited a generated file" into "this app is a version behind".
+>
+> Still Spanish on purpose and NOT part of this task: the bot's user-facing
+> strings, `jobs/metricas-flota.mjs`'s filename and its Spanish identifiers, and
+> every project slug already in production. Renames are their own commits.
 
 ---
 

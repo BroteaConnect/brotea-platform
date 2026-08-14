@@ -53,9 +53,9 @@ for (const f of readdirSync(credDir).filter((f) => /^pb-.*\.env$/.test(f))) {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: auth.token },
       body: JSON.stringify({ name }),
     });
-    if (res.status >= 300 && res.status !== 400) throw new Error(`create: ${res.status}`); // 400 = ya existe hoy
-    // Resolver el contenedor de ESTA instancia por su uuid de app en Coolify
-    // (los contenedores docker-image se llaman <uuid>-<timestamp>).
+    if (res.status >= 300 && res.status !== 400) throw new Error(`create: ${res.status}`); // 400 = already exists today
+    // Resolve THIS instance's container by its Coolify app uuid
+    // (docker-image containers are named <uuid>-<timestamp>).
     const apps = await fetch('http://localhost:8000/api/v1/applications', {
       headers: { Authorization: `Bearer ${process.env.COOLIFY_API_TOKEN}`, Accept: 'application/json' },
     }).then((r) => r.json());
@@ -69,7 +69,7 @@ for (const f of readdirSync(credDir).filter((f) => /^pb-.*\.env$/.test(f))) {
 }
 
 // -- 2. service Postgres containers ------------------------------------------------
-// los servicios de Coolify nombran su DB postgres-<uuid> o postgresql-<uuid>
+// Coolify services name their DB postgres-<uuid> or postgresql-<uuid>
 const pgContainers = sh(`docker ps --format '{{.Names}}' | grep -E '^postgres(ql)?-' || true`).split('\n').filter(Boolean);
 for (const c of pgContainers) {
   await step(`postgres ${c}`, () => {
@@ -86,7 +86,7 @@ await step('coolify-db', () => {
 
 // -- 4. platform DB (DATABASE_URL never printed) ---------------------------------------
 await step('platform-db', () => {
-  // el servidor de plataforma es PG 17 — el cliente debe ser >= 17
+  // the platform server is PG 17 — the client must be >= 17
   sh(`docker run --rm --network host -e DATABASE_URL postgres:17-alpine sh -c 'pg_dump "$DATABASE_URL"' > ${DEST}/platform-db.sql`,
     { env: { ...process.env } });
   if (statSync(`${DEST}/platform-db.sql`).size < 1000) throw new Error('dump too small');
@@ -117,7 +117,7 @@ for (const d of readdirSync(BASE).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) 
 const size = sh(`du -sh ${DEST} | cut -f1`);
 if (errors.length) {
   try {
-    sh(`${ROOT}/scripts/notify-telegram.sh ${ALERTS_TOPIC} "🔴 Backup del chasis con fallos (${stamp}): ${errors.join(' | ').replaceAll('"', "'")}"`);
+    sh(`${ROOT}/scripts/notify-telegram.sh ${ALERTS_TOPIC} "🔴 Backup del chasis con fallos (${stamp}): ${errors.join(' | ').replaceAll('"', "'")}"`); // lang-sweep: allow — Telegram payload
   } catch {}
   console.error(`BACKUP INCOMPLETE (${errors.length} errors)`);
   process.exit(1);

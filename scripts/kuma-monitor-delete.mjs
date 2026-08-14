@@ -55,15 +55,15 @@ socket.on('connect', async () => {
 
     const all = Object.values(monitors);
     if (listOnly && !needle) {
-      for (const m of all) console.log(`${m.id}\t${m.active ? 'activo ' : 'pausado'}\t${m.name}\t${m.url}`);
+      for (const m of all) console.log(`${m.id}\t${m.active ? 'active' : 'paused'}\t${m.name}\t${m.url}`);
       process.exit(0);
     }
     const hits = all.filter(matches);
-    if (!hits.length) { console.log(`= sin monitores que coincidan con '${needle}'`); process.exit(0); }
+    if (!hits.length) { console.log(`= no monitors matching '${needle}'`); process.exit(0); }
     for (const m of hits) {
       if (listOnly) { console.log(`${m.id}\t${m.name}\t${m.url}`); continue; }
       await call('deleteMonitor', m.id);
-      console.log(`- monitor ${m.id} eliminado (${m.name} → ${m.url})`);
+      console.log(`- monitor ${m.id} deleted (${m.name} → ${m.url})`);
     }
     process.exit(0);
   } catch (e) {

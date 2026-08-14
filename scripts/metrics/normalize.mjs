@@ -1,18 +1,18 @@
-// normalize.mjs — de la salida cruda de cada herramienta a métricas.
+// normalize.mjs — from each tool's raw output to metrics.
 //
-// TODO lo de este fichero es PURO: entra el JSON (o el stdout) que produjo la
-// herramienta, sale un objeto `{ metrica: valor }`. Ni ficheros, ni procesos, ni
-// red. Es deliberado: la parte que puede estar mal es la interpretación de la
-// salida, no el `spawn`, así que la interpretación se testea con muestras reales
-// (scripts/metrics/normalize.test.mjs) y la fontanería se queda fina.
+// EVERYTHING in this file is PURE: in comes the JSON (or the stdout) the tool
+// produced, out comes an object `{ metric: value }`. No files, no processes, no
+// network. That is deliberate: the part that can be wrong is the interpretation
+// of the output, not the `spawn`, so the interpretation is tested with real
+// samples (scripts/metrics/normalize.test.mjs) and the plumbing stays thin.
 //
-// Convenciones:
-// - `null` significa "no se pudo medir" y va acompañado de una nota. Nunca 0,
-//   porque un 0 falso es peor que un hueco honesto: un 0 pasa los presupuestos.
-// - Un valor menor es mejor en todas las métricas de conteo; las que son
-//   porcentaje "hacia arriba" llevan el sufijo `_pct` y su presupuesto usa `min`.
+// Conventions:
+// - `null` means "could not be measured" and comes with a note. Never 0,
+//   because a fake 0 is worse than an honest hole: a 0 passes the budgets.
+// - A lower value is better in every count metric; the ones that are "upward"
+//   percentages carry the `_pct` suffix and their budget uses `min`.
 
-/** Métricas intrínsecas: no necesitan herramienta, solo la lista de ficheros. */
+/** Intrinsic metrics: they need no tool, only the list of files. */
 export function intrinsic(files) {
   // files: [{ path, lines }]
   if (!files.length) return { loc_src: 0, files_src: 0, largest_file_loc: 0 };
@@ -25,15 +25,15 @@ export function intrinsic(files) {
 }
 
 /**
- * knip --reporter json. Su salida agrupa por tipo de problema; las claves
- * cambian según la versión, así que contamos con tolerancia: lo que no exista
- * queda en 0 y no revienta el run.
+ * knip --reporter json. Its output groups by problem type; the keys change
+ * across versions, so we count with tolerance: whatever does not exist stays
+ * at 0 and does not blow up the run.
  */
 export function fromKnip(json) {
-  // Forma real de knip 5 (comprobada contra fixtures/knip.json, no supuesta):
-  //   { files: ["ruta", …],                      ← ficheros que nadie usa
+  // Real shape of knip 5 (checked against fixtures/knip.json, not assumed):
+  //   { files: ["path", …],                      ← files nobody uses
   //     issues: [ { file, exports[], types[], dependencies[], devDependencies[],
-  //                 unlisted[], unresolved[], … }, … ] }  ← una entrada por fichero
+  //                 unlisted[], unresolved[], … }, … ] }  ← one entry per file
   const perFile = Array.isArray(json?.issues) ? json.issues : [];
   const sum = (key) =>
     perFile.reduce((n, f) => n + (Array.isArray(f?.[key]) ? f[key].length : 0), 0);
@@ -58,10 +58,10 @@ export function fromDepcruise(json) {
 }
 
 /**
- * type-coverage escribe el resultado en stdout, no en JSON:
+ * type-coverage writes the result on stdout, not as JSON:
  *   "(3267 / 3279) 99.63%"
- * Parsear stdout es frágil por naturaleza, así que si el formato cambia
- * devolvemos null (hueco honesto) en vez de un número inventado.
+ * Parsing stdout is fragile by nature, so if the format changes we return null
+ * (an honest hole) instead of a made-up number.
  */
 export function fromTypeCoverage(stdout) {
   const m = /\((\d+)\s*\/\s*(\d+)\)\s*([\d.]+)%/.exec(String(stdout ?? ''));
@@ -69,7 +69,7 @@ export function fromTypeCoverage(stdout) {
   return { type_coverage_pct: Number(m[3]) };
 }
 
-/** jscpd: statistics.total del jscpd-report.json. */
+/** jscpd: statistics.total from jscpd-report.json. */
 export function fromJscpd(json) {
   const t = json?.statistics?.total ?? {};
   return {
@@ -80,16 +80,15 @@ export function fromJscpd(json) {
 }
 
 /**
- * El indicador adelantado de la próxima migración de flota: clones cuyos dos
- * lados están en repositorios DISTINTOS. Ocho copias del mismo handler de
- * formulario significan que el siguiente arreglo son ocho PRs — eso es deuda
- * medible, no una sensación.
+ * The leading indicator of the next fleet migration: clones whose two sides are
+ * in DIFFERENT repositories. Eight copies of the same form handler mean the
+ * next fix is eight PRs — that is measurable debt, not a feeling.
  *
- * `repoOf` mapea una ruta a un repo (inyectado para poder testear sin disco).
+ * `repoOf` maps a path to a repo (injected so this can be tested without disk).
  */
 export function crossRepoClones(json, repoOf) {
   const dups = Array.isArray(json?.duplicates) ? json.duplicates : [];
-  const pairs = new Map(); // "repoA|repoB" -> nº de clones
+  const pairs = new Map(); // "repoA|repoB" -> number of clones
   for (const d of dups) {
     const a = repoOf(d?.firstFile?.name ?? '');
     const b = repoOf(d?.secondFile?.name ?? '');
@@ -100,7 +99,7 @@ export function crossRepoClones(json, repoOf) {
   const total = [...pairs.values()].reduce((x, y) => x + y, 0);
   return {
     cross_repo_clones: total,
-    // los pares, para que el digest pueda decir ENTRE QUÉ repos está la copia
+    // the pairs, so the digest can say BETWEEN WHICH repos the copy sits
     pairs: [...pairs.entries()]
       .map(([k, n]) => ({ repos: k.split('|'), clones: n }))
       .sort((x, y) => y.clones - x.clones),
@@ -108,8 +107,8 @@ export function crossRepoClones(json, repoOf) {
 }
 
 /**
- * Conformidad con los catálogos de la fábrica. No necesita herramienta externa:
- * compara el lockfile de la app con lo que el catálogo exige hoy. 1 = incumple.
+ * Conformance with the factory catalogs. It needs no external tool: it compares
+ * the app's lockfile with what the catalog demands today. 1 = breaches.
  */
 export function conformance(lock, catalog, pkg) {
   const missing = (v) => (v === undefined || v === null ? 1 : 0);
@@ -120,7 +119,7 @@ export function conformance(lock, catalog, pkg) {
     theme_behind: behind(lock?.theme?.version, catalog.theme),
     i18n_runtime_behind: behind(lock?.i18n?.runtime, catalog.i18nRuntime),
     composer_behind: behind(lock?.composer, catalog.composer),
-    // que el script exista no es que se ejecute: mira el `test`, que es lo que corre CI
+    // the script existing is not the script running: look at `test`, which is what CI runs
     gate_missing_typecheck: /tsc|astro check/.test(test) ? 0 : 1,
     gate_missing_locales: /locales\/\*\.test\.mjs/.test(test) ? 0 : 1,
   };
