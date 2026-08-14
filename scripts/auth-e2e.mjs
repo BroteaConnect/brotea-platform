@@ -11,6 +11,7 @@
 // see the helpers defined at the top of its own file. Only a real token found
 // that. Run it after provisioning an instance, and after touching the hook.
 import { readFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -28,6 +29,25 @@ const admin = (path, init = {}) =>
     ...init,
     headers: { 'Content-Type': 'application/json', apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, ...init.headers },
   });
+
+// TOTP by hand: enrolling a factor and then computing a real code is the only
+// way to prove the second factor is enforced rather than merely offered.
+const b32 = (s) => {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const c of s.replace(/=+$/, '').toUpperCase()) bits += A.indexOf(c).toString(2).padStart(5, '0');
+  const out = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
+  return Buffer.from(out);
+};
+const totp = (secret, t = Math.floor(Date.now() / 1000)) => {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(t / 30)));
+  const h = createHmac('sha1', b32(secret)).update(counter).digest();
+  const o = h[h.length - 1] & 0xf;
+  return String(((h.readUInt32BE(o) & 0x7fffffff) % 1e6)).padStart(6, '0');
+};
+
 
 const PASSWORD = 'canary-' + Math.random().toString(36).slice(2) + 'Aa1!';
 const users = [
@@ -118,7 +138,49 @@ if (promo?.pbToken && promo?.pbId) {
   check('identity rewrite refused', hijack.status === 403 || hijack.status === 404, `got ${hijack.status}`);
 }
 
-// 6. a token from nowhere is refused
+// 6. a second factor, once enrolled, cannot be skipped. Supabase issues a
+//    perfectly live token at aal1 to anyone who signs in with a password and
+//    never completes their challenge — so "MFA is on" protects nothing unless
+//    the bridge checks. This enrols a real factor and tries the bypass.
+const mfaUser = users.find((u) => u.expect === 200 && u.role === 'admin');
+if (mfaUser?.id) {
+  const asUser = (path, token, init = {}) => fetch(`${SB}/auth/v1${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${token}`, ...init.headers },
+  });
+  const signIn = () => fetch(`${SB}/auth/v1/token?grant_type=password`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', apikey: ANON },
+    body: JSON.stringify({ email: mfaUser.email, password: PASSWORD }),
+  }).then((r) => r.json());
+
+  const t1 = await signIn();
+  const factor = await asUser('/factors', t1.access_token, {
+    method: 'POST', body: JSON.stringify({ factor_type: 'totp', friendly_name: 'e2e' }),
+  }).then((r) => r.json());
+  if (!factor.id) check('enrol a TOTP factor', false, JSON.stringify(factor).slice(0, 120));
+  else {
+    const ch = await asUser(`/factors/${factor.id}/challenge`, t1.access_token, { method: 'POST' }).then((r) => r.json());
+    const ver = await asUser(`/factors/${factor.id}/verify`, t1.access_token, {
+      method: 'POST', body: JSON.stringify({ challenge_id: ch.id, code: totp(factor.totp.secret) }),
+    }).then((r) => r.json());
+    check('TOTP factor verified', !!ver.access_token, ver.access_token ? '' : JSON.stringify(ver).slice(0, 120));
+
+    if (ver.access_token) {
+      const bridgeWith = async (token) => (await fetch(`${PB}/api/brotea-auth`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_token: token }),
+      })).status;
+      const live = await asUser('/user', t1.access_token).then((r) => r.status);
+      check('  the aal1 token is still valid upstream', live === 200, `GET /user -> ${live}`);
+      check('  ...and the bridge refuses it anyway', await bridgeWith(t1.access_token) === 403);
+      check('  the aal2 token is accepted', await bridgeWith(ver.access_token) === 200);
+      const t2 = await signIn();
+      check('  signing in and skipping the challenge does not work', await bridgeWith(t2.access_token) === 403);
+    }
+  }
+}
+
+// 7. a token from nowhere is refused
 const bogus = await fetch(`${PB}/api/brotea-auth`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ access_token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake.fake' }),

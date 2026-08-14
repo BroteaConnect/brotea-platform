@@ -13,7 +13,8 @@
 //     200 -> { token, record }   a normal PocketBase auth token; every existing
 //                                rule and client keeps working unchanged
 //     401 -> the token is not valid for the Brotea project
-//     403 -> valid identity, but no role in THIS app
+//     403 -> valid identity, but no role in THIS app — or a second factor that
+//            was enrolled and then skipped (see brotea-roles.js)
 //
 // The access token is never trusted on its face: it is handed back to Supabase
 // (`GET /auth/v1/user`), which is the only party that can say whether it is
@@ -36,7 +37,7 @@ if (typeof routerAdd === 'function') {
     // Inside the handler on purpose: this callback runs in its own isolated VM
     // and cannot see the top level of this file. A helper defined out there is
     // a ReferenceError at request time — and only at request time.
-    const { resolveRole, displayName, ALLOWED_ROLES } = require(`${__hooks}/brotea-roles.js`);
+    const { resolveRole, displayName, mfaVerdict, ALLOWED_ROLES } = require(`${__hooks}/brotea-roles.js`);
 
     const SUPABASE_URL = ($os.getenv('BROTEA_SUPABASE_URL') || '').replace(/\/+$/, '');
     const ANON_KEY = $os.getenv('BROTEA_SUPABASE_ANON_KEY') || '';
@@ -83,6 +84,26 @@ if (typeof routerAdd === 'function') {
     const role = resolveRole(user.app_metadata, SLUG);
     if (ALLOWED_ROLES.indexOf(role) === -1) {
       return e.json(403, { message: 'no access to this application' });
+    }
+
+    // 2b. Second factor. The claims are read WITHOUT verifying the signature,
+    //     which is sound only because step 1 already made Supabase vouch for
+    //     this exact token: what is inside it is then Supabase's own word.
+    let claims = {};
+    try {
+      claims = $security.parseUnverifiedJWT(accessToken);
+    } catch (err) {
+      return e.json(401, { message: 'invalid identity token' });
+    }
+    const mfaProblem = mfaVerdict(
+      claims,
+      user,
+      role,
+      $os.getenv('BROTEA_REQUIRE_MFA_FOR_ADMIN') === 'true',
+    );
+    if (mfaProblem) {
+      console.log(`[brotea-auth] mfa refused for ${sub}: ${mfaProblem}`);
+      return e.json(403, { message: mfaProblem });
     }
 
     // 3. Find or create the local projection of that identity.

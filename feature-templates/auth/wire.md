@@ -174,6 +174,26 @@ and then every real login answers `400 Something went wrong`. That is why the
 decision logic lives in `brotea-roles.js` and the handler `require()`s it from
 inside itself, and why `auth-provision.mjs` always copies **both** files.
 
+## Second factor
+
+Supabase issues a perfectly live token at `aal1` to anyone who signs in with a
+password and never completes their TOTP challenge. A bridge that only asks "is
+this token valid?" therefore accepts a session that **skipped** the second
+factor — so turning MFA on at the project would protect nothing. That is a
+control you believe you have and do not, which is worse than none.
+
+The bridge reads the token's own `aal` claim (unverified parsing is sound here:
+Supabase already vouched for this exact token) and refuses `aal1` for any
+identity with a **verified** factor enrolled. Enrolment cannot be bypassed.
+
+`BROTEA_REQUIRE_MFA_FOR_ADMIN=true` on the pb-<slug> app goes further: an
+`admin` with no factor at all is refused. Off by default because there is no
+enrolment UI in the brick yet, and flipping it blind would lock out every
+administrator of an app whose operators have not enrolled.
+
+`scripts/auth-e2e.mjs` enrols a real TOTP factor and tries the bypass on every
+run, so this cannot quietly regress.
+
 ## Known edges
 
 - Two Brotea identities with the same e-mail address collide on PocketBase's
