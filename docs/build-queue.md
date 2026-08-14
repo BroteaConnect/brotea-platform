@@ -276,7 +276,20 @@ composable and configurable as the brick model allows.
 > it is staged. Both are fixed (#37), and the gate now sees the code being
 > written rather than only the code already committed.
 >
-> **Still open from T4:** collections into the brick manifest, the field
-> registry, the auth brick's server half, `templates/astro-ssr`, the list and
-> pagination brick, `landing` as a brick, and the two remaining speed items
-> (back off on session limits; stop the duplicate Docker builds).
+> 6. **Collections belong to the brick, and the deploy applies them** (#39). A
+>    brick's `pb/schema.json` is merged into the app's model rather than copied
+>    over it, the lockfile records which brick owns which collection, and two
+>    bricks claiming the same collection name is a refusal. `provision-services`
+>    now applies the model — before this, nothing did, which made a model change
+>    impossible to migrate. Verified as a no-op against the estate agency's live
+>    instance.
+> 7. **A limit is not a failure** (#40). 109 job starts had produced 28
+>    implementations: every recorded failure was a session or OAuth limit, and
+>    the retries just hit the same wall three times and blocked the feature.
+>    Limits now defer until the reset time the message already states; OAuth
+>    expiry still blocks, because it cannot be waited out. The orchestrator was
+>    restarted to pick it up.
+>
+> **Still open from T4:** the field registry, the auth brick's server half,
+> `templates/astro-ssr`, the list and pagination brick, `landing` as a brick,
+> and one speed item (the three Docker builds per merged feature).
