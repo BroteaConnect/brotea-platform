@@ -1,0 +1,156 @@
+---
+// Operator access. Every collection of the calendar model is readable and
+// writable only by an authenticated PocketBase user (pb/schema.json rules), so
+// each page needs this panel before it can show anything.
+//
+// It also owns the ONE global visibility rule the brick uses: `.is-hidden`.
+// The `hidden` attribute is deliberately avoided — it loses to any author
+// `display` rule — and the class is declared `:global` because the boards
+// create their rows with document.createElement, and those nodes never carry
+// Astro's scope attribute.
+import { t } from '../../lib/i18n';
+
+interface Props { locale: string }
+const { locale } = Astro.props;
+---
+
+<section class="auth" id="social-auth">
+  <form class="signin is-hidden" id="social-signin">
+    <p class="hint">{t(locale, 'social.auth.required')}</p>
+    <label>
+      <span>{t(locale, 'social.auth.email')}</span>
+      <input type="email" name="identity" autocomplete="username" required />
+    </label>
+    <label>
+      <span>{t(locale, 'social.auth.password')}</span>
+      <input type="password" name="password" autocomplete="current-password" required />
+    </label>
+    <button type="submit">{t(locale, 'social.auth.signin')}</button>
+    <p class="err" id="social-auth-err" role="alert"></p>
+  </form>
+  <div class="session is-hidden" id="social-session">
+    <p class="who" id="social-who"></p>
+    <button type="button" id="social-signout">{t(locale, 'social.auth.signout')}</button>
+  </div>
+</section>
+
+<script>
+  import { isLoggedIn, login, logout } from '../../lib/pb';
+  import { copy, fill, SESSION_LOST_EVENT } from '../../lib/social';
+
+  const c = copy();
+  const OPERATOR_KEY = 'social_operator';
+  const signin = document.getElementById('social-signin') as HTMLFormElement;
+  const session = document.getElementById('social-session') as HTMLElement;
+  const who = document.getElementById('social-who') as HTMLElement;
+  const err = document.getElementById('social-auth-err') as HTMLElement;
+
+  // One source of truth for the panel and for every board on the page.
+  function announce(loggedIn: boolean) {
+    signin.classList.toggle('is-hidden', loggedIn);
+    session.classList.toggle('is-hidden', !loggedIn);
+    const email = localStorage.getItem(OPERATOR_KEY) || '';
+    who.textContent = email ? fill(c['social.auth.signedin'] || '', { email }) : '';
+    document.dispatchEvent(new CustomEvent('social:auth', { detail: { loggedIn } }));
+  }
+
+  signin.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    err.textContent = '';
+    const data = new FormData(signin);
+    const identity = String(data.get('identity') || '');
+    try {
+      await login(identity, String(data.get('password') || ''));
+      localStorage.setItem(OPERATOR_KEY, identity);
+      signin.reset();
+      announce(true);
+    } catch {
+      err.textContent = c['social.auth.error'] || '';
+    }
+  });
+
+  document.getElementById('social-signout')?.addEventListener('click', () => {
+    logout();
+    localStorage.removeItem(OPERATOR_KEY);
+    announce(false);
+  });
+
+  // A board hit a 401/403 and already dropped the stale token: show the form
+  // again. Without this an expired session is a dead end — the panel keeps
+  // claiming a session while every request fails.
+  document.addEventListener(SESSION_LOST_EVENT, () => {
+    localStorage.removeItem(OPERATOR_KEY);
+    announce(false);
+  });
+
+  announce(isLoggedIn());
+</script>
+
+<style>
+  /* The brick's only visibility mechanism, global on purpose (see above). */
+  :global(.is-hidden) { display: none !important; }
+
+  .auth {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: flex-end;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-4);
+    margin-bottom: var(--space-5);
+  }
+  .signin, .session {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: flex-end;
+    width: 100%;
+  }
+  .hint {
+    width: 100%;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  label {
+    display: grid;
+    gap: var(--space-1);
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  input {
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: var(--space-2);
+  }
+  button {
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    color: var(--primary-contrast);
+    background: var(--primary);
+    border: 1px solid var(--primary);
+    border-radius: var(--radius);
+    padding: var(--space-2) var(--space-4);
+  }
+  .session button {
+    color: var(--text);
+    background: var(--bg);
+    border-color: var(--border);
+  }
+  .who {
+    margin: 0;
+    font-weight: 600;
+  }
+  .err {
+    width: 100%;
+    margin: 0;
+    color: var(--danger);
+    font-size: 0.9rem;
+  }
+</style>

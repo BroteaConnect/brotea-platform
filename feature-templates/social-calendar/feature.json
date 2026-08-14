@@ -1,0 +1,50 @@
+{
+  "name": "social-calendar",
+  "version": "1.0.0",
+  "description": "Editorial social calendar on the app's own PocketBase — week planner, per-network variant composer (one row per network, LinkedIn as human handoff) and asset library. F0 of the social publishing plan: no platform APIs, no gateway.",
+  "requires": [
+    "db"
+  ],
+  "provides": [
+    "social"
+  ],
+  "stacks": [
+    "astro"
+  ],
+  "env": [],
+  "nav": [
+    {
+      "labelKey": "social.nav.calendar",
+      "href": "/social/calendar"
+    },
+    {
+      "labelKey": "social.nav.composer",
+      "href": "/social/composer"
+    },
+    {
+      "labelKey": "social.nav.assets",
+      "href": "/social/assets"
+    }
+  ],
+  "wire": {
+    "astro": [
+      {
+        "file": "src/components/Nav.astro",
+        "inserts": [
+          {
+            "anchor": "<!-- brotea:nav -->",
+            "line": "  <a href={localePath(locale, '/social/assets')}>{t(locale, 'social.nav.assets')}</a>"
+          },
+          {
+            "anchor": "<!-- brotea:nav -->",
+            "line": "  <a href={localePath(locale, '/social/composer')}>{t(locale, 'social.nav.composer')}</a>"
+          },
+          {
+            "anchor": "<!-- brotea:nav -->",
+            "line": "  <a href={localePath(locale, '/social/calendar')}>{t(locale, 'social.nav.calendar')}</a>"
+          }
+        ]
+      }
+    ]
+  }
+}

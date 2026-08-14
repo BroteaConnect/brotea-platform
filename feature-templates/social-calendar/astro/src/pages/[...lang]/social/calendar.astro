@@ -1,0 +1,21 @@
+---
+// Week view of the content calendar. One file, every language: getStaticPaths
+// generates /social/calendar and /<code>/social/calendar for each shipped
+// locale (docs/i18n-contract.md).
+import Layout from '../../../layouts/Layout.astro';
+import CalendarBoard from '../../../components/social/CalendarBoard.astro';
+import SocialAuth from '../../../components/social/SocialAuth.astro';
+import SocialCopy from '../../../components/social/SocialCopy.astro';
+import { localePaths, t } from '../../../lib/i18n';
+
+export const getStaticPaths = localePaths;
+const { locale } = Astro.props;
+---
+
+<Layout title={t(locale, 'social.calendar.title')} locale={locale}>
+  <h1>{t(locale, 'social.calendar.title')}</h1>
+  <p>{t(locale, 'social.calendar.subtitle')}</p>
+  <SocialCopy locale={locale} />
+  <SocialAuth locale={locale} />
+  <CalendarBoard locale={locale} />
+</Layout>
