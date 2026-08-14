@@ -103,7 +103,14 @@ if (checkOnly) {
     }
   }
   for (const file of running.keys()) {
-    if (!wanted.some((h) => h.file === file)) problems.push(`${file} is on the instance but no brick in the lockfile declares it`);
+    if (wanted.some((h) => h.file === file)) continue;
+    const claimed = (live.hooks ?? []).find((x) => x.file === file);
+    if (claimed) {
+      // A neighbour app on a shared instance, not an intruder.
+      log(`· ${file} belongs to ${claimed.brick}@${claimed.version}, installed by another app`);
+      continue;
+    }
+    problems.push(`${file} is on the instance and nothing accounts for it`);
   }
   if (problems.length) {
     for (const p of problems) log(`✖ ${p}`);
@@ -118,16 +125,42 @@ for (const h of wanted) sh(`docker cp ${h.path} ${container}:/pb_hooks/${h.file}
 // Anything the instance carries that no brick declares is left over from a
 // brick that was removed. Leaving it means routes that answer for a feature the
 // app no longer has.
+//
+// Except when the instance is SHARED. Two apps can sit on one PocketBase
+// (`service_slugs`), and then this app's lockfile is not the whole truth: the
+// estate agency's storefront and its CRM share `pb-inmobiliaria`, and only the
+// CRM declares auth. Removing "unknown" hooks there would delete a live
+// client's sign-in bridge because the wrong app happened to deploy last.
+//
+// So a hook installed by a brick this app does not have is reported, never
+// removed. Only a hook from a brick this app DOES have — an old file from a
+// version that no longer ships it — is cleaned up.
 const live = readManifest();
-const stale = (live.hooks ?? []).filter((got) => !wanted.some((h) => h.file === got.file));
-for (const got of stale) {
+const ourBricks = new Set(wanted.map((h) => h.brick));
+for (const got of live.hooks ?? []) {
+  if (wanted.some((h) => h.file === got.file)) continue;
+  if (!ourBricks.has(got.brick)) {
+    log(`! ${got.file} belongs to ${got.brick}, which this app does not have — leaving it`);
+    log('  (another app probably shares this instance; removing it would break that app)');
+    continue;
+  }
   sh(`docker exec ${container} sh -c 'rm -f /pb_hooks/${got.file}'`);
-  log(`removed ${got.file} — no brick declares it any more`);
+  log(`removed ${got.file} — ${got.brick} no longer ships it`);
 }
 
+// Keep entries that belong to bricks this app does not have: on a shared
+// instance the manifest is the union of what every app installed, and dropping
+// somebody else's line would make the next `--check` call their hook an
+// intruder.
+const foreign = (live.hooks ?? []).filter(
+  (got) => !ourBricks.has(got.brick) && !wanted.some((h) => h.file === got.file),
+);
 const manifest = {
   written: new Date().toISOString(),
-  hooks: wanted.map(({ brick, version, file, sha: s }) => ({ brick, version, file, sha: s })),
+  hooks: [
+    ...wanted.map(({ brick, version, file, sha: s }) => ({ brick, version, file, sha: s })),
+    ...foreign,
+  ],
 };
 // Copied as a file rather than piped: `sh()` ignores stdin, so a heredoc into
 // `docker exec` silently wrote nothing — and an empty manifest reads exactly
