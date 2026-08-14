@@ -17,3 +17,19 @@ Landing page with a requirements form, generated from Brotea's
 
 ## Commands
 - `npm install` · `npm run dev` · `npm run build` (output in `dist/`)
+
+---
+
+## Deprecated (2026-08-14)
+
+A landing is now a brick: `brotea new <slug> --stack astro --features landing`.
+
+This stack stays only because seven projects already declare it in their
+lockfile, and a stack name in a lockfile is an identifier — removing it would
+break every migration that reads them. New landings must not use it.
+
+Being a stack of its own is exactly what kept these seven projects outside the
+composer: two of them have no `brotea.json` at all, so every theme, i18n or
+quality migration has to reach them by hand. Migrating one is a per-project
+commit: compose the same app from `astro` + `landing`, diff, and switch the
+lockfile's `stack`.

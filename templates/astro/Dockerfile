@@ -14,6 +14,11 @@ COPY . .
 ARG PUBLIC_BUILD_COMMIT
 ENV PUBLIC_BUILD_COMMIT=$PUBLIC_BUILD_COMMIT
 RUN npm run build
+# Bricks that must PROVE something about the built artifact wire their check
+# below this anchor. The form incident of 2026-07-29 is why: a landing shipped
+# with no endpoint in its HTML, the build was green, and the form was dead for
+# days. A warning would have been ignored; a failing build cannot be.
+# brotea:post-build
 
 FROM nginx:alpine
 COPY --from=build /app/dist /usr/share/nginx/html

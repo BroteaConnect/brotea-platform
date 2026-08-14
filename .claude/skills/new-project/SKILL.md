@@ -18,14 +18,22 @@ landing-astro). Check the catalog with `node cli/brotea.mjs list stacks`.
 ## Steps
 1. Create the public GitHub repo with gh (`gh repo create brotea/<slug>
    --public`), then clone it to projects/<slug>/. Then scaffold the base:
-   - **Factory stack** (`react` / `astro`): scaffold into the cloned repo with
+   Every project goes through the composer — there is no longer a stack that
+   bypasses it:
      `node cli/brotea.mjs new <slug> --stack <stack> --dir projects/<slug>
-     --force` (writes the base + `brotea.json`; `--force` merges into the repo
-     without touching `.git`). To seed initial features, append
-     `--features a,b`. This `brotea.json` is what later lets `/add-feature`
-     install templates into the project.
-   - **Non-factory stack** (landing-astro): copy
-     templates/<stack> as before.
+     --force --features a,b`
+   (writes the base + `brotea.json`; `--force` merges into the repo without
+   touching `.git`). That `brotea.json` is what later lets `/add-feature`
+   install bricks, and what lets a theme, locale or quality migration reach the
+   project at all.
+
+   - A **landing** is `--stack astro --features landing`. It used to be its own
+     stack, which is why seven projects were scaffolded outside the composer
+     and two of them have no lockfile at all. As a brick it gets the layout,
+     the nav, the theme, the quality gate and the lockfile, and it can take
+     `newsletter`, `roadmap` or `db` later without being rebuilt.
+   - An **app** is `--stack astro` or `--stack react`, plus whichever bricks it
+     needs.
 2. Insert into projects (slug, name, status='idea', repo_url). Then ensure
    the project has its own Telegram topic: read topics for this project_id;
    if no row exists, create the forum topic via the bot API
