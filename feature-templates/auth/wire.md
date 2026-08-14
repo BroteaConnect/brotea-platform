@@ -60,7 +60,14 @@ createRule: @request.auth.role = "admin"
 ```sh
 node scripts/auth-provision.mjs <slug>          # idempotent
 node scripts/auth-provision.mjs <slug> --check  # is the bridge alive?
+node scripts/auth-e2e.mjs <slug>                # sign in for real, then clean up
 ```
+
+`auth-e2e.mjs` is the gate the other two cannot be: it creates two throwaway
+identities, walks Supabase sign-in → bridge → PocketBase session, checks that
+403 and 401 really are 403 and 401, and deletes everything it made on both
+sides. Run it after provisioning and after any change to the hook — the unit
+tests were green while every real login answered 400 (see below).
 
 It refuses to run while the Supabase project still allows public sign-up —
 an open identity plane is the same hole as an open PocketBase, one level up.
@@ -94,6 +101,15 @@ Roles are re-read on **every** sign-in and on every session restore, so
 revoking access upstream lands on the next page load rather than whenever a
 token happens to expire. That costs one request to Supabase per load; it buys
 revocation that actually revokes.
+
+## The hook runs in an isolated VM
+
+A PocketBase route handler **cannot see the top level of its own file**. A
+helper defined next to `routerAdd` is a `ReferenceError` at request time, and
+only at request time: syntax checks pass, unit tests pass, the route registers,
+and then every real login answers `400 Something went wrong`. That is why the
+decision logic lives in `brotea-roles.js` and the handler `require()`s it from
+inside itself, and why `auth-provision.mjs` always copies **both** files.
 
 ## Known edges
 

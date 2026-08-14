@@ -29,7 +29,10 @@ if (!slug) { console.error('usage: auth-provision.mjs <slug> [--check]'); proces
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const NAME = `pb-${slug}`;
-const HOOK_SRC = join(ROOT, 'feature-templates', 'auth', 'pb', 'hooks', 'brotea-auth.pb.js');
+const HOOKS_DIR = join(ROOT, 'feature-templates', 'auth', 'pb', 'hooks');
+// Both files, always: the route requires the roles module at request time, so
+// shipping one without the other is a bridge that 400s on the first real login.
+const HOOK_FILES = ['brotea-auth.pb.js', 'brotea-roles.js'];
 const log = (m) => console.log(`[auth:${slug}] ${m}`);
 const die = (m) => { console.error(`✖ ${m}`); process.exit(1); };
 const sh = (cmd) => (execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) || '').trim();
@@ -115,10 +118,12 @@ const wanted = {
 };
 for (const [key, value] of Object.entries(wanted)) {
   if (have[key] === value) continue;
+  // Coolify 4.1.2 rejects `is_build_time` on this endpoint (the fleet flips
+  // that column directly in coolify-db when it needs a build arg). These three
+  // are RUNTIME env — PocketBase reads them at boot — so the minimal body that
+  // provision-services.mjs already uses in production is exactly right here.
   const method = key in have ? 'PATCH' : 'POST';
-  const r = await capi(method, `/applications/${app.uuid}/envs`, {
-    key, value, is_preview: false, is_build_time: false, is_literal: true,
-  });
+  const r = await capi(method, `/applications/${app.uuid}/envs`, { key, value, is_preview: false });
   if (r.status >= 300) die(`env ${key}: ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
   log(`env ${key} set`);
   needsRedeploy = true;
@@ -140,8 +145,8 @@ if (needsRedeploy) {
 // -- 3. install the hook --------------------------------------------------------
 const container = sh(`docker ps --format '{{.Names}}' | grep '^${app.uuid}' | head -1`);
 if (!container) die('running container not found');
-sh(`docker cp ${HOOK_SRC} ${container}:/pb_hooks/brotea-auth.pb.js`);
-log('hook installed');
+for (const f of HOOK_FILES) sh(`docker cp ${join(HOOKS_DIR, f)} ${container}:/pb_hooks/${f}`);
+log(`hook installed (${HOOK_FILES.join(', ')})`);
 // PocketBase watches pb_hooks and restarts itself; give it a moment either way.
 sh(`docker restart ${container}`);
 for (let i = 0; i < 30; i++) {
@@ -180,9 +185,18 @@ const patch = {
   // identity an account in every app.
   authRule: "role != ''",
 };
-const applied = await fetch(`${PB}/api/collections/users`, {
-  method: 'PATCH', headers: H, body: JSON.stringify(patch),
-}).then((r) => r.json());
+// Only PATCH when something actually differs: every collection update writes a
+// migration file, and re-sending an identical shape makes PocketBase log a
+// UNIQUE constraint error on _migrations.file for no reason at all.
+const alreadyShaped =
+  users.createRule === null &&
+  users.authRule === "role != ''" &&
+  byName.size === fields.length;
+const applied = alreadyShaped
+  ? users
+  : await fetch(`${PB}/api/collections/users`, {
+    method: 'PATCH', headers: H, body: JSON.stringify(patch),
+  }).then((r) => r.json());
 if (applied.createRule !== null || applied.authRule !== "role != ''") {
   die(`users collection did not take the rules: ${JSON.stringify(applied).slice(0, 200)}`);
 }

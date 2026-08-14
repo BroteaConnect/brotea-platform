@@ -1,14 +1,15 @@
-// Unit tests for the pure half of the PocketBase bridge hook.
+// Unit tests for the authorization decision behind the PocketBase bridge.
 //
-// The hook file guards its `routerAdd` call, so node can require it and reach
-// the decision function directly. That function is the whole authorization
-// model of the fleet in eleven lines — it is worth pinning down.
+// `brotea-roles.js` is a plain CommonJS module that the hook `require()`s from
+// inside its handler (a PocketBase handler runs in an isolated VM and cannot
+// see its own file's top level — that mistake cost one 400 in the canary). The
+// same file is what node loads here, so what is tested is what runs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { resolveRole, displayName, ALLOWED_ROLES } = require('../pb/hooks/brotea-auth.pb.js');
+const { resolveRole, displayName, ALLOWED_ROLES } = require('../pb/hooks/brotea-roles.js');
 
 test('a Brotea staff member is admin in any app', () => {
   assert.equal(resolveRole({ brotea: { staff: true } }, 'inmobiliaria-crm'), 'admin');
