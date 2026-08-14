@@ -1,0 +1,26 @@
+{
+  "name": "landing",
+  "version": "1.0.0",
+  "description": "A public landing page: hero plus the requirements form that feeds the factory. Replaces the stack's placeholder home page, and makes the build prove the form has a real endpoint.",
+  "requires": [],
+  "provides": ["landing"],
+  "stacks": ["astro"],
+  "env": [
+    {
+      "key": "PUBLIC_REQUIREMENTS_ENDPOINT",
+      "default": "https://api.brotea.dev/requirements",
+      "build": true
+    }
+  ],
+  "services": [],
+  "wire": {
+    "astro": [
+      {
+        "file": "Dockerfile",
+        "inserts": [
+          { "anchor": "# brotea:post-build", "line": "RUN grep -q 'data-endpoint=\"https://[^\"]*\"' dist/index.html" }
+        ]
+      }
+    ]
+  }
+}

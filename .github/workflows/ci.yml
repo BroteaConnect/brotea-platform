@@ -108,6 +108,20 @@ jobs:
       - name: The access compiler still refuses a typo
         run: node --test scripts/metrics/access.test.mjs
 
+      # 5a-ter. A landing is a brick now. Its build gate is the one that exists
+      #         because a form shipped dead for days with a green build, so CI
+      #         asserts the composed app carries it — a brick can only prove
+      #         something about the artifact if the wiring actually lands.
+      - name: A composed landing carries its build gate
+        run: |
+          node cli/brotea.mjs new landing-canary --stack astro --features landing \
+            --dir /tmp/landing-canary
+          grep -q "data-endpoint" /tmp/landing-canary/Dockerfile \
+            || { echo "::error::the landing's build gate did not reach the Dockerfile"; exit 1; }
+          grep -q "PUBLIC_REQUIREMENTS_ENDPOINT" /tmp/landing-canary/Dockerfile \
+            || { echo "::error::the endpoint build arg was not wired"; exit 1; }
+          node cli/brotea.mjs i18n check --app /tmp/landing-canary
+
       # 5b-bis. Wiring used to fail SOFT: a missing anchor logged a warning and
       #         the install still reported success, so a brick could be
       #         "installed" and do nothing at all. And `cpSync` overwrote
