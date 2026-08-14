@@ -47,7 +47,7 @@ jobs:
       #     presupuestos). Un test que nadie ejecuta no es un gate: hoy mismo un
       #     script `typecheck` existía en un repo y CI no lo llamaba.
       - name: Tests de la lógica pura
-        run: node --test scripts/metrics/*.test.mjs
+        run: node --test scripts/metrics/*.test.mjs feature-templates/auth/tests/*.test.mjs
 
       # 3. Catálogos. Valida CADA feature.json, theme.json y el catálogo de
       #    idiomas con los validadores reales del compositor.
@@ -93,3 +93,37 @@ jobs:
             if (!ok) { console.error("lockfile incompleto:", JSON.stringify(l)); process.exit(1); }
             console.log("lockfile:", JSON.stringify(l.i18n), l.theme.name + "@" + l.theme.version);
           '
+
+      # 5b. El brick `auth` trae dependencia (`db`), copia entre stacks y
+      #     build-args: tres cosas que solo fallan al componer. Y sus claves de
+      #     idioma tienen que estar en LOS DOS diccionarios o la app se
+      #     despliega con la pantalla de acceso a medio traducir.
+      - name: El brick auth compone en los dos stacks
+        run: |
+          for stack in astro react; do
+            node cli/brotea.mjs new "auth-canary-$stack" --stack "$stack" \
+              --features auth --dir "/tmp/auth-canary-$stack"
+            node cli/brotea.mjs i18n check --app "/tmp/auth-canary-$stack"
+            test -e "/tmp/auth-canary-$stack/src/lib/auth.ts" \
+              || { echo "::error::[$stack] falta src/lib/auth.ts"; exit 1; }
+            test -e "/tmp/auth-canary-$stack/src/lib/pb.ts" \
+              || { echo "::error::[$stack] auth no arrastró el brick db"; exit 1; }
+            grep -q 'ARG PUBLIC_SUPABASE_URL' "/tmp/auth-canary-$stack/Dockerfile" \
+              || { echo "::error::[$stack] el Dockerfile no recibe PUBLIC_SUPABASE_URL"; exit 1; }
+            node -e '
+              const dir = process.argv[1];
+              const lock = require(dir + "/brotea.json");
+              if (!lock.features?.auth || !lock.features?.db) {
+                console.error("lockfile sin auth+db:", JSON.stringify(lock.features)); process.exit(1);
+              }
+              const fs = require("fs");
+              const es = JSON.parse(fs.readFileSync(dir + "/src/locales/es.json"));
+              const en = JSON.parse(fs.readFileSync(dir + "/src/locales/en.json"));
+              const keys = Object.keys(es).filter((k) => k.startsWith("auth."));
+              if (!keys.length) { console.error("sin copy de auth en es.json"); process.exit(1); }
+              for (const k of keys) {
+                if (!en[k]) { console.error("falta en en.json:", k); process.exit(1); }
+              }
+              console.log(dir.split("/").pop() + ": auth+db, " + keys.length + " claves en ambos idiomas");
+            ' "/tmp/auth-canary-$stack"
+          done

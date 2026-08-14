@@ -49,6 +49,17 @@ const PROVISIONERS = {
     const out = sh(`node ${ROOT}/scripts/pocketbase-provision.mjs ${slugFor('pocketbase')}`);
     return { url: (out.match(/PB_URL=(.*)/) || [])[1] };
   },
+  // Brotea SSO: the app's PocketBase learns to trade a Brotea identity for one
+  // of its own sessions. Runs against the SAME instance the db brick uses, so
+  // it honours `service_slugs` too — a CRM sharing its storefront's PocketBase
+  // shares its user table, which is the intent.
+  'supabase-auth/app-client': () => {
+    const out = sh(`node ${ROOT}/scripts/auth-provision.mjs ${slugFor('pocketbase')} --redirect https://${domain}`);
+    return {
+      url: (out.match(/PUBLIC_SUPABASE_URL=(.*)/) || [])[1],
+      anon_key: (out.match(/PUBLIC_SUPABASE_ANON_KEY=(.*)/) || [])[1],
+    };
+  },
 };
 
 const wanted = {}; // env key -> { value, build }

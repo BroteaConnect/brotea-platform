@@ -1,6 +1,6 @@
 {
   "name": "quality-gate",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "El gate que toda app de la fábrica lleva dentro. Se materializa con `brotea quality sync` y su versión queda en brotea.json, así que la flota se migra con la misma maquinaria que el tema y los idiomas.",
   "principle": "El gate tiene que correr en el CI del proyecto, donde la fábrica NO existe: por eso se materializa dentro del repo en vez de invocarse desde fuera. Lo mismo que aprendimos con el gate de i18n.",
   "materializes": [
@@ -34,8 +34,21 @@
       "id": "docker",
       "cmd": "docker build",
       "why": "producción construye con el Dockerfile, no con npm ci: verde en CI no era prueba de despliegue verde (symlink de node_modules, 2026-08-01)"
+    },
+    {
+      "id": "serves",
+      "cmd": "docker run + curl $health",
+      "why": "que un fichero exista dentro de la imagen no prueba que la imagen sirva; y comprobar /usr/share/nginx/html/index.html daba por supuesto un runtime (nginx estático), así que toda app con servidor propio suspendía un gate generado que no puede editar (2026-08-06)"
     }
   ],
+  "service_contract": {
+    "why": "el runtime es un DATO del proyecto, no una rama del workflow: un único gate-ci.yml idéntico en toda la flota sirve para el estático de nginx y para una app con servidor propio.",
+    "keys": {
+      "runtime.port": "puerto que expone la imagen (por omisión 80, el nginx estático)",
+      "runtime.health": "ruta que debe devolver 200 con la imagen recién arrancada (por omisión '/')"
+    },
+    "rule": "la ruta de salud NO puede depender de servicios externos (base de datos, proveedores): tiene que responder 200 con la imagen sola, o el gate mide la red del runner en vez de la imagen."
+  },
   "test_script": {
     "astro": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs && astro check && astro build",
     "react": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs && tsc --noEmit && vite build"

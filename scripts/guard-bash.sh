@@ -48,9 +48,25 @@ if grep -qiE '(^|[;&|[:space:]])git([[:space:]]+-[^[:space:]]+)*[[:space:]]+merg
 fi
 
 # --- Rule 3: destructive SQL against Brotea's DB
-if grep -qiE '(psql|DATABASE_URL)' <<<"$cmd" \
-   && grep -qiE '(DROP[[:space:]]+(TABLE|DATABASE)|TRUNCATE)' <<<"$cmd"; then
-  block "destructive SQL (DROP/TRUNCATE) against the database is forbidden"
+if grep -qiE '(psql|DATABASE_URL|db\.sh)' <<<"$cmd"; then
+  if grep -qiE '(DROP[[:space:]]+(TABLE|DATABASE)|TRUNCATE)' <<<"$cmd"; then
+    block "destructive SQL (DROP/TRUNCATE) against the database is forbidden"
+  fi
+
+  # An unfiltered DELETE empties a table as surely as TRUNCATE. On 2026-08-07 a
+  # test-data cleanup ended with `DELETE FROM audit_log;` and wiped the real
+  # audit trail of rafael-news' first owner — unrecoverable, because that
+  # database had no backups yet.
+  #
+  # Checked STATEMENT BY STATEMENT and not over the whole command: that cleanup
+  # was `DELETE FROM x WHERE …; DELETE FROM y WHERE …; DELETE FROM audit_log;`,
+  # so "the command mentions WHERE somewhere" would have let it straight
+  # through. Each DELETE has to defend itself.
+  while IFS= read -r stmt; do
+    [ -z "$stmt" ] && continue
+    grep -qiE '[[:space:];)]WHERE[[:space:]]' <<<"$stmt " \
+      || block "DELETE without WHERE is forbidden ('${stmt:0:60}') — filter by the rows you mean, never empty a table"
+  done < <(grep -oiE 'DELETE[[:space:]]+FROM[^;]*' <<<"$cmd")
 fi
 
 # --- Rule 4: reading/dumping .env files or secrets/

@@ -1,0 +1,53 @@
+{
+  "name": "brotea-news",
+  "version": "1.0.0",
+  "description": "Brotea News: serif editorial (Newsreader) para titulares e Inter para cuerpo, sobre el hueso y el violeta de la marca. Violeta corregido a #4B4CC4 y verde/rojo de mercado endurecidos para que pasen AA como TEXTO, no solo como adorno.",
+  "fonts": {
+    "sans": "'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+    "display": "'Newsreader', Georgia, 'Times New Roman', serif"
+  },
+  "color": {
+    "light": {
+      "bg": "#F3F1EA",
+      "surface": "#FFFFFF",
+      "text": "#09092D",
+      "muted": "#5F5D55",
+      "primary": "#4B4CC4",
+      "primary-contrast": "#FFFFFF",
+      "accent": "#E24E87",
+      "border": "#E0DCD1",
+      "ok": "#2BA26B",
+      "ok-strong": "#1B7A4E",
+      "warn": "#E4A126",
+      "danger": "#E0443E",
+      "danger-strong": "#C1272D",
+      "bg-invert": "#09092D",
+      "text-invert": "#F3F1EA"
+    },
+    "dark": {
+      "bg": "#09092D",
+      "surface": "#12123E",
+      "text": "#FFFFFF",
+      "muted": "#A9A9C4",
+      "primary": "#E6FFA9",
+      "primary-contrast": "#09092D",
+      "accent": "#B3B4FF",
+      "border": "#26264C",
+      "ok": "#3FBF83",
+      "ok-strong": "#5FD69C",
+      "warn": "#F0B445",
+      "danger": "#F0655F",
+      "danger-strong": "#FF8A85",
+      "bg-invert": "#F3F1EA",
+      "text-invert": "#09092D"
+    }
+  },
+  "shape": {
+    "radius": "10px",
+    "radius-lg": "20px",
+    "shadow": "0 4px 12px rgba(9, 9, 45, 0.08), 0 2px 4px rgba(9, 9, 45, 0.04)"
+  },
+  "space": ["4px", "8px", "12px", "16px", "24px", "40px"],
+  "container": "1200px",
+  "measure": "68ch"
+}

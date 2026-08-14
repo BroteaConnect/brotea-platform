@@ -1,0 +1,17 @@
+{
+  "auth.callback.working": "Entrando…",
+  "auth.denied": "Tu cuenta de Brotea no tiene acceso a esta aplicación. Pídeselo al equipo.",
+  "auth.email": "Correo",
+  "auth.error": "No hemos podido entrar. Inténtalo de nuevo.",
+  "auth.google": "Continuar con Google",
+  "auth.magic.sent": "Te hemos enviado un enlace de acceso. Ábrelo desde este mismo dispositivo.",
+  "auth.magic.submit": "Enviarme un enlace",
+  "auth.offline": "El proveedor de identidad no responde. Vuelve a intentarlo en un minuto.",
+  "auth.or": "o con tu correo",
+  "auth.password": "Contraseña",
+  "auth.signin": "Entrar con tu cuenta de Brotea",
+  "auth.signin.submit": "Entrar",
+  "auth.signout": "Salir",
+  "auth.title": "Acceso restringido",
+  "auth.working": "Comprobando…"
+}

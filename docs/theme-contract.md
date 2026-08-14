@@ -23,10 +23,47 @@ inherit the pattern by writing a different generator for the same JSON.
 
 Rules:
 - A theme MUST define every color token for light mode; `dark` is an optional
-  override set (subset of the same names — unknown names fail validation).
+  override set (subset of the same names — unknown names fail validation, in
+  `light` as well as in `dark`).
 - Templates/bricks MAY only use these variables (`var(--primary)`, …). If a
   design needs something the vocabulary can't express, extend the vocabulary
   here first — never hardcode.
+
+### Derived tokens (2026-08-06)
+
+A second group a theme MAY define. If it doesn't, the composer derives it, so
+**the variable always exists** — which is what lets a template use it with no
+conditionals and no hardcoding, whatever theme it is wearing.
+
+| Token | Derived from | What it is for |
+|---|---|---|
+| `ok-strong` | `ok` | the green that also passes AA **as text** (market data) |
+| `danger-strong` | `danger` | ditto in red |
+| `bg-invert` / `text-invert` | `text` / `bg` | a full-bleed band on the opposite ground |
+| `font-brand` | `font-display` | brand type for the wordmark, distinct from headline type |
+| `measure` | `container` | reading width for prose, next to the shell width (`container`) |
+
+Derivation guarantees existence, **not compliance**: `ok-strong` derived from a
+decorative `ok` is still a green that fails as text. `scripts/metrics/theme-contrast.test.mjs`
+computes the real WCAG ratios for every theme in the catalog and fails the
+platform CI, with an explicit debt list instead of silence. It found two live
+faults nobody knew about: `brotea`'s Electric Violet at 4.46:1 on bone, and
+`midnight`'s `muted` at 4.34:1 (fixed in 1.1.0 — no app used it).
+
+### `.invert` — an inverted region
+
+`bg-invert` is enough for a band's ground, but not for one with buttons and
+cards inside. So when a theme declares a `dark` set, the composer also emits an
+`.invert` class carrying **the whole opposite vocabulary**:
+
+```html
+<section class="invert">…</section>  <!-- style it with --bg, --primary, … as usual -->
+```
+
+In dark mode `.invert` flips back to the light set, so an inverted region is
+always the opposite of its surroundings, never a second dark-on-dark. The sets
+emitted are complete (a partial `dark` is completed over `light`): mixing half
+of each palette inside the band would be unreadable.
 
 ## Theme format — `themes/<name>/theme.json`
 
@@ -35,11 +72,12 @@ Rules:
   "name": "midnight",
   "version": "1.0.0",
   "description": "…",
-  "fonts": { "sans": "…", "display": "…" },
+  "fonts": { "sans": "…", "display": "…", "brand": "…" },
   "color": { "light": { "bg": "…", … }, "dark": { "bg": "…", … } },
   "shape": { "radius": "10px", "radius-lg": "18px", "shadow": "…" },
   "space": ["4px", "8px", "12px", "16px", "24px", "40px"],
-  "container": "680px"
+  "container": "680px",
+  "measure": "68ch"
 }
 ```
 

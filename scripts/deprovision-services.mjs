@@ -6,9 +6,16 @@
 //   · Umami website         (analytics clutter)
 //   · GlitchTip project     (error-tracking clutter)
 //
-// Usage: node scripts/deprovision-services.mjs <slug> [--dry-run]
+// Usage: node scripts/deprovision-services.mjs <slug> [--url <url>]… [--dry-run]
 // Never fails the caller: a leftover resource is a nuisance, not a reason to
 // abort a deletion halfway. Every outcome is printed.
+//
+// The slug is NOT a safe key for Kuma monitors, in both directions: it once
+// deleted a live project's monitor whose name merely contained the slug
+// ("landing" → "maria-landing-empresa-limpieza"), and it misses monitors whose
+// name is the domain rather than the slug (arbol-madre's monitor is "app").
+// So callers pass the project's deployment URLs with --url and every match is
+// exact; the slug is only a last-resort fallback when no URL is known.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -18,7 +25,11 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const [slug, ...flags] = process.argv.slice(2);
 const dry = flags.includes('--dry-run');
-if (!slug) { console.error('usage: deprovision-services.mjs <slug> [--dry-run]'); process.exit(64); }
+const urls = flags.flatMap((f, i) => (f === '--url' && flags[i + 1] ? [flags[i + 1]] : []));
+if (!slug) {
+  console.error('usage: deprovision-services.mjs <slug> [--url <url>]… [--dry-run]');
+  process.exit(64);
+}
 
 const env = (file) => {
   const p = join(homedir(), '.config', 'brotea', file);
@@ -29,12 +40,15 @@ const env = (file) => {
 const say = (m) => console.log(`  ${m}`);
 
 // -- Uptime Kuma (socket.io only; the dedicated script owns the gotchas) -----
-try {
-  const out = execFileSync('node', [join(ROOT, 'scripts/kuma-monitor-delete.mjs'), slug,
-    ...(dry ? ['--list'] : [])], { encoding: 'utf8', timeout: 90000 });
-  say(`kuma: ${out.trim() || 'sin monitor'}`);
-} catch (e) {
-  say(`kuma: ✖ ${String(e.message).split('\n')[0]}`);
+// One --exact pass per key: URLs when the caller knows them, else the slug.
+for (const needle of (urls.length ? urls : [slug])) {
+  try {
+    const out = execFileSync('node', [join(ROOT, 'scripts/kuma-monitor-delete.mjs'), needle,
+      '--exact', ...(dry ? ['--list'] : [])], { encoding: 'utf8', timeout: 90000 });
+    say(`kuma (${needle}): ${out.trim() || 'sin monitor'}`);
+  } catch (e) {
+    say(`kuma (${needle}): ✖ ${String(e.message).split('\n')[0]}`);
+  }
 }
 
 // -- Umami (websites live under the team, not under /api/websites) -----------
