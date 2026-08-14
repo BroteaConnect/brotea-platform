@@ -15,8 +15,10 @@
 // extra fields are left untouched (additive by default; removals are a
 // deliberate manual act, never a side effect).
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { compileAccess, withImmutable } from './lib/access.mjs';
 
 const [slug, schemaPath] = process.argv.slice(2);
 if (!slug || !schemaPath) { console.error('usage: pb-schema.mjs <slug> <schema.json>'); process.exit(64); }
@@ -58,16 +60,29 @@ for (const col of schema.collections) {
     const { collection, ...rest } = f;
     return { ...rest, collectionId: idByName[collection] };
   });
+  // Two ways to say the same thing, and the newer one is the readable one:
+  //   "access": { "list": "signed-in", "create": "public" }   ← intent
+  //   "rules":  { "list": "@request.auth.id != \"\"" }          ← the string
+  // `access` wins where both exist; `rules` stays for the exceptions that have
+  // not been expressed as policy yet.
   const rules = col.rules ?? {};
+  const compiled = col.access ? compileAccess(col.access) : null;
+  const ruleOf = (action, key) => {
+    if (compiled) return compiled[key];
+    return rules[action] ?? null;
+  };
+  const immutable = col.immutable ?? [];
   const body = {
     name: col.name,
     type: col.type ?? 'base',
     fields,
-    listRule: rules.list ?? null,
-    viewRule: rules.view ?? null,
-    createRule: rules.create ?? null,
-    updateRule: rules.update ?? null,
-    deleteRule: rules.delete ?? null,
+    listRule: ruleOf('list', 'listRule'),
+    viewRule: ruleOf('view', 'viewRule'),
+    createRule: ruleOf('create', 'createRule'),
+    // PocketBase has no field-level rules: the only way to say "edit your row
+    // but not your role" is to refuse a request that carries the field at all.
+    updateRule: withImmutable(ruleOf('update', 'updateRule'), immutable),
+    deleteRule: ruleOf('delete', 'deleteRule'),
   };
   if (idByName[col.name]) {
     // additive update: merge desired fields over existing by name
