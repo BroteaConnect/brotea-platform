@@ -102,6 +102,38 @@ export const localePaths = () => LOCALES.map((locale) => ({
   props: { locale },
 }));
 
+/**
+ * The locale of THIS render — from the props when the page was generated at
+ * build time, from the URL when it is rendered per request.
+ *
+ * A page must use this instead of `Astro.props.locale`, because a page that
+ * reads only the props is correct on a static stack and silently monolingual
+ * on a server one: `getStaticPaths` is IGNORED when `output: 'server'`, so
+ * `props.locale` is undefined on every request and `t()` falls back to the
+ * default language. `/en/` then renders Spanish, with a green build and a
+ * warning nobody reads. Measured on the first SSR canary.
+ */
+export function localeOf(ctx: { props?: { locale?: unknown }; params?: { lang?: unknown } }): Locale {
+  if (isLocale(ctx?.props?.locale)) return ctx.props!.locale as Locale;
+  // `lang` is a rest parameter: '' at the root, 'en' under /en/, and
+  // 'en/deeper' for a nested route that reuses it.
+  const raw = ctx?.params?.lang;
+  const seg = (Array.isArray(raw) ? raw[0] : typeof raw === 'string' ? raw.split('/')[0] : '') ?? '';
+  return isLocale(seg) ? seg : DEFAULT_LOCALE;
+}
+
+/**
+ * True when the URL names a language that does not exist (`/de/` on a
+ * Spanish+English app). On a static stack those URLs simply were not
+ * generated; on a server one they render the default language at a made-up
+ * address, which is a 200 for a page that should not exist. Pages answer 404.
+ */
+export function unknownLocale(ctx: { params?: { lang?: unknown } }): boolean {
+  const raw = ctx?.params?.lang;
+  const seg = (Array.isArray(raw) ? raw[0] : typeof raw === 'string' ? raw.split('/')[0] : '') ?? '';
+  return seg !== '' && !isLocale(seg);
+}
+
 /** hreflang alternates for <head> — every locale, plus x-default. */
 export const alternates = (path = '/') =>
   LOCALES.map((locale) => ({ locale, href: localePath(locale, path), hreflang: locale }));

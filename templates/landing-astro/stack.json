@@ -1,0 +1,6 @@
+{
+  "name": "landing-astro",
+  "family": "astro",
+  "render": "static",
+  "description": "DEPRECATED — use `--stack astro --features landing`. Kept while the seven live landings are migrated."
+}

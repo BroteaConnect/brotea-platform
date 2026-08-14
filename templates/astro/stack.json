@@ -1,0 +1,6 @@
+{
+  "name": "astro",
+  "family": "astro",
+  "render": "static",
+  "description": "Astro built to a static bundle and served by nginx"
+}

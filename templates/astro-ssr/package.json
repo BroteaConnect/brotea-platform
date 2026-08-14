@@ -1,0 +1,24 @@
+{
+  "name": "project-slug-placeholder",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs src/lib/*.test.mjs && astro build",
+    "prebuild": "node scripts/build-stamp.mjs"
+  },
+  "dependencies": {
+    "astro": "^5.0.0",
+    "@astrojs/react": "^4.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "@astrojs/node": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0"
+  }
+}

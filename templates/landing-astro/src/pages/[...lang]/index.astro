@@ -3,12 +3,13 @@ const PROJECT_NAME = '__PROJECT_NAME__';
 const PROJECT_SLUG = '__PROJECT_SLUG__';
 import '../../styles/theme.css';
 import LanguageSwitcher from '../../components/LanguageSwitcher.astro';
-import { alternates, dirOf, localePath, localePaths, stripLocale, t } from '../../lib/i18n';
+import { alternates, dirOf, localeOf, localePath, localePaths, stripLocale, t, unknownLocale } from '../../lib/i18n';
 
 // One file, every language: getStaticPaths generates / and /<code>/ for each
 // locale in src/locales/config.json.
 export const getStaticPaths = localePaths;
-const { locale } = Astro.props;
+if (unknownLocale(Astro)) return new Response(null, { status: 404 });
+const locale = localeOf(Astro);
 
 // Endpoint that receives requirement submissions (Brotea bot/orchestrator).
 // `||`, never `??`: the Dockerfile ARG default is an empty string, which is

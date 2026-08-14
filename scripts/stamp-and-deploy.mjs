@@ -20,8 +20,8 @@
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { routingPatch } from './lib/routing.mjs';
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { routingPatch, PORT_BY_RENDER } from './lib/routing.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = join(ROOT, 'tmp');
@@ -87,11 +87,21 @@ if (uuid) {
 //     at the old port. That is how we took rafael-news down for three minutes
 //     on 2026-08-06, with a healthy container and a green deploy. The logic
 //     lives in scripts/lib/routing.mjs, with a test.
+//     The app's stack decides which port it must be routed to: a server stack
+//     listens on 4321, and an app created from the static default is routed to
+//     80 — where nobody is listening. Read from the lockfile, so it is the same
+//     source of truth the composer used.
+const lockPath = join(repo, 'brotea.json');
+const stack = existsSync(lockPath) ? JSON.parse(readFileSync(lockPath, 'utf8')).stack : null;
+const stackPath = stack ? join(ROOT, 'templates', stack, 'stack.json') : null;
+const render = stackPath && existsSync(stackPath)
+  ? JSON.parse(readFileSync(stackPath, 'utf8')).render : null;
+
 const app = capi('GET', `/applications/${appUuid}`).data ?? {};
 const patch = routingPatch(app, {
   decode: (s) => Buffer.from(s, 'base64').toString(),
   encode: (s) => Buffer.from(s).toString('base64'),
-});
+}, { port: render === 'server' ? PORT_BY_RENDER.server : null });
 if (patch) {
   const r = capi('PATCH', `/applications/${appUuid}`, patch);
   if (r.status >= 300) { console.error(`✖ no se pudo corregir el enrutado: HTTP ${r.status}`); process.exit(1); }

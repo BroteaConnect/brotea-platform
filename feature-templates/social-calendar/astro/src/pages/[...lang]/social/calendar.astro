@@ -6,10 +6,11 @@ import Layout from '../../../layouts/Layout.astro';
 import CalendarBoard from '../../../components/social/CalendarBoard.astro';
 import SocialAuth from '../../../components/social/SocialAuth.astro';
 import SocialCopy from '../../../components/social/SocialCopy.astro';
-import { localePaths, t } from '../../../lib/i18n';
+import { localeOf, localePaths, t, unknownLocale } from '../../../lib/i18n';
 
 export const getStaticPaths = localePaths;
-const { locale } = Astro.props;
+if (unknownLocale(Astro)) return new Response(null, { status: 404 });
+const locale = localeOf(Astro);
 ---
 
 <Layout title={t(locale, 'social.calendar.title')} locale={locale}>

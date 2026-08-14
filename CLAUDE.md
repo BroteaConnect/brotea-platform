@@ -35,7 +35,9 @@ Three exceptions, each for a reason:
   platform changes by PR — CI validates catalogs + composer (~1 min). The
   services run from this working tree, so restart them after touching them.
 - projects/<slug>/         cloned repo + worktrees wt-<feature>
-- templates/               base scaffolds (astro, react, landing-astro)
+- templates/               base scaffolds; each declares family+render in
+                           stack.json (astro, astro-ssr, react,
+                           landing-astro→deprecated). templates/README.md
 - themes/ + i18n/          design tokens and locale catalog, both DATA
                            (docs/theme-contract.md, docs/i18n-contract.md)
 - quality/ + scripts/metrics/  fleet code metrics, budgets and the tools' shared
