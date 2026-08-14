@@ -27,10 +27,7 @@
     "react",
     "landing-astro"
   ],
-  "future_stacks": [
-    "web-next",
-    "api-fastapi"
-  ],
+  "future_stacks": [],
   "canary": {
     "description": "Definition of green for this factory: a demo app scaffolds from an instantiated copy, builds locally, and ships through the real pipeline (repo → CI → Coolify → provision-services → live URL with theme + platform snippets).",
     "stack": "astro",

@@ -16,8 +16,17 @@ contract is written once; only the presentation layer varies per stack.
 | App record | `<app>/brotea.json` | stack + installed feature versions + theme + i18n (source of truth) |
 
 Stacks so far: **react** (Vite SPA, app-like) and **astro** (content/SEO,
-renders React features as `client:load` islands). `landing-astro`, `web-next`
-and `api-fastapi` remain for existing flows.
+renders React features as `client:load` islands). `landing-astro` remains for
+existing flows.
+
+> **Removed 2026-08-14.** `web-next` and `api-fastapi` were deleted. Zero
+> projects had ever been scaffolded from either; neither shipped a Dockerfile,
+> `web-next` had no locales and no build stamp, and the composer mapped both to
+> the Astro stack — so `brotea new --stack web-next` would have injected Astro's
+> i18n runtime into a Next app. A template nobody instantiates is a promise
+> nobody has tested. When a project genuinely needs a server, the answer in the
+> proposals is `templates/astro-ssr`, built from the stack the fleet already
+> runs.
 
 ## Design principles
 
@@ -124,7 +133,7 @@ to the pre-factory landing-astro projects (details in
 
 - `_core` seams (config, db, events, auth-iface) — arrive with the first
   backend feature.
-- Backend features (`auth`, `payment`, `reviews`) paired with `api-fastapi`,
+- Backend features (`auth`, `payment`, `reviews`) paired with a server stack,
   clients generated from an OpenAPI contract.
 - React Native target (shared `logic/` + `ui.native`), with its own Expo/EAS
   release pipeline (not Coolify).
