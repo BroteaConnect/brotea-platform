@@ -63,8 +63,9 @@ const stackMeta = (stack) => {
   const p = join(TEMPLATES, stack, 'stack.json');
   if (!existsSync(p)) die(`template '${stack}' has no stack.json — a stack must say its family and render mode`);
   const m = readJson(p);
-  for (const k of ['name', 'family', 'render']) if (!m[k]) die(`${p}: missing '${k}'`);
+  for (const k of ['name', 'family', 'render', 'runtime']) if (!m[k]) die(`${p}: missing '${k}'`);
   if (!['static', 'server'].includes(m.render)) die(`${p}: render must be 'static' or 'server'`);
+  if (!m.runtime.port || !m.runtime.health) die(`${p}: runtime needs 'port' and 'health'`);
   return m;
 };
 
@@ -780,6 +781,15 @@ function applyQuality(appDir, brotea = null) {
   if (!lock?.stack) die('no brotea.json with a `stack` — run `brotea i18n init` first or scaffold with `new`');
   const kind = stackKind(lock.stack);
 
+  // The gate boots the image and asks it for a 200, and where to ask comes
+  // from here. An app that predates the contract gets it now, from its stack;
+  // one that already states it is left alone, because a project may legitimately
+  // answer somewhere its stack does not know about.
+  if (!lock.runtime && existsSync(join(TEMPLATES, lock.stack, 'stack.json'))) {
+    lock.runtime = stackMeta(lock.stack).runtime;
+    log(`+ runtime contract: port ${lock.runtime.port}, health ${lock.runtime.health}`);
+  }
+
   for (const m of g.materializes) {
     if (m.stacks && !m.stacks.includes(kind)) continue;
     const dest = join(appDir, m.to);
@@ -907,7 +917,14 @@ function cmdNew({ pos, opts }) {
     // wonder why nothing changed.
     filter: (src) => !/(^|\/)(node_modules|\.git|dist|\.astro|stack\.json)(\/|$)/.test(src),
   });
-  const brotea = { schema: 2, composer: VERSION, stack, features: {} };
+  // `runtime` is the service contract the generated quality gate reads (it
+  // boots the image and asks it for 200). It comes from the stack rather than
+  // from a human remembering: an app on a server stack answers on 4321 at
+  // /healthz, and a gate that assumed nginx on 80 would fail a file the repo
+  // is not allowed to edit.
+  const brotea = {
+    schema: 2, composer: VERSION, stack, runtime: stackMeta(stack).runtime, features: {},
+  };
   writeJson(join(appDir, 'brotea.json'), brotea);
   log(`✓ created ${slug} (${stack}) at ${appDir}`);
   applyTheme(appDir, opts.theme && opts.theme !== 'true' ? opts.theme : DEFAULT_THEME, brotea);

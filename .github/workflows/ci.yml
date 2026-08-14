@@ -153,6 +153,16 @@ jobs:
           test ! -e /tmp/ssr-canary/stack.json \
             || { echo "::error::stack.json is catalog metadata, not app content"; exit 1; }
           node cli/brotea.mjs i18n check --app /tmp/ssr-canary
+          # The generated quality gate boots the image and asks it for a 200;
+          # where to ask comes from the stack, or an SSR app fails a file it is
+          # forbidden to edit.
+          node -e '
+            const rt = require("/tmp/ssr-canary/brotea.json").runtime;
+            if (rt?.port !== 4321 || rt?.health !== "/healthz") {
+              console.error("::error::the lockfile does not carry the stack runtime:", JSON.stringify(rt));
+              process.exit(1);
+            }
+          '
           # A brick that declares it needs a server, built from a real one so
           # the check cannot pass because the fixture was wrong.
           node -e '
