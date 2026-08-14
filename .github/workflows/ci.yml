@@ -54,7 +54,7 @@ jobs:
       #     test nobody runs is not a gate: this very day a `typecheck` script
       #     existed in a repo and CI was not calling it.
       - name: Pure-logic tests
-        run: node --test scripts/metrics/*.test.mjs feature-templates/auth/tests/*.test.mjs
+        run: node --test scripts/metrics/*.test.mjs feature-templates/auth/tests/*.test.mjs orchestrator/src/*.test.mjs
 
       # 3. Catalogs. Validates EVERY feature.json, theme.json and the locale
       #    catalog with the composer's real validators.
