@@ -6,9 +6,15 @@ and Search — so the team reaches the platforms where they are admins without a
 hand-made user per app.
 
 This document analyses the fleet as it is today, states the one technical
-constraint that decides the whole shape, proposes the target architecture, and
-turns it into a phased roadmap with verifiable gates. It is an analysis, not a
-migration: nothing here has been built.
+constraint that decides the whole shape, describes the architecture, and turns
+it into a phased roadmap with verifiable gates.
+
+**Status, 2026-08-14 (second pass).** The identity plane is decided —
+**Supabase Auth** (§3) — and the app-side half is **built**: the `auth` brick,
+the PocketBase bridge hook and `auth-provision.mjs` are in the tree with CI
+gates. What is *not* done is everything that needs a live Supabase project
+(§8, A2–A3). Sections written in the future tense are plans; §5–§7 describe
+code that exists.
 
 ---
 
@@ -116,24 +122,48 @@ and how every other service is run):
 | **Write our own OIDC provider** over a central PocketBase | Total control, no new stack | We would own security-critical auth code forever. Rejected — see Appendix A |
 | **Do nothing central**, keep per-app passwords | Zero work | Is the current problem: N passwords, no revocation, no roles, and the `createRule` class of hole repeated N times |
 
-**Recommendation: a dedicated IdP at `id.brotea.dev`, with multi-tenant
-organizations** — Brotea staff in one organization, one organization per
-client. Within the shortlist the two serious candidates are **Zitadel** and
-**Logto** (both Go/Node + Postgres, both with first-class organizations and a
-REST management API, both far lighter than Keycloak or Authentik on this box).
+### Decision (2026-08-14, human): **Supabase Auth**
 
-I have **not** verified either product live, so the choice is deliberately left
-to a one-day spike (phase A0) with three pass/fail questions:
+The spike was overtaken by a decision: the identity plane is a **Supabase
+project**, not a service on this box. That trades the shortlist above for a
+managed one, and it changes one thing in the design — a real one, worth stating
+plainly:
 
-1. Can a script create an OIDC client and read back its `client_id`/secret with
-   a machine token, with no browser step?
-2. Can a user be restricted to specific applications (so a client's agent
-   cannot log into another client's app just because the IdP is shared)?
-3. Does a group/role claim reach PocketBase's `userinfo` response, so the app
-   side can map it to a role?
+**Supabase Auth is not an OIDC provider either.** It authenticates *our* users
+and issues *its own* tokens; it has no client registration and no authorization
+endpoint for third-party relying parties. So PocketBase's native `oidc` provider
+slot cannot be used, and §2's conclusion holds in a different shape: the fleet
+needs an explicit **bridge**, not a configuration checkbox.
 
-Whichever wins, everything below is unchanged: the design depends on OIDC, not
-on the vendor.
+That bridge is `POST /api/brotea-auth`, a PocketBase JS hook shipped by the
+`auth` brick. It takes a Supabase access token, hands it back to Supabase
+(`GET /auth/v1/user` — the only party that can say whether it is live,
+unexpired and unrevoked), and on success mints a normal PocketBase auth token
+for the local projection of that identity. Consequences, all of them good for
+this fleet:
+
+- **No signing secret anywhere in the fleet.** Not in the bundle, not in the
+  hook, not in PocketBase's settings. A leaked hook file leaks nothing.
+- **One HTTP call per sign-in and per session restore**, not per request. It
+  also means revoking someone upstream lands on their next page load instead of
+  whenever a token happens to expire.
+- **Everything downstream is unchanged.** The app receives an ordinary
+  PocketBase token; every existing rule, client and collection keeps working
+  with no idea SSO was involved.
+
+What Supabase buys in exchange for the OIDC purity: no new stateful service on
+an 11 GB box, no Postgres to back up, MFA/magic links/social providers already
+built, and an identity store that is not one `docker rm` away from being lost.
+
+What it costs, and must not be forgotten: identities now live off-box (a
+processor to name in each client's privacy notice), and the project's own
+sign-up switch becomes fleet-critical — an open Supabase sign-up is exactly the
+hole of §0, one level up. `auth-provision.mjs` refuses to run while
+`/auth/v1/settings` reports `disable_signup: false`.
+
+Two populations are handled with the same `app_metadata` that carries roles
+(§6): a client's users are named app by app, so a shared identity plane never
+becomes shared access.
 
 ---
 
@@ -142,32 +172,33 @@ on the vendor.
 ```mermaid
 graph TB
   subgraph browser["Browser"]
-    APP["Brotea app (astro/react static bundle)<br/>auth brick: AuthGate + /auth/callback"]
+    APP["Brotea app (astro/react static bundle)<br/>auth brick: AuthGate + /auth/callback<br/>knows only PUBLIC_* values"]
+  end
+  subgraph supabase["Supabase project (managed)"]
+    IDP["Supabase Auth<br/>accounts, MFA, magic links, providers<br/>app_metadata.brotea = staff + apps{}"]
   end
   subgraph chassis["Chassis (this host)"]
-    IDP["id.brotea.dev — OIDC provider<br/>orgs: brotea-staff, one per client<br/>groups: app:&lt;slug&gt;:admin|user"]
-    PB["pb-&lt;slug&gt;.brotea.dev — app PocketBase<br/>users.oauth2.providers[oidc]=brotea<br/>rules use @request.auth.role"]
-    IDPDB[("Postgres<br/>identities")]
+    PB["pb-&lt;slug&gt;.brotea.dev<br/>hook: POST /api/brotea-auth<br/>users: supabase_id + role<br/>rules use @request.auth.role"]
   end
-  APP -->|"1 redirect (PKCE)"| IDP
-  IDP -->|"2 code → pb /api/oauth2-redirect"| PB
-  PB -->|"3 code exchange (client secret, server-side)"| IDP
-  IDP -->|"4 id_token + userinfo (sub, email, groups)"| PB
-  PB -->|"5 pb auth token + user record"| APP
-  APP -->|"6 CRUD, rules evaluate role"| PB
-  IDP --- IDPDB
+  APP -->|"1 password / magic link / provider"| IDP
+  IDP -->|"2 access_token"| APP
+  APP -->|"3 POST /api/brotea-auth {access_token}"| PB
+  PB -->|"4 GET /auth/v1/user (is this token live?)"| IDP
+  IDP -->|"5 sub, email, app_metadata"| PB
+  PB -->|"6 PocketBase auth token + user row"| APP
+  APP -->|"7 CRUD — rules evaluate role"| PB
 ```
 
 Trust boundaries, stated so they are not blurred later:
 
-- **The IdP authenticates. PocketBase authorizes.** The id_token proves *who*;
-  what that person may do is a PocketBase rule over a `role` field on the local
-  user record. Never a claim read in the browser.
-- **The client secret never reaches the bundle.** PocketBase performs the code
-  exchange server-side; the secret lives in the instance's settings. The app
-  bundle only ever knows `PUBLIC_PB_URL` — which it already knows today.
+- **Supabase authenticates. PocketBase authorizes.** The access token proves
+  *who*; what that person may do is a PocketBase rule over the `role` field of
+  the local record. Never a claim read in the browser.
+- **No secret in the bundle, and none in PocketBase either.** The publishable
+  key is public by design; verification is a call back to Supabase, so the
+  fleet holds no signing key that could mint identities.
 - **`_superusers` stays out of SSO.** Instance superusers are ops credentials
-  in `~/.config/brotea/`, the break-glass path when the IdP is down. They are
+  in `~/.config/brotea/`, the break-glass path when Supabase is down. They are
   not people's accounts.
 - **The platform `users` table stays the Telegram nexus** and gains a link
   (`idp_sub`) so the factory can go from "the admin of this app" to "this
@@ -177,41 +208,44 @@ Trust boundaries, stated so they are not blurred later:
 
 ## 5. The `auth` brick (C1 contract)
 
-A new `feature-templates/auth/`, opt-in, `requires: ["db"]` — an app with no
-backend has nothing to authorize.
+`feature-templates/auth/`, opt-in, `requires: ["db"]` — an app with no backend
+has nothing to authorize. **Built on 2026-08-14**; what follows describes what
+is in the tree, not a plan.
 
 ```jsonc
 {
   "name": "auth", "version": "1.0.0",
-  "description": "Sign in with your Brotea account (OIDC against id.brotea.dev), roles and route gating.",
-  "requires": ["db"], "provides": ["auth-sso"], "stacks": ["astro", "react"],
-  "env": [{ "key": "PUBLIC_AUTH_PROVIDER", "default": "oidc", "build": true }],
+  "requires": ["db"], "provides": ["auth-sso"], "stacks": ["react", "astro"],
+  "env": [],
   "services": [{
-    "name": "brotea-id", "resource": "oidc-client",
-    "env": [{ "key": "PUBLIC_AUTH_ENABLED", "from": "enabled", "build": true }]
+    "name": "supabase-auth", "resource": "app-client",
+    "env": [
+      { "key": "PUBLIC_SUPABASE_URL", "from": "url", "build": true },
+      { "key": "PUBLIC_SUPABASE_ANON_KEY", "from": "anon_key", "build": true }
+    ]
   }]
 }
 ```
 
-Note what is *absent*: no client id, no secret, no issuer URL in the app's env.
-The provisioner writes those into the PocketBase instance, which is where the
-exchange happens. This is the same separation the C1 contract already enforces
-for Umami and GlitchTip, and it is what keeps the secret out of a static
-bundle.
-
-Files the brick installs:
+Note what is *absent*: no client id, no client secret, no service key. Both
+values the bundle receives are public by design, and the only privileged
+credential in the whole design (the Supabase service key) never leaves
+`~/.config/brotea/supabase.env` — it is needed to *grant* roles, never to
+*check* them.
 
 | Path | Role |
 |---|---|
-| `shared/src/lib/auth.ts` | `signIn()` (discovers the provider via `GET /api/collections/users/auth-methods`, PKCE, state), `completeSignIn()` (`auth-with-oauth2`), `currentUser()`, `hasRole()`, `signOut()`, silent `auth-refresh` |
-| `astro/src/pages/[...lang]/auth/callback.astro` · `react/src/features/auth/callback.tsx` | the redirect landing page, one per stack |
-| `shared/src/features/auth/AuthGate.*` | renders children only when authenticated (and, optionally, only for a role) |
-| `i18n/{es,en}.json` | `auth.signin`, `auth.signout`, `auth.denied`, `auth.error.*` — copy is data, both languages mandatory |
-| `wire` | a "Sign in" entry at the `<!-- brotea:nav -->` / `// brotea:register` anchors, exactly like `newsletter` |
+| `shared/src/lib/auth.ts` | `signInWithPassword`, `sendMagicLink`, `signInWithProvider` (PKCE), `completeCallback`, `restore`, `signOut`, `isAdmin` — dependency-free, like `pb.ts` |
+| `pb/hooks/brotea-auth.pb.js` | the bridge: verify upstream → resolve role → find-or-create the local record → mint a PocketBase token |
+| `astro/src/components/AuthGate.astro` | full-page gate; open by default so protected content never flashes, closed by an attribute pair so it depends on no global `[hidden]` rule |
+| `astro/src/pages/[...lang]/auth/callback.astro` · `react/src/features/auth/route.tsx` | the redirect landing page, one per stack (registered `hidden: true` so it never appears in the nav) |
+| `react/src/features/auth/AuthGate.tsx` | `<AuthGate role="admin">…</AuthGate>` |
+| `i18n/{es,en}.json` | 13 `auth.*` keys, both languages, CI-checked |
+| `tests/bridge.test.mjs` | 9 assertions over `resolveRole` — the eleven lines that are the entire authorization model |
 
 Reused, not rewritten: `pb.ts` already sends `Authorization` on every request
-and already stores the token. The brick adds the OIDC path beside
-`auth-with-password`, it does not replace it — password stays as break-glass.
+and stores the token; it gained one export (`setAuthToken`) so the brick can
+install a token it obtained elsewhere. Password login stays as break-glass.
 
 **`document-manager` is the honest test case.** It has no `db` brick at all, so
 "sign in with Brotea" there means: add `db`, move the documents from
@@ -219,117 +253,136 @@ and already stores the token. The brick adds the OIDC path beside
 them. Only then does an account mean anything — today's passphrase gate
 protects a browser, not a person. The work merged today is not wasted (the
 envelope format, the verified migration, the gate UI survive as the offline
-mode), but it is a stepping stone, not the destination. That is a ~2–3 day
+mode), but it is a stepping stone, not the destination. That is a ~2-3 day
 feature of its own, not a side effect of the brick.
 
 ---
 
-## 6. Roles, and the one piece PocketBase does not give for free
+## 6. Roles: `app_metadata`, and why not anywhere else
 
-`oauth2.mappedFields` maps only `id`, `name`, `username`, `avatarURL`. A
-`groups` or `role` claim has **no** declarative path into a record field.
-Options, in order of preference:
+Supabase splits user metadata in two, and the split is the whole authorization
+story:
 
-1. **PocketBase JS hook** `onRecordAuthWithOAuth2Request` that reads the
-   provider's userinfo payload and writes `users.role`. Blocked by a fact
-   verified today: the container mounts **only `/pb_data`** — there is no
-   `/pb_hooks` volume. Adding one is a change to
-   `scripts/pocketbase-provision.mjs` plus a redeploy per instance.
-2. **A chassis reconciler**: a scheduled job (the fleet already runs
-   `scripts/run-jobs.mjs` hourly) that reads group membership from the IdP and
-   PATCHes `users.role` per instance. Lags by up to an hour — acceptable for
-   granting, too slow for revoking.
-3. Hard-coded staff list at provisioning time. Rejected: it is the hand-made
-   user problem again, one level up.
+- `user_metadata` — **writable by the user**. Anything read from here is a
+  self-assigned role. Never used.
+- `app_metadata` — writable only with the service key. This is the source of
+  truth:
 
-Take (1), fall back to (2) for revocation urgency. Either way the **gate** is
-the same and must be set at provisioning: `users.authRule = "role != ''"`, so
-that an identity the IdP will happily authenticate still cannot log into an app
-where it has no role. Without that rule, enabling SSO on an instance means
-every Brotea identity silently gets an account in every app — the mirror image
-of the `createRule` hole closed in §0.
+```json
+{ "brotea": { "staff": true, "apps": { "toby": "member", "client-hr": "" } } }
+```
+
+`resolveRole()` in the bridge: an explicit per-app entry always wins (including
+an explicit empty one, which is how a staff member is deliberately kept out of
+one app); otherwise `staff === true` means admin everywhere — the point of the
+whole exercise; everyone else must be named app by app. Non-string values never
+become roles, and only `admin`/`member` ever mint a session. All nine cases are
+pinned by `tests/bridge.test.mjs` and run in platform CI.
+
+Two rules set at provisioning carry the rest:
+
+- `users.createRule = null` — only the bridge creates users. This is the rule
+  that was found open across the whole fleet in §0.
+- `users.authRule = "role != ''"` — a valid Brotea identity with no role here
+  cannot hold a session even if a record exists. Without it, enabling SSO would
+  hand every identity an account in every app: the mirror image of §0.
+
+Roles are re-read on every sign-in **and every session restore**, so revoking
+someone upstream lands on their next page load rather than at token expiry.
 
 ---
 
 ## 7. Provisioning and operations
 
-- `scripts/idp-provision.mjs <slug> <domain>` — idempotent: create the app's
-  OIDC client at the IdP (redirect URI `https://pb-<slug>.brotea.dev/api/oauth2-redirect`),
-  then PATCH the instance's `users` collection with
-  `oauth2.enabled = true` + the provider entry, and set `authRule`. Prints
-  `ENABLED=1`; secrets go to `~/.config/brotea/idp-<slug>.env` (0600, never
-  printed) and are never echoed into events.
-- `scripts/provision-services.mjs` gains one dispatch line —
-  `'brotea-id/oidc-client'` beside `umami/website`, `glitchtip/project` and
-  `pocketbase/instance`. The deploy skill then needs no new steps.
-- `backup-chassis.mjs` gains the IdP's Postgres and its credential file; Kuma
-  gains a monitor on the discovery document, not just `/`.
-- The fleet-wide rule snapshot from the social `f0.mjs` gate is promoted to a
-  chassis check so `createRule`/`authRule` drift is caught by CI, everywhere.
+- `scripts/auth-provision.mjs <slug>` — idempotent, and it **refuses to run**
+  while `GET /auth/v1/settings` reports `disable_signup: false`: an identity
+  plane anyone can join is §0 one level up. Then it adds the `/pb_hooks`
+  volume, sets the runtime env (`BROTEA_SUPABASE_URL`, `..._ANON_KEY`,
+  `BROTEA_APP_SLUG`), installs the hook, shapes the `users` collection
+  (`supabase_id` + `role`, the two rules above, a unique index on
+  `supabase_id`) and finally proves the bridge is alive by asserting a bogus
+  token gets a 401. `--check` re-runs just that last proof.
+- `scripts/provision-services.mjs` gained one dispatch line,
+  `'supabase-auth/app-client'`, beside `umami/website`, `glitchtip/project` and
+  `pocketbase/instance`. It resolves through `service_slugs`, so a CRM sharing
+  its storefront's PocketBase shares its user table — which is the intent.
+- Backups: nothing new on this box (identities are Supabase's problem now), but
+  the project's own backup/retention policy becomes a Brotea concern.
+- The fleet-wide rule snapshot from the social `f0.mjs` gate is still worth
+  promoting to a chassis check so `createRule`/`authRule` drift is caught
+  everywhere, SSO or not.
 
 ## 8. Roadmap
 
 | Phase | Work | Done when |
 |---|---|---|
-| **A0** | IdP spike + deploy at `id.brotea.dev` (+ Postgres, backup, Kuma, credentials) | the three questions of §3 answered yes on a live instance; discovery document reachable over TLS |
-| **A1** | `idp-provision.mjs` + the `provision-services.mjs` dispatch line | run twice against a canary: second run changes nothing (idempotent), `users.oauth2.enabled = true` |
-| **A2** | `/pb_hooks` mount in `pocketbase-provision.mjs` + the claims→role hook + `authRule` | a user with no role is refused login; granting the role in the IdP lets them in |
-| **A3** | the `auth` brick for astro + react | `brotea new auth-canary --stack astro --features db,auth` composes, builds, locales gate green |
-| **A4** | canary end-to-end | a real Brotea account signs into the canary, lands as admin, sees admin-only data; a second account without the role is refused. Deployed, `/version.json` matches main |
-| **A5** | `inmobiliaria-crm` migration | SSO login works; the hand-made `intermediaria@brotea.dev` password stays as break-glass; leads unchanged |
-| **A6** | `document-manager`: add `db`, move documents server-side, gate by role | documents survive the migration, are readable from a second device, and the passphrase gate is demoted to offline mode |
+| ~~**A0**~~ | ~~IdP spike~~ | **superseded**: Supabase Auth decided (§3) |
+| **A1** ✅ | the `auth` brick, the bridge hook, `auth-provision.mjs`, the CI gates | done 2026-08-14: composes in both stacks, `astro check` and `tsc --noEmit` clean, 9 bridge assertions green |
+| **A2** | a Supabase project with sign-up **closed** + `~/.config/brotea/supabase.env` | `auth-provision.mjs` stops refusing; `/auth/v1/settings` reports `disable_signup: true` |
+| **A3** | canary end-to-end | a real Brotea account signs into a canary app and lands as admin; a second account with no role gets 403, not a password error; `--check` green |
+| **A4** | `inmobiliaria-crm` migration | SSO login works; the hand-made `intermediaria@brotea.dev` password stays as break-glass; leads unchanged |
+| **A5** | `document-manager`: add `db`, move documents server-side, gate by role | documents survive the migration, are readable from a second device, and the passphrase gate is demoted to offline mode |
 
-A0–A4 are the "Google effect" — after A4 every *new* app is born with SSO.
-A5 and A6 are migrations of what already exists and can run in any order.
+A2 is the only phase that needs a human: creating the project and closing its
+sign-up is an act of ownership, not of code.
 
 ## 9. Risks
 
-- **Single point of failure.** IdP down = no logins fleet-wide. Mitigation:
-  password auth stays enabled per instance, superusers remain the ops path, and
-  Kuma alerts on the discovery document.
+- **Single point of failure, now off-box.** Supabase down = no logins fleet-wide,
+  and we cannot restart it. Mitigations: PocketBase password auth stays enabled
+  per instance, superusers remain the ops path, the bridge answers 503 (not 401)
+  so the gate says "provider unreachable" instead of blaming the password, and a
+  Kuma monitor on `/auth/v1/settings` is the cheapest early warning.
 - **Blast radius of one compromised Brotea account.** It reaches every app it
-  has a role in. Mitigation: MFA at the IdP (PocketBase 0.39 also has OTP/MFA
-  natively), short token lifetimes, and roles granted per app, never globally.
-- **Personal data concentrates.** One store now holds the identities of clients'
-  staff — a GDPR-relevant change to who processes what. It needs a line in each
-  client's privacy notice, not just a technical rollout.
-- **Silent over-granting.** The `authRule` of §6 is the only thing standing
-  between "SSO enabled" and "everyone has an account everywhere". It must be
-  part of provisioning, never a manual step.
+  holds a role in — and a staff account holds admin in all of them. Mitigations:
+  MFA at Supabase, and per-app entries for anyone who does not need the fleet.
+- **Personal data leaves the box.** Client staff identities now live with a
+  processor: a line in each client's privacy notice, not just a rollout.
+- **An open Supabase sign-up would be §0 all over again.** It is the one setting
+  that can quietly undo everything, which is why `auth-provision.mjs` refuses to
+  run while it is open rather than merely documenting it.
+- **The bridge is Brotea code on the critical path.** Its pure half is unit
+  tested; its live half is not exercised until phase A3. Until then, treat "the
+  brick is built" as exactly that, and nothing more.
 - **Rule drift.** Today's finding proves an instance can sit in production for
   weeks with an open door. The fleet-wide rule gate (§7) is what stops that
   recurring, and it is worth doing even if the SSO work is postponed.
-- **Vendor lock-in on the IdP's admin API.** The OIDC surface is standard; the
-  provisioning script is not. Keep it to one file.
 
 ---
 
 ## Appendix A — rejected: writing our own OIDC provider
 
-A ~400-line service over the central PocketBase (authorization code + PKCE,
-JWKS, userinfo) is technically within reach and would avoid a new stack. It is
-rejected because it makes Brotea the maintainer of security-critical
-authentication code — token replay, PKCE downgrade, JWKS rotation, session
-fixation — for the lifetime of the fleet, to save roughly 300 MB of RAM. The
-factory's own premise is to own the *product*, not to re-implement the plane it
-runs on.
+A ~400-line service over a central PocketBase (authorization code + PKCE, JWKS,
+userinfo) is technically within reach. It is rejected because it makes Brotea
+the maintainer of security-critical authentication code — token replay, PKCE
+downgrade, JWKS rotation, session fixation — for the lifetime of the fleet. The
+factory's premise is to own the *product*, not to re-implement the plane it runs
+on. The Supabase decision of §3 is the same reasoning applied harder: even the
+IdP is someone else's to operate.
 
 ## Appendix B — verified vs. unverified
 
-**Verified live or in-repo on 2026-08-14:** PocketBase version 0.39.10; the
-`oauth2`/`mappedFields` shape of the `users` collection; `createRule = ""` on
-all three instances and the 400-vs-403 probe that proved anonymous
-registration was open, plus the 403 after the fix; the single hand-made CRM
-user and the collection rules that only require *an* account; that only
-`/pb_data` is mounted in the PocketBase container; the `db` brick manifest,
-`pb.ts`, the C1/C2 contracts, the `provision-services.mjs` dispatch table and
-the composer's `add`/`new` verbs; host capacity (11 GB RAM, 3.9 GB used, 6
-CPUs, 74 GB free).
+**Verified live or in-repo on 2026-08-14:** PocketBase 0.39.10; the
+`oauth2`/`mappedFields` shape of the `users` collection (which is what proves it
+is a client, not a provider); `createRule = ""` on all three instances and the
+400-vs-403 probe that proved anonymous registration was open, plus the 403 after
+the fix; the single hand-made CRM user and the rules that only require *an*
+account; that only `/pb_data` is mounted in the container; the hook API surface
+the bridge uses, read from the running instance's own `types.d.ts`
+(`routerAdd`, `$http.send`, `$os.getenv`, `$security.randomString`,
+`record.newAuthToken/setPassword/setEmail/setVerified`,
+`$app.findFirstRecordByFilter/save`); the C1/C2 contracts and the composer;
+host capacity. And of the brick itself: it composes in both stacks with `db`
+pulled in, the Dockerfile receives both build args, the copy lands in both
+languages, `astro check` reports 0 errors over 13 files, `tsc --noEmit` and
+`vite build` are clean, and the 9 bridge assertions pass.
 
-**Not verified, and therefore not asserted:** anything about Zitadel, Logto,
-Authentik or Keycloak specifically — their APIs, footprints and organization
-models are from documentation-level knowledge, which is exactly why phase A0 is
-a spike with pass/fail questions instead of a decision taken here. Also
-unverified: that PocketBase's userinfo handling forwards a `groups` claim in a
-form a hook can read (A2 must prove it), and the effort estimates, which are
-judgement, not measurement.
+**Not verified, and therefore not asserted:** every live Supabase interaction —
+that `/auth/v1/settings` exposes `disable_signup` on the project we end up
+using, the exact grant names (`password`, `pkce`, `refresh_token`), whether the
+project is configured for the PKCE or the implicit callback (the brick reads
+both on purpose), and that `GET /auth/v1/user` returns `app_metadata` in the
+shape §6 assumes. There is no Supabase project yet, so none of it could be
+tested; phase A3 is exactly that test. Also unverified: the Coolify env/storage
+API calls in `auth-provision.mjs`, which follow the same shapes
+`pocketbase-provision.mjs` already uses in production but have not been run.

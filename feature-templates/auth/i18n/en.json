@@ -1,0 +1,15 @@
+{
+  "auth.callback.working": "Signing you in…",
+  "auth.denied": "Your Brotea account has no access to this application. Ask the team for it.",
+  "auth.email": "E-mail",
+  "auth.error": "We could not sign you in. Please try again.",
+  "auth.magic.sent": "We sent you a sign-in link. Open it on this same device.",
+  "auth.magic.submit": "Send me a link",
+  "auth.offline": "The identity provider is not answering. Try again in a minute.",
+  "auth.password": "Password",
+  "auth.signin": "Sign in with your Brotea account",
+  "auth.signin.submit": "Sign in",
+  "auth.signout": "Sign out",
+  "auth.title": "Restricted area",
+  "auth.working": "Checking…"
+}

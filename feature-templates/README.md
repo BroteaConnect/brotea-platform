@@ -36,6 +36,12 @@ feature-templates/<name>/
 
 ## Catalog
 
+- **auth** `[react, astro]` — sign in with a Brotea account (Supabase Auth) and
+  become an authorized user of the app's PocketBase. `requires: db`; the client
+  secret never reaches the bundle because the exchange happens inside
+  PocketBase (`pb/hooks/brotea-auth.pb.js`, installed by
+  `scripts/auth-provision.mjs`). See its `wire.md` — the gate is opt-in per
+  screen and the collection rules are the real protection.
 - **newsletter** `[react, astro]` — email capture form; self-contained frontend.
 - **roadmap** `[react, astro]` — public roadmap page reading `roadmap_items`
   via `GET api.brotea.dev/roadmap?project=<slug>`; the astro variant is
