@@ -194,6 +194,40 @@ administrator of an app whose operators have not enrolled.
 `scripts/auth-e2e.mjs` enrols a real TOTP factor and tries the bypass on every
 run, so this cannot quietly regress.
 
+## When the identity plane is down
+
+Identities live at Supabase, so if Supabase is down, suspended or
+misconfigured, **nobody signs into anything** — the PocketBase records exist but
+carry random passwords no human has ever seen. A plan B that has never been
+written down is not a plan B.
+
+```sh
+node scripts/auth-breakglass.mjs <slug> --email ada@brotea.dev   # open the door
+node scripts/auth-breakglass.mjs <slug> --email ada@brotea.dev --revoke
+node scripts/auth-breakglass.mjs <slug> --list                   # who has one open
+```
+
+It sets a fresh random password on an **existing** record, verifies the sign-in
+works before printing the credential (an emergency password discovered to be
+broken *during* the emergency is worse than none), and prints it once.
+
+The gate reveals its emergency form **only** when the bridge answers 503 — a
+permanent second entrance would be a permanent second attack surface — and that
+form talks to PocketBase directly, never to Supabase.
+
+Two things it deliberately cannot do:
+
+- **Grant a role.** The record keeps the role it had, and `authRule` still
+  applies. An outage is not a reason to become an administrator.
+- **Bootstrap a new operator.** The PocketBase record is born on that person's
+  first normal sign-in. Nobody who has never entered can be let in while the
+  identity plane is down, and pretending otherwise would be the more dangerous
+  design.
+
+Verified end to end on the canary: emergency sign-in returns 200 with the role
+intact and its token reads protected data, and after `--revoke` the same
+password is refused with 400.
+
 ## Known edges
 
 - Two Brotea identities with the same e-mail address collide on PocketBase's
