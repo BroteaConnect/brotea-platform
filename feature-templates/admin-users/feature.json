@@ -1,0 +1,20 @@
+{
+  "name": "admin-users",
+  "version": "1.0.0",
+  "description": "Who may enter which app, from a screen instead of a shell. Lists identities, grants and revokes per app, invites. Requires a superadmin session; the key that can do any of it never leaves PocketBase.",
+  "requires": ["auth@>=1.3.0"],
+  "provides": ["admin-users"],
+  "stacks": ["astro"],
+  "env": [],
+  "services": [],
+  "wire": {
+    "astro": [
+      {
+        "file": "src/components/Nav.astro",
+        "inserts": [
+          { "anchor": "<!-- brotea:nav -->", "line": "  <a href={localePath(locale, '/admin/users')} data-brotea-role=\"superadmin\" hidden>{t(locale, 'admin.users.nav')}</a>" }
+        ]
+      }
+    ]
+  }
+}

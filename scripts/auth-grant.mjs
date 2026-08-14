@@ -2,6 +2,7 @@
 // auth-grant.mjs — who exists, and who may do what, in the Brotea identity plane.
 //
 //   node scripts/auth-grant.mjs --list
+//   node scripts/auth-grant.mjs <email> --superadmin               may grant and revoke
 //   node scripts/auth-grant.mjs <email> --staff                    admin in every app
 //   node scripts/auth-grant.mjs <email> --app <slug> --role admin|member
 //   node scripts/auth-grant.mjs <email> --app <slug> --revoke      out of that app
@@ -122,7 +123,11 @@ const broteaOf = (u) => (u.app_metadata?.brotea ?? {});
 const describe = (u) => {
   const b = broteaOf(u);
   const apps = Object.entries(b.apps ?? {}).map(([k, v]) => `${k}=${v || '(none)'}`);
-  const bits = [b.staff === true ? 'STAFF (admin everywhere)' : null, ...apps].filter(Boolean);
+  const bits = [
+    b.superadmin === true ? 'SUPERADMIN (grants access)' : null,
+    b.staff === true ? 'STAFF (admin everywhere)' : null,
+    ...apps,
+  ].filter(Boolean);
   const state = u.banned_until && new Date(u.banned_until) > new Date() ? ' [DISABLED]' : '';
   return `${u.email.padEnd(34)} ${bits.join(', ') || '(no access anywhere)'}${state}`;
 };
@@ -167,6 +172,11 @@ let changed = false;
 
 if (flag('--staff')) { brotea.staff = true; changed = true; }
 if (flag('--not-staff')) { delete brotea.staff; changed = true; }
+// Fleet-wide or nothing: there is no per-app superadmin, because a superadmin
+// who can hand out access in one app and not another is a distinction nobody
+// keeps straight.
+if (flag('--superadmin')) { brotea.superadmin = true; changed = true; }
+if (flag('--not-superadmin')) { delete brotea.superadmin; changed = true; }
 
 const app = value('--app');
 if (app) {
@@ -184,6 +194,7 @@ if (app) {
 }
 
 if (flag('--revoke-all')) {
+  delete brotea.superadmin;
   delete brotea.staff;
   brotea.apps = {};
   changed = true;

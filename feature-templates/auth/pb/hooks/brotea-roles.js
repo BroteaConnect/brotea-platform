@@ -17,6 +17,7 @@
  * and nothing else.
  *
  *   app_metadata.brotea = {
+ *     superadmin: true,                             // may grant and revoke access
  *     staff: true,                                  // Brotea team member
  *     apps: { "inmobiliaria-crm": "admin", "toby": "member" }
  *   }
@@ -29,15 +30,43 @@
 function resolveRole(appMetadata, slug) {
   const brotea = (appMetadata && appMetadata.brotea) || {};
   const apps = brotea.apps || {};
+  // Superadmin is a FLEET fact, not an app one: it is the right to hand out
+  // access, and access is handed out across apps. It therefore outranks a
+  // per-app entry — being told "member in toby" cannot take away the ability to
+  // administer who may enter toby. There is deliberately no way to be
+  // superadmin in one app only; that would be a second, weaker kind of
+  // superadmin and nobody would remember which was which.
+  if (brotea.superadmin === true) return 'superadmin';
   if (Object.prototype.hasOwnProperty.call(apps, slug)) {
-    const explicit = apps[slug];
-    return typeof explicit === 'string' ? explicit.trim() : '';
+    const explicit = typeof apps[slug] === 'string' ? apps[slug].trim() : '';
+    // Per-app entries may only say `admin` or `member`. A per-app "superadmin"
+    // would be a second, weaker kind of superadmin — one that can hand out
+    // access in one app but not another — and nobody would remember which was
+    // which. It resolves to no access rather than to a lesser role, so the
+    // mistake is loud.
+    return GRANTABLE_PER_APP.includes(explicit) ? explicit : '';
   }
   return brotea.staff === true ? 'admin' : '';
 }
 
-/** Roles this bridge will mint a token for. Anything else is a 403. */
-const ALLOWED_ROLES = ['admin', 'member'];
+/**
+ * Roles this bridge will mint a token for. Anything else is a 403.
+ *
+ * Closed and ordered, strongest first. A closed set is what lets a rule say
+ * `role = "admin"` and mean something: an open one would make every rule a
+ * guess about what strings exist.
+ */
+const ALLOWED_ROLES = ['superadmin', 'admin', 'member'];
+
+/** What a per-app grant may say. Superadmin is fleet-wide or nothing. */
+const GRANTABLE_PER_APP = ['admin', 'member'];
+
+/** Does `role` reach at least `needed`? Ranks come from ALLOWED_ROLES order. */
+function roleReaches(role, needed) {
+  const have = ALLOWED_ROLES.indexOf(role);
+  const want = ALLOWED_ROLES.indexOf(needed);
+  return have !== -1 && want !== -1 && have <= want;
+}
 
 /** A display name, in the order of least-bad fallback. */
 function displayName(user) {
@@ -89,4 +118,6 @@ function mfaVerdict(claims, user, role, requireForAdmin) {
   return null;
 }
 
-module.exports = { resolveRole, displayName, mfaVerdict, ALLOWED_ROLES };
+module.exports = {
+  resolveRole, displayName, mfaVerdict, roleReaches, ALLOWED_ROLES, GRANTABLE_PER_APP,
+};

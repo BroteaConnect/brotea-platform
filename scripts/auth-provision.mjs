@@ -48,6 +48,13 @@ const HOOKS_DIR = join(ROOT, 'feature-templates', 'auth', 'pb', 'hooks');
 // Both files, always: the route requires the roles module at request time, so
 // shipping one without the other is a bridge that 400s on the first real login.
 const HOOK_FILES = ['brotea-auth.pb.js', 'brotea-roles.js'];
+// The admin routes are opt-in per instance, because enabling them means putting
+// Supabase's SERVICE key on that PocketBase — the key that can make anyone an
+// administrator of every app in the fleet. It belongs in the one app that
+// administers, and nowhere else.
+const ADMIN_HOOKS = ['brotea-admin.pb.js', 'brotea-admin-lib.js'];
+const enableAdmin = args.includes('--admin');
+const disableAdmin = args.includes('--no-admin');
 const log = (m) => console.log(`[auth:${slug}] ${m}`);
 const die = (m) => { console.error(`✖ ${m}`); process.exit(1); };
 const sh = (cmd) => (execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) || '').trim();
@@ -159,6 +166,12 @@ const wanted = {
   BROTEA_SUPABASE_ANON_KEY: ANON_KEY,
   BROTEA_APP_SLUG: appSlug || slug,
 };
+if (enableAdmin) {
+  const service = pick('SUPABASE_SERVICE_KEY');
+  if (!service) die('supabase.env has no SUPABASE_SERVICE_KEY — cannot enable the admin routes');
+  wanted.BROTEA_SUPABASE_SERVICE_KEY = service;
+  log('! this instance will hold the Supabase SERVICE key: it can grant access to every app');
+}
 for (const [key, value] of Object.entries(wanted)) {
   if (have[key] === value) continue;
   // Coolify 4.1.2 rejects `is_build_time` on this endpoint (the fleet flips
@@ -188,8 +201,15 @@ if (needsRedeploy) {
 // -- 3. install the hook --------------------------------------------------------
 const container = sh(`docker ps --format '{{.Names}}' | grep '^${app.uuid}' | head -1`);
 if (!container) die('running container not found');
-for (const f of HOOK_FILES) sh(`docker cp ${join(HOOKS_DIR, f)} ${container}:/pb_hooks/${f}`);
-log(`hook installed (${HOOK_FILES.join(', ')})`);
+const files = enableAdmin ? [...HOOK_FILES, ...ADMIN_HOOKS] : HOOK_FILES;
+for (const f of files) sh(`docker cp ${join(HOOKS_DIR, f)} ${container}:/pb_hooks/${f}`);
+if (!enableAdmin) {
+  // Removing the file is the only way to be sure the routes are gone: a hook
+  // left behind keeps answering, and "we stopped provisioning it" is not the
+  // same as "it is not there".
+  sh(`docker exec ${container} sh -c 'rm -f ${ADMIN_HOOKS.map((f) => `/pb_hooks/${f}`).join(' ')}'`);
+}
+log(`hook installed (${files.join(', ')})`);
 // PocketBase watches pb_hooks and restarts itself; give it a moment either way.
 sh(`docker restart ${container}`);
 for (let i = 0; i < 30; i++) {
@@ -215,8 +235,16 @@ const byName = new Map(fields.map((f) => [f.name, f]));
 if (!byName.has('supabase_id')) {
   byName.set('supabase_id', { name: 'supabase_id', type: 'text', required: false, presentable: false });
 }
-if (!byName.has('role')) {
-  byName.set('role', { name: 'role', type: 'select', required: false, maxSelect: 1, values: ['admin', 'member'] });
+// The values ARE the closed role set. A field that does not list `superadmin`
+// rejects the save, the bridge answers 409, and the failure looks like an
+// e-mail collision — three steps away from the actual cause. Kept in sync on
+// every run, not only at creation, because instances predate roles.
+const ROLE_VALUES = ['superadmin', 'admin', 'member'];
+const roleField = byName.get('role');
+if (!roleField) {
+  byName.set('role', { name: 'role', type: 'select', required: false, maxSelect: 1, values: ROLE_VALUES });
+} else if (ROLE_VALUES.some((v) => !(roleField.values || []).includes(v))) {
+  byName.set('role', { ...roleField, values: ROLE_VALUES });
 }
 const patch = {
   fields: [...byName.values()],
@@ -245,6 +273,8 @@ const patch = {
 // migration file, and re-sending an identical shape makes PocketBase log a
 // UNIQUE constraint error on _migrations.file for no reason at all.
 const alreadyShaped =
+  ROLE_VALUES.every((v) => (byName.get('role').values || []).includes(v)) &&
+  (users.fields ?? []).some((f) => f.name === 'role' && ROLE_VALUES.every((v) => (f.values || []).includes(v))) &&
   users.createRule === null &&
   users.authRule === "role != ''" &&
   users.updateRule === null &&
@@ -272,6 +302,33 @@ if (!indexes.some((i) => i.includes('supabase_id'))) {
   if (!(r.indexes ?? []).some((i) => i.includes('supabase_id'))) die('could not create the supabase_id index');
 }
 log('users collection: supabase_id + role, no self-registration, no self-edit, authRule set ✓');
+
+// -- 4a-bis. the admin trail ---------------------------------------------------------
+// A grant with no record of who made it is a grant nobody owns. The platform DB
+// is out of reach from a PocketBase hook, so the trail lives here, locally, and
+// is superuser-only to read: it names people.
+if (enableAdmin) {
+  const existing = await fetch(`${PB}/api/collections/admin_audit`, { headers: H });
+  if (existing.status === 404) {
+    const r = await fetch(`${PB}/api/collections`, {
+      method: 'POST', headers: H,
+      body: JSON.stringify({
+        name: 'admin_audit',
+        type: 'base',
+        fields: [
+          { name: 'actor', type: 'text', required: true },
+          { name: 'action', type: 'text', required: true },
+          { name: 'subject', type: 'text', required: true },
+          { name: 'detail', type: 'text' },
+          { name: 'created', type: 'autodate', onCreate: true },
+        ],
+        listRule: null, viewRule: null, createRule: null, updateRule: null, deleteRule: null,
+      }),
+    });
+    if (r.status >= 300) die(`admin_audit: ${r.status} ${(await r.text()).slice(0, 160)}`);
+    log('admin_audit collection created (superuser-only)');
+  }
+}
 
 // -- 4b. session lifetime ---------------------------------------------------------
 // PocketBase's default auth token lasts 5 DAYS. Since roles come from upstream,
