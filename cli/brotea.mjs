@@ -174,6 +174,51 @@ function fileOwners(brotea) {
   return owners;
 }
 
+/**
+ * Merge a brick's collections into the app's model.
+ *
+ * A brick used to ship `shared/pb/schema.json`, which the composer copied like
+ * any other file — so the second brick to ship one silently replaced the
+ * first's entire data model. File ownership now catches that as a collision,
+ * but a collision is the wrong answer: two bricks each owning their own
+ * collections is normal and should just work.
+ *
+ * So the model is merged, not copied, and the collision that matters is
+ * narrower: two bricks declaring a collection of the SAME NAME. That one is a
+ * genuine conflict, because only one of them can own its fields and rules.
+ */
+function mergeTables(appDir, name, brotea) {
+  const src = join(FEATURES, name, 'pb', 'schema.json');
+  if (!existsSync(src)) return [];
+  const incoming = readJson(src);
+  const dest = join(appDir, 'pb', 'schema.json');
+  const current = existsSync(dest) ? readJson(dest) : { $comment: 'Composed from the bricks installed in this app. Apply with: node scripts/pb-schema.mjs <slug> pb/schema.json', collections: [] };
+
+  const owners = new Map();
+  for (const [feat, meta] of Object.entries(brotea.features || {})) {
+    for (const c of (meta && meta.collections) || []) owners.set(c, feat);
+  }
+
+  const byName = new Map((current.collections || []).map((c) => [c.name, c]));
+  const added = [];
+  for (const col of incoming.collections || []) {
+    const owner = owners.get(col.name);
+    if (owner && owner !== name) {
+      die(`'${name}' declares a collection named '${col.name}', which belongs to '${owner}'.\n`
+        + '  Two bricks cannot own the same collection: only one can define its fields and rules.');
+    }
+    byName.set(col.name, col);
+    added.push(col.name);
+  }
+  // `users` first if present: relations resolve by name against what exists or
+  // was just created, and everything tends to point at users.
+  const ordered = [...byName.values()].sort((a, b) => (a.name === 'users' ? -1 : b.name === 'users' ? 1 : 0));
+  mkdirSync(dirname(dest), { recursive: true });
+  writeJson(dest, { ...current, collections: ordered });
+  if (added.length) log(`+ tables: ${added.join(', ')}`);
+  return added;
+}
+
 function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
   const m = manifest(name);
   if (!m.stacks.includes(stack)) die(`feature '${name}' does not support stack '${stack}'`);
@@ -231,9 +276,11 @@ function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
     if (e.build) wireBuildArg(appDir, e.key);
   }
   mergeFeatureI18n(appDir, name);
+  const collections = mergeTables(appDir, name, brotea);
   brotea.features[name] = {
     version: m.version,
     ...(installed.length ? { files: installed.sort() } : {}),
+    ...(collections.length ? { collections: collections.sort() } : {}),
     ...(m.services && m.services.length
       ? { services: m.services.map((s) => s.name) } : {}),
   };

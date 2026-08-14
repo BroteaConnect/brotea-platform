@@ -7,11 +7,20 @@ Pluggable feature slices installed by the template factory
 
 ```
 feature-templates/<name>/
-  feature.json     manifest (requires/provides, stacks, env, nav, wire)
+  feature.json     manifest (requires/provides, stacks, env, wire)
   shared/          files copied for every stack (React component + logic)
   <stack>/         files copied only for that stack (react/ , astro/ …)
+  pb/schema.json   collections this brick owns — MERGED into the app's model,
+                   never copied over it
   wire.md          human/agent notes
 ```
+
+A brick's `pb/schema.json` is merged into the app's, collection by collection,
+and the app's lockfile records which brick owns which collection. Two bricks
+each owning their own collections is normal; two bricks declaring the same
+collection name is refused, because only one of them can define its fields and
+rules. `scripts/provision-services.mjs` applies the merged model at deploy —
+before that, a model change was not migratable at all.
 
 `_`-prefixed dirs (e.g. `_core`) are shared primitives, not standalone features.
 

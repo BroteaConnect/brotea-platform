@@ -115,6 +115,27 @@ if (buildtimeUuids.length) {
   log(`build-time flag on ${buildtimeUuids.length} env(s)`);
 }
 
+// -- 3b. the app's data model -------------------------------------------------------
+// Nothing applied it. A brick could declare collections, the composer could
+// merge them into `pb/schema.json`, and the database would never hear about it
+// until somebody remembered to run pb-schema.mjs by hand — which makes a model
+// change impossible to migrate across the fleet, and that is the entire premise
+// of the lockfile.
+//
+// Additive and idempotent by design: re-applying an unchanged model is a no-op,
+// verified against the estate agency's live instance.
+const schemaPath = join(repo, 'pb', 'schema.json');
+if (existsSync(schemaPath) && lock.features?.db) {
+  const pbSlug = slugFor('pocketbase');
+  log(`applying the data model to pb-${pbSlug}`);
+  const out = sh(`node ${ROOT}/scripts/pb-schema.mjs ${pbSlug} ${schemaPath}`);
+  if (!out.includes('SCHEMA OK')) {
+    console.error(`✖ schema: ${out.split('\n').slice(-3).join(' ')}`);
+    process.exit(1);
+  }
+  log('data model applied');
+}
+
 // -- 4. uptime monitor (universal, no manifest needed) ---------------------------
 const kuma = sh(`node ${ROOT}/scripts/kuma-monitor.mjs ${slug} https://${domain}`);
 log(kuma.includes('+ monitor') ? 'kuma monitor added' : 'kuma monitor exists');
