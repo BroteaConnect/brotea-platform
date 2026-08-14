@@ -32,6 +32,14 @@ const checkOnly = args.includes('--check');
 // takes the slug as the origin. Ask first.
 const redirectIdx = args.indexOf('--redirect');
 const redirectOrigin = (redirectIdx === -1 ? '' : args[redirectIdx + 1] || '').replace(/\/+$/, '');
+// Roles are keyed by the name the bridge is told to answer to, and that name
+// defaults to the POCKETBASE slug — not the app's. It matters when apps share
+// an instance (`service_slugs`): a CRM on its storefront's PocketBase is
+// `inmobiliaria` to the bridge, so `auth-grant --app inmobiliaria` is what
+// opens it. One instance can only answer to one name; `--app-slug` exists for
+// when that name should not be the instance's.
+const appSlugIdx = args.indexOf('--app-slug');
+const appSlug = appSlugIdx === -1 ? null : args[appSlugIdx + 1] || null;
 if (!slug) { console.error('usage: auth-provision.mjs <slug> [--redirect <origin>] [--check]'); process.exit(64); }
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
@@ -65,8 +73,12 @@ const settings = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { ap
   .then((r) => (r.ok ? r.json() : null))
   .catch(() => null);
 if (!settings) die(`cannot read ${SUPABASE_URL}/auth/v1/settings — wrong URL or key?`);
-if (settings.disable_signup === false) {
-  die('the Supabase project still allows public sign-up. Turn it off (Authentication → '
+// `!== true`, not `=== false`: if GoTrue ever renames or omits this field,
+// `undefined === false` is false and the guard the whole design leans on would
+// pass silently. A check that can only fail closed is worth one character.
+if (settings.disable_signup !== true) {
+  die('the Supabase project does not report sign-up as closed (disable_signup='
+    + JSON.stringify(settings.disable_signup) + '). Turn it off (Authentication → '
     + 'Providers → "Allow new users to sign up") before any app trusts this identity plane.');
 }
 log('identity provider: sign-up closed ✓');
@@ -98,6 +110,30 @@ if (checkOnly) {
   });
   if (probe.status !== 401) die(`bridge check: expected 401 for a bogus token, got ${probe.status}`);
   log('bridge live and rejecting invalid tokens ✓');
+
+  // The route answering is the cheap half. The rules are what actually protect
+  // the data, and they are exactly what a partial run or a hand-edit in the
+  // admin UI leaves wrong — so re-read them instead of assuming.
+  const cred = join(homedir(), '.config', 'brotea', `pb-${slug}.env`);
+  if (!existsSync(cred)) die(`missing ${cred}`);
+  const src = readFileSync(cred, 'utf8');
+  const p = (k) => (src.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1];
+  const su = await fetch(`${PB}/api/collections/_superusers/auth-with-password`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identity: p('PB_ADMIN_EMAIL'), password: p('PB_ADMIN_PASS') }),
+  }).then((r) => r.json());
+  if (!su.token) die('superuser auth failed');
+  const live = await fetch(`${PB}/api/collections/users`, { headers: { Authorization: su.token } })
+    .then((r) => r.json());
+  const want = {
+    createRule: null, updateRule: null, deleteRule: null, authRule: "role != ''",
+  };
+  const wrong = Object.entries(want).filter(([k, v]) => JSON.stringify(live[k]) !== JSON.stringify(v));
+  if (live.authToken?.duration !== 3600) wrong.push(['authToken.duration', 3600]);
+  if (wrong.length) {
+    die(`users collection drifted: ${wrong.map(([k, v]) => `${k} should be ${JSON.stringify(v)} (is ${JSON.stringify(k === 'authToken.duration' ? live.authToken?.duration : live[k])})`).join('; ')}`);
+  }
+  log('users rules and session lifetime as declared ✓');
   process.exit(0);
 }
 
@@ -121,7 +157,7 @@ const have = Object.fromEntries((Array.isArray(envs.data) ? envs.data : []).map(
 const wanted = {
   BROTEA_SUPABASE_URL: SUPABASE_URL,
   BROTEA_SUPABASE_ANON_KEY: ANON_KEY,
-  BROTEA_APP_SLUG: slug,
+  BROTEA_APP_SLUG: appSlug || slug,
 };
 for (const [key, value] of Object.entries(wanted)) {
   if (have[key] === value) continue;
@@ -259,8 +295,13 @@ if (applied.authToken?.duration !== TOKEN_SECONDS) {
 // feature DISABLED, which is easy to mistake for "configured".
 const pbSettings = await fetch(`${PB}/api/settings`, { headers: H }).then((r) => r.json());
 const rules = pbSettings.rateLimits?.rules ?? [];
-const BRIDGE_RULE = { label: '/api/brotea-auth', audience: '', duration: 60, maxRequests: 20 };
-const hasBridgeRule = rules.some((r) => r.label === BRIDGE_RULE.label);
+// 60/min per client: still a real wall for anyone spraying tokens — every
+// attempt costs an outbound call to Supabase — while leaving room for a gate
+// that legitimately crosses the bridge a dozen times in a burst. A limit that
+// blocks our own verification is a limit that gets switched off.
+const BRIDGE_RULE = { label: '/api/brotea-auth', audience: '', duration: 60, maxRequests: 60 };
+const hasBridgeRule = rules.some((r) => r.label === BRIDGE_RULE.label
+  && r.maxRequests === BRIDGE_RULE.maxRequests && r.duration === BRIDGE_RULE.duration);
 if (!pbSettings.rateLimits?.enabled || !hasBridgeRule) {
   const r = await fetch(`${PB}/api/settings`, {
     method: 'PATCH', headers: H,
@@ -268,12 +309,12 @@ if (!pbSettings.rateLimits?.enabled || !hasBridgeRule) {
       rateLimits: {
         ...pbSettings.rateLimits,
         enabled: true,
-        rules: hasBridgeRule ? rules : [BRIDGE_RULE, ...rules],
+        rules: [BRIDGE_RULE, ...rules.filter((r) => r.label !== BRIDGE_RULE.label)],
       },
     }),
   }).then((res) => res.json());
   if (!r.rateLimits?.enabled) die('could not enable rate limits');
-  log('rate limits on, bridge capped at 20 req/min per client');
+  log(`rate limits on, bridge capped at ${BRIDGE_RULE.maxRequests} req/min per client`);
 }
 
 // -- 4d. the app's callback must be on Supabase's redirect allow-list -------------

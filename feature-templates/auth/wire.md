@@ -156,6 +156,13 @@ key, which is why authorization reads it and never `user_metadata`:
 { "brotea": { "staff": true, "apps": { "toby": "member", "client-hr": "" } } }
 ```
 
+**The key is the PocketBase slug, not the app's.** The bridge answers to
+`BROTEA_APP_SLUG`, which defaults to the instance it runs in. When two apps
+share an instance (`service_slugs`), they share one key: the CRM living on its
+storefront's PocketBase is `inmobiliaria` to the bridge, so
+`--app inmobiliaria` is what opens it. `auth-provision.mjs --app-slug <name>`
+overrides the default when that is wrong.
+
 Staff are admins everywhere; an explicit per-app entry always wins, and an
 explicit empty string is how you keep a staff member out of one app. Everyone
 else must be named app by app.

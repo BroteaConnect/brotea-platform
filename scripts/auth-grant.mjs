@@ -17,7 +17,7 @@
 // Roles are re-read on every sign-in AND every session restore, and PocketBase
 // sessions last an hour, so a revocation here reaches every app within the hour
 // — sooner if the person so much as reloads a page.
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
@@ -52,6 +52,60 @@ const api = async (path, init = {}) => {
   if (!r.ok) die(`${init.method ?? 'GET'} ${path}: ${r.status} ${JSON.stringify(data).slice(0, 200)}`);
   return data;
 };
+
+/**
+ * Revocation has to reach the APPS, not only the identity plane.
+ *
+ * Roles are projected onto a local PocketBase record on every sign-in, and that
+ * projection outlives the grant: clearing `app_metadata` upstream leaves
+ * `role=admin` sitting on the record, `authRule = "role != ''"` still passing,
+ * and any break-glass password ever issued still working. An offboarding
+ * command that does not offboard is worse than none, because it is believed.
+ *
+ * So: clear the role AND rotate the local password. Rotating it changes the
+ * record's tokenKey, which invalidates every live PocketBase session for that
+ * person immediately — not within the hour, immediately.
+ *
+ * @param slugs which instances to sweep; empty means every one the box knows.
+ */
+async function sweepLocalAccounts(email, slugs = []) {
+  const dir = join(homedir(), '.config', 'brotea');
+  const files = readdirSync(dir)
+    .filter((f) => /^pb-.+\.env$/.test(f))
+    .filter((f) => !slugs.length || slugs.includes(f.replace(/^pb-|\.env$/g, '')));
+  const swept = [];
+  for (const file of files) {
+    const slug = file.replace(/^pb-|\.env$/g, '');
+    const src = readFileSync(join(dir, file), 'utf8');
+    const p = (k) => (src.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1];
+    let su;
+    try {
+      su = await fetch(`${p('PB_URL')}/api/collections/_superusers/auth-with-password`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identity: p('PB_ADMIN_EMAIL'), password: p('PB_ADMIN_PASS') }),
+      }).then((r) => r.json());
+    } catch {
+      log(`! ${slug}: unreachable — its local account was NOT revoked`);
+      continue;
+    }
+    if (!su?.token) { log(`! ${slug}: superuser auth failed — its local account was NOT revoked`); continue; }
+    const H = { 'Content-Type': 'application/json', Authorization: su.token };
+    const found = await fetch(
+      `${p('PB_URL')}/api/collections/users/records?filter=${encodeURIComponent(`email="${email}"`)}`,
+      { headers: H },
+    ).then((r) => r.json()).catch(() => ({}));
+    for (const rec of found.items ?? []) {
+      const dead = randomBytes(30).toString('base64url');
+      const r = await fetch(`${p('PB_URL')}/api/collections/users/records/${rec.id}`, {
+        method: 'PATCH', headers: H,
+        body: JSON.stringify({ role: '', password: dead, passwordConfirm: dead }),
+      });
+      if (r.status >= 300) { log(`! ${slug}: could not revoke ${rec.id} (${r.status})`); continue; }
+      swept.push(slug);
+    }
+  }
+  return swept;
+}
 
 /** Every identity, paged. The fleet's population is small; keep it simple. */
 async function allUsers() {
@@ -135,6 +189,8 @@ if (flag('--revoke-all')) {
   changed = true;
 }
 
+// Upstream first, then the apps: if the sweep fails halfway, the identity has
+// already lost the grant, so a later sign-in cannot re-project the role.
 if (changed) {
   const updated = await api(`/admin/users/${user.id}`, {
     method: 'PUT',
@@ -147,6 +203,14 @@ if (changed) {
     die(`metadata did not store: wanted ${JSON.stringify(brotea)}, got ${JSON.stringify(back)}`);
   }
   user = updated;
+}
+
+// -- reach the apps ---------------------------------------------------------------------
+if (flag('--revoke-all') || flag('--disable') || (app && flag('--revoke'))) {
+  const swept = await sweepLocalAccounts(email, app && flag('--revoke') ? [app] : []);
+  log(swept.length
+    ? `local account cleared and password rotated in: ${[...new Set(swept)].join(', ')} ✓`
+    : 'no local account found in any app (nothing to clear)');
 }
 
 // -- enable / disable -----------------------------------------------------------------

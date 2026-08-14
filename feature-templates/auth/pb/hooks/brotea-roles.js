@@ -71,7 +71,15 @@ function displayName(user) {
  */
 function mfaVerdict(claims, user, role, requireForAdmin) {
   const aal = String((claims && claims.aal) || 'aal1');
-  const factors = (user && user.factors) || [];
+  // A missing `factors` means NO factors, not a broken response: Supabase omits
+  // the field entirely when the user has none, and only includes it once one is
+  // enrolled (verified on the canary — treating its absence as "cannot verify"
+  // locked out every user without MFA, which is almost everyone).
+  //
+  // The shape guard that does work lives in the caller: a response without
+  // `id` is answered with 401 before this function is ever reached, so a truly
+  // broken payload cannot arrive here looking like an unenrolled user.
+  const factors = (user && Array.isArray(user.factors)) ? user.factors : [];
   const verified = factors.filter((f) => f && f.status === 'verified');
 
   if (verified.length && aal !== 'aal2') return 'second factor not completed';

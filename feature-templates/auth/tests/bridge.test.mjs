@@ -90,7 +90,15 @@ test('an unverified factor does not lock anybody out', () => {
 
 test('without factors, aal1 is all there is — and it passes by default', () => {
   assert.equal(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'admin', false), null);
-  assert.equal(mfaVerdict({ aal: 'aal1' }, {}, 'admin', false), null);
+});
+
+test('a user with no factors field is treated as unenrolled, not as broken', () => {
+  // Supabase omits `factors` entirely until one is enrolled. Reading its
+  // absence as "cannot verify" locks out everyone without MFA — measured on the
+  // canary, where it refused every sign-in.
+  for (const u of [{}, null, { factors: 'nope' }]) {
+    assert.equal(mfaVerdict({ aal: 'aal1' }, u, 'admin', false), null);
+  }
 });
 
 test('the strict flag refuses an admin with no second factor at all', () => {
@@ -102,4 +110,8 @@ test('the strict flag refuses an admin with no second factor at all', () => {
 test('a missing aal claim is read as aal1, never as satisfied', () => {
   assert.equal(mfaVerdict({}, withFactor, 'admin', false), 'second factor not completed');
   assert.equal(mfaVerdict(null, withFactor, 'admin', false), 'second factor not completed');
+});
+
+test('the strict flag still applies to a user with an empty factor list', () => {
+  assert.match(String(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'admin', true)), /administrators/);
 });
