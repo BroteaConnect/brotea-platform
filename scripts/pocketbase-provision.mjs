@@ -114,4 +114,30 @@ if (!container) { console.error('✖ running container not found'); process.exit
 sh(`docker exec ${container} pocketbase superuser upsert ${email} '${pass}' --dir /pb_data`);
 log('superuser ready');
 
+// -- 6. close self-registration BEFORE anyone can find the instance ------------------
+// PocketBase ships `users.createRule = ""`, which means ANYONE on the internet
+// may register — and since app collections typically grant CRUD to
+// `@request.auth.id != ""`, a stranger who signed up would read and write the
+// app's data. Three instances sat like that for weeks (events id 1521). Fixing
+// them one by one was a sweep; this is the fix: no instance is ever born open.
+const su = await fetch(`https://${DOMAIN}/api/collections/_superusers/auth-with-password`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ identity: email, password: pass }),
+}).then((r) => r.json()).catch(() => ({}));
+if (!su.token) { console.error('✖ superuser auth failed — cannot close self-registration'); process.exit(1); }
+const usersCol = await fetch(`https://${DOMAIN}/api/collections/users`, {
+  headers: { Authorization: su.token },
+}).then((r) => r.json());
+if (usersCol.createRule !== null) {
+  const closed = await fetch(`https://${DOMAIN}/api/collections/users`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: su.token },
+    body: JSON.stringify({ createRule: null }),
+  }).then((r) => r.json());
+  if (closed.createRule !== null) { console.error('✖ could not close self-registration'); process.exit(1); }
+  log('self-registration closed (users.createRule = null)');
+} else {
+  log('self-registration already closed');
+}
+
 console.log(`PB_URL=https://${DOMAIN}`);
