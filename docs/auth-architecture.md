@@ -9,12 +9,11 @@ This document analyses the fleet as it is today, states the one technical
 constraint that decides the whole shape, describes the architecture, and turns
 it into a phased roadmap with verifiable gates.
 
-**Status, 2026-08-14 (second pass).** The identity plane is decided —
-**Supabase Auth** (§3) — and the app-side half is **built**: the `auth` brick,
-the PocketBase bridge hook and `auth-provision.mjs` are in the tree with CI
-gates. What is *not* done is everything that needs a live Supabase project
-(§8, A2–A3). Sections written in the future tense are plans; §5–§7 describe
-code that exists.
+**Status, 2026-08-14 (third pass).** The identity plane is decided —
+**Supabase Auth** (§3) — the app-side half is **built**, and the chain has been
+**proven end to end on a live canary**: a real Supabase identity signs in and
+receives a working PocketBase session, and the refusals refuse (§8, A1–A3
+done). What remains is migrating the two apps that already exist (A4, A5).
 
 ---
 
@@ -318,8 +317,8 @@ someone upstream lands on their next page load rather than at token expiry.
 |---|---|---|
 | ~~**A0**~~ | ~~IdP spike~~ | **superseded**: Supabase Auth decided (§3) |
 | **A1** ✅ | the `auth` brick, the bridge hook, `auth-provision.mjs`, the CI gates | done 2026-08-14: composes in both stacks, `astro check` and `tsc --noEmit` clean, 9 bridge assertions green |
-| **A2** | a Supabase project with sign-up **closed** + `~/.config/brotea/supabase.env` | `auth-provision.mjs` stops refusing; `/auth/v1/settings` reports `disable_signup: true` |
-| **A3** | canary end-to-end | a real Brotea account signs into a canary app and lands as admin; a second account with no role gets 403, not a password error; `--check` green |
+| **A2** ✅ | a Supabase project with sign-up **closed** + `~/.config/brotea/supabase.env` | done 2026-08-14: project `pkpwaalnqsfkldawcyct`, `disable_signup: true` |
+| **A3** ✅ | canary end-to-end | done 2026-08-14 on `pb-f4-canary`: `scripts/auth-e2e.mjs` green — admin identity signs in and gets a usable PocketBase session, a roleless identity gets 403 (not a password error), a forged token 401, a second sign-in reuses the record, and every identity and projection is cleaned up |
 | **A4** | `inmobiliaria-crm` migration | SSO login works; the hand-made `intermediaria@brotea.dev` password stays as break-glass; leads unchanged |
 | **A5** | `document-manager`: add `db`, move documents server-side, gate by role | documents survive the migration, are readable from a second device, and the passphrase gate is demoted to offline mode |
 
@@ -377,12 +376,19 @@ pulled in, the Dockerfile receives both build args, the copy lands in both
 languages, `astro check` reports 0 errors over 13 files, `tsc --noEmit` and
 `vite build` are clean, and the 9 bridge assertions pass.
 
-**Not verified, and therefore not asserted:** every live Supabase interaction —
-that `/auth/v1/settings` exposes `disable_signup` on the project we end up
-using, the exact grant names (`password`, `pkce`, `refresh_token`), whether the
-project is configured for the PKCE or the implicit callback (the brick reads
-both on purpose), and that `GET /auth/v1/user` returns `app_metadata` in the
-shape §6 assumes. There is no Supabase project yet, so none of it could be
-tested; phase A3 is exactly that test. Also unverified: the Coolify env/storage
-API calls in `auth-provision.mjs`, which follow the same shapes
-`pocketbase-provision.mjs` already uses in production but have not been run.
+**Verified live on the canary (2026-08-14, second session):** the whole chain
+against project `pkpwaalnqsfkldawcyct` and `pb-f4-canary` —
+`/auth/v1/settings` and its `disable_signup` flag (the provisioner refused to
+run until it was closed, which is the gate working, not failing), the
+`password` grant, `/auth/v1/admin/users` for creating and deleting identities,
+that `GET /auth/v1/user` returns `app_metadata` in the shape §6 assumes, the
+bridge's 200/403/401 paths, that the PocketBase token it mints is accepted by a
+normal collection request, that a second sign-in reuses the record instead of
+forking it, and the Coolify storage/env calls plus the redeploy in
+`auth-provision.mjs`, run three times (once refusing, twice idempotent).
+
+**Still not verified:** the browser half of the brick — magic link and provider
+(PKCE) callbacks, and `restore()` across a page load — because the canary was
+driven with HTTP calls, not a real page. The password path they share is
+proven; the redirect paths are not. Also unverified: `sendMagicLink` needs SMTP
+configured in the Supabase project, which it is not yet.

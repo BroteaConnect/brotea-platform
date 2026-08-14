@@ -21,53 +21,23 @@
 // request — and it means this instance holds no signing secret at all. A
 // leaked hook file leaks nothing.
 //
+// The role decision itself lives in brotea-roles.js — see that file for why.
+//
 // Runtime configuration (Coolify env vars on the pb-<slug> application, set by
 // scripts/auth-provision.mjs — NOT build args, PocketBase reads them at boot):
 //   BROTEA_SUPABASE_URL       https://<ref>.supabase.co
 //   BROTEA_SUPABASE_ANON_KEY  the publishable key (public by design)
 //   BROTEA_APP_SLUG           which app this instance serves, e.g. "inmobiliaria-crm"
 
-/**
- * Which role does this identity hold in this app?
- *
- * Source of truth is Supabase's `app_metadata`, which — unlike `user_metadata`
- * — can only be written with the service key. A user cannot promote themselves
- * by editing their own profile, which is exactly why authorization reads this
- * and nothing else.
- *
- *   app_metadata.brotea = {
- *     staff: true,                                  // Brotea team member
- *     apps: { "inmobiliaria-crm": "admin", "toby": "member" }
- *   }
- *
- * An explicit per-app entry always wins — including an empty one, which is how
- * a staff member is deliberately kept out of one app. Otherwise staff are
- * admins everywhere (the point of the whole exercise), and everybody else needs
- * to be named.
- *
- * Exported for the unit test; the PocketBase VM ignores module.exports.
- */
-function resolveRole(appMetadata, slug) {
-  const brotea = (appMetadata && appMetadata.brotea) || {};
-  const apps = brotea.apps || {};
-  if (Object.prototype.hasOwnProperty.call(apps, slug)) {
-    const explicit = apps[slug];
-    return typeof explicit === 'string' ? explicit.trim() : '';
-  }
-  return brotea.staff === true ? 'admin' : '';
-}
-
-/** Roles this bridge will mint a token for. Anything else is a 403. */
-const ALLOWED_ROLES = ['admin', 'member'];
-
-/** A display name, in the order of least-bad fallback. */
-function displayName(user) {
-  const meta = user.user_metadata || {};
-  return String(meta.full_name || meta.name || user.email || '').slice(0, 100);
-}
-
+// The guard keeps the file requirable outside PocketBase (tooling, syntax
+// checks) without registering anything.
 if (typeof routerAdd === 'function') {
   routerAdd('POST', '/api/brotea-auth', (e) => {
+    // Inside the handler on purpose: this callback runs in its own isolated VM
+    // and cannot see the top level of this file. A helper defined out there is
+    // a ReferenceError at request time — and only at request time.
+    const { resolveRole, displayName, ALLOWED_ROLES } = require(`${__hooks}/brotea-roles.js`);
+
     const SUPABASE_URL = ($os.getenv('BROTEA_SUPABASE_URL') || '').replace(/\/+$/, '');
     const ANON_KEY = $os.getenv('BROTEA_SUPABASE_ANON_KEY') || '';
     const SLUG = $os.getenv('BROTEA_APP_SLUG') || '';
@@ -158,5 +128,3 @@ if (typeof routerAdd === 'function') {
     });
   });
 }
-
-if (typeof module !== 'undefined') module.exports = { resolveRole, displayName, ALLOWED_ROLES };
