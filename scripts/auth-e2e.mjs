@@ -180,7 +180,74 @@ if (mfaUser?.id) {
   }
 }
 
-// 7. a token from nowhere is refused
+// 7. MIGRATION: a local account that predates SSO is adopted, not duplicated.
+//    Every migrated app starts with records whose only tie to the identity is
+//    the e-mail; without adoption the first SSO login of every operator dies on
+//    PocketBase's unique index with a 409.
+{
+  const email = `sso-e2e-legacy@brotea.dev`;
+  const cred = readFileSync(join(homedir(), '.config', 'brotea', `pb-${slug}.env`), 'utf8');
+  const p = (k) => (cred.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1];
+  const su = await fetch(`${PB}/api/collections/_superusers/auth-with-password`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identity: p('PB_ADMIN_EMAIL'), password: p('PB_ADMIN_PASS') }),
+  }).then((r) => r.json());
+  const H = { 'Content-Type': 'application/json', Authorization: su.token };
+  const legacyPass = `${PASSWORD}-legacy`;
+  const pre = await fetch(`${PB}/api/collections/users/records`, {
+    method: 'POST', headers: H,
+    body: JSON.stringify({ email, password: legacyPass, passwordConfirm: legacyPass, role: 'member', verified: true }),
+  }).then((r) => r.json());
+  check('a pre-SSO account exists locally', !!pre.id, pre.id ? `${pre.id} (no supabase_id)` : JSON.stringify(pre).slice(0, 120));
+
+  if (pre.id) {
+    const ident = await admin('/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        email, password: PASSWORD, email_confirm: true,
+        app_metadata: { brotea: { apps: { [slug]: 'member' } } },
+      }),
+    }).then((r) => r.json());
+    const tok = await fetch(`${SB}/auth/v1/token?grant_type=password`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: ANON },
+      body: JSON.stringify({ email, password: PASSWORD }),
+    }).then((r) => r.json());
+    const b = await fetch(`${PB}/api/brotea-auth`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ access_token: tok.access_token }),
+    });
+    const got = await b.json();
+    check('  the first SSO login adopts it instead of colliding', b.status === 200, `${b.status} ${JSON.stringify(got).slice(0, 90)}`);
+    check('  ...keeping the SAME record', got.record?.id === pre.id, `${pre.id} vs ${got.record?.id}`);
+
+    // and an account already tied to somebody else is NOT adoptable
+    const other = await admin('/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: `sso-e2e-thief@brotea.dev`, password: PASSWORD, email_confirm: true,
+        app_metadata: { brotea: { apps: { [slug]: 'member' } } },
+      }),
+    }).then((r) => r.json());
+    await fetch(`${PB}/api/collections/users/records/${pre.id}`, {
+      method: 'PATCH', headers: H, body: JSON.stringify({ email: `sso-e2e-thief@brotea.dev` }),
+    });
+    const thiefTok = await fetch(`${SB}/auth/v1/token?grant_type=password`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: ANON },
+      body: JSON.stringify({ email: `sso-e2e-thief@brotea.dev`, password: PASSWORD }),
+    }).then((r) => r.json());
+    const steal = await fetch(`${PB}/api/brotea-auth`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ access_token: thiefTok.access_token }),
+    });
+    check('  a record already claimed is never handed over', steal.status !== 200 || (await steal.json()).record?.id !== pre.id,
+      `status ${steal.status}`);
+
+    await fetch(`${PB}/api/collections/users/records/${pre.id}`, { method: 'DELETE', headers: H });
+    for (const id of [ident.id, other.id].filter(Boolean)) await admin(`/admin/users/${id}`, { method: 'DELETE' });
+  }
+}
+
+// 8. a token from nowhere is refused
 const bogus = await fetch(`${PB}/api/brotea-auth`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ access_token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake.fake' }),

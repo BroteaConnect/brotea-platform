@@ -115,6 +115,34 @@ if (typeof routerAdd === 'function') {
       record = null; // not found — PocketBase throws instead of returning null
     }
     if (!record) {
+      // MIGRATION: an app that existed before SSO already has local accounts,
+      // and their e-mail is the only thing tying them to the identity that is
+      // now signing in. Adopt such a record instead of creating a second one —
+      // PocketBase's unique index on email would reject it anyway, so the
+      // alternative is not "two accounts", it is "the first SSO login of every
+      // migrated operator fails with a 409".
+      //
+      // Only UNCLAIMED records are adoptable (`supabase_id = ''`): a record
+      // already tied to another identity must never change hands, or an
+      // attacker who can register the same address upstream would inherit
+      // somebody else's account.
+      try {
+        const orphan = $app.findFirstRecordByFilter(
+          'users',
+          "email = {:email} && supabase_id = ''",
+          { email },
+        );
+        if (orphan) {
+          orphan.set('supabase_id', sub);
+          record = orphan;
+          console.log(`[brotea-auth] adopted pre-SSO account ${orphan.id} for ${email}`);
+        }
+      } catch (err) {
+        // not found — fall through and create
+      }
+    }
+
+    if (!record) {
       record = new Record(collection);
       record.set('supabase_id', sub);
       // The local password is never used and never leaves this line: sign-in
