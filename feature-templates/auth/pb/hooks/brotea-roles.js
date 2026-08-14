@@ -45,4 +45,40 @@ function displayName(user) {
   return String(meta.full_name || meta.name || (user && user.email) || '').slice(0, 100);
 }
 
-module.exports = { resolveRole, displayName, ALLOWED_ROLES };
+/**
+ * Does this sign-in satisfy the second-factor policy?
+ *
+ * The hole this closes: Supabase issues a perfectly valid token at `aal1` when
+ * a user signs in with a password and simply never completes their TOTP
+ * challenge. A bridge that only asks "is this token live?" therefore accepts a
+ * session that skipped the second factor — so turning MFA on at the project
+ * protects nothing here. A control you believe you have and do not.
+ *
+ * Two rules, and the first one is the important one:
+ *
+ *  1. If the identity has a VERIFIED factor enrolled, the session must be
+ *     `aal2`. Enrolling MFA and then bypassing it must be impossible; anything
+ *     else makes enrolment decorative.
+ *  2. Optionally (BROTEA_REQUIRE_MFA_FOR_ADMIN=true), an `admin` with no factor
+ *     at all is refused. Off by default on purpose: an app whose operators have
+ *     not enrolled yet would lock out every administrator the moment the flag
+ *     shipped, and there is no enrolment UI in the brick yet. Flip it per app
+ *     once there is.
+ *
+ * @param claims  the token's own claims (already proven live upstream)
+ * @param user    the Supabase user object, whose `factors` say what is enrolled
+ * @returns null when the sign-in may proceed, or a reason string
+ */
+function mfaVerdict(claims, user, role, requireForAdmin) {
+  const aal = String((claims && claims.aal) || 'aal1');
+  const factors = (user && user.factors) || [];
+  const verified = factors.filter((f) => f && f.status === 'verified');
+
+  if (verified.length && aal !== 'aal2') return 'second factor not completed';
+  if (requireForAdmin === true && role === 'admin' && !verified.length) {
+    return 'this application requires a second factor for administrators';
+  }
+  return null;
+}
+
+module.exports = { resolveRole, displayName, mfaVerdict, ALLOWED_ROLES };

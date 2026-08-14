@@ -64,3 +64,42 @@ test('the display name degrades to the address, never to undefined', () => {
   assert.equal(displayName({ email: 'a@b.c' }), 'a@b.c');
   assert.equal(displayName({}), '');
 });
+
+// -- second factor ---------------------------------------------------------------
+// The hole these pin down: Supabase happily issues a live token at `aal1` when
+// someone signs in with a password and never completes their TOTP challenge.
+
+const { mfaVerdict } = require('../pb/hooks/brotea-roles.js');
+const withFactor = { factors: [{ id: 'f1', status: 'verified' }] };
+
+test('enrolling MFA and then skipping it is refused', () => {
+  assert.equal(mfaVerdict({ aal: 'aal1' }, withFactor, 'admin', false), 'second factor not completed');
+  assert.equal(mfaVerdict({}, withFactor, 'member', false), 'second factor not completed');
+});
+
+test('a completed second factor passes', () => {
+  assert.equal(mfaVerdict({ aal: 'aal2' }, withFactor, 'admin', false), null);
+});
+
+test('an unverified factor does not lock anybody out', () => {
+  // half-finished enrolment is not enrolment: refusing here would strand
+  // whoever abandoned the flow midway
+  const half = { factors: [{ id: 'f1', status: 'unverified' }] };
+  assert.equal(mfaVerdict({ aal: 'aal1' }, half, 'admin', false), null);
+});
+
+test('without factors, aal1 is all there is — and it passes by default', () => {
+  assert.equal(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'admin', false), null);
+  assert.equal(mfaVerdict({ aal: 'aal1' }, {}, 'admin', false), null);
+});
+
+test('the strict flag refuses an admin with no second factor at all', () => {
+  assert.match(String(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'admin', true)), /administrators/);
+  // …and leaves everybody else alone
+  assert.equal(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'member', true), null);
+});
+
+test('a missing aal claim is read as aal1, never as satisfied', () => {
+  assert.equal(mfaVerdict({}, withFactor, 'admin', false), 'second factor not completed');
+  assert.equal(mfaVerdict(null, withFactor, 'admin', false), 'second factor not completed');
+});
