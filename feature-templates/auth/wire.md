@@ -126,6 +126,27 @@ a button that cannot work. Mail rides the chassis relay: `brevo.env`'s SMTP
 credentials are picked up automatically, and without them Supabase falls back to
 its shared sender — two emails per hour, which magic links exhaust immediately.
 
+## Giving and taking access
+
+```sh
+node scripts/auth-grant.mjs --list
+node scripts/auth-grant.mjs ada@brotea.dev --staff                  # admin everywhere
+node scripts/auth-grant.mjs cliente@x.com --app inmobiliaria-crm --role member
+node scripts/auth-grant.mjs cliente@x.com --app inmobiliaria-crm --revoke
+node scripts/auth-grant.mjs quien-se-fue@x.com --revoke-all         # offboarding
+node scripts/auth-grant.mjs quien-se-fue@x.com --disable            # cannot sign in at all
+```
+
+Because sign-up is closed, this script is the **only** way an identity comes
+into existence — including your own. Someone who has never been granted
+anything cannot "just sign in with Google": Supabase will refuse, which is the
+point. Create the identity first with the address they use at Google; the
+provider links to it because the e-mail matches and is already confirmed.
+
+Every write is read back before reporting success, and the `brotea` object is
+read-modify-written whole: a partial update would drop the roles it does not
+mention, and losing somebody's access silently is worse than refusing.
+
 ## Who is admin where
 
 `app_metadata.brotea` on the Supabase user — writable only with the service
