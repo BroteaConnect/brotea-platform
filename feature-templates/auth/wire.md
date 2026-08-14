@@ -72,9 +72,25 @@ tests were green while every real login answered 400 (see below).
 It refuses to run while the Supabase project still allows public sign-up —
 an open identity plane is the same hole as an open PocketBase, one level up.
 Then it mounts `/pb_hooks`, sets the runtime env, installs the hook, and shapes
-the `users` collection: `supabase_id` + `role`, `createRule = null`, and
-`authRule = "role != ''"` so a roleless identity cannot hold a session even if
-a record for it exists.
+the `users` collection:
+
+| Setting | Value | Why |
+|---|---|---|
+| `createRule` | `null` | only the bridge makes users |
+| `updateRule` | `null` | **rules are per record, not per field**: "you may edit yourself" is a one-request path from `member` to `admin` |
+| `deleteRule` | `null` | same rule, same reason |
+| `authRule` | `role != ''` | a roleless identity cannot hold a session even if a record exists |
+| `authToken.duration` | `3600` | PocketBase's default is **5 days**; that is how long a revoked person keeps access |
+| rate limits | on, 20/min on the bridge | the bridge is unauthenticated by necessity and calls Supabase once per request |
+
+Because sessions are short, wrap calls that must survive a long visit:
+
+```ts
+const docs = await withFreshSession(() => list('documents'));
+```
+
+It refreshes at Supabase, crosses the bridge again and retries once; `null`
+means the user really must sign in again.
 
 Credentials live in `~/.config/brotea/supabase.env` (0600):
 

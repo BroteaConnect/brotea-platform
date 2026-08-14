@@ -31,7 +31,8 @@ const admin = (path, init = {}) =>
 
 const PASSWORD = 'canary-' + Math.random().toString(36).slice(2) + 'Aa1!';
 const users = [
-  { email: `sso-e2e-admin@brotea.dev`, app_metadata: { brotea: { apps: { [slug]: 'admin' } } }, expect: 200 },
+  { email: `sso-e2e-member@brotea.dev`, app_metadata: { brotea: { apps: { [slug]: 'member' } } }, expect: 200 },
+  { email: `sso-e2e-staff@brotea.dev`, app_metadata: { brotea: { staff: true } }, expect: 200, role: 'admin' },
   { email: `sso-e2e-nobody@brotea.dev`, app_metadata: {}, expect: 403 },
 ];
 
@@ -76,9 +77,11 @@ for (const u of users.filter((x) => x.id)) {
   check(`bridge ${u.email} -> ${u.expect}`, b.status === u.expect, `got ${b.status} ${JSON.stringify(bridged).slice(0, 120)}`);
 
   if (bridged.record?.id) pbRecordIds.push(bridged.record.id);
+  if (b.ok) { u.pbToken = bridged.token; u.pbId = bridged.record.id; }
 
   if (u.expect === 200 && b.ok) {
-    check('  role projected', bridged.record?.role === 'admin', `role=${bridged.record?.role}`);
+    const wantRole = u.role ?? 'member';
+    check(`  role projected (${wantRole})`, bridged.record?.role === wantRole, `role=${bridged.record?.role}`);
     check('  email projected', bridged.record?.email === u.email, bridged.record?.email);
     // 3. the PocketBase token must actually work
     const me = await fetch(`${PB}/api/collections/users/records?perPage=1`, {
@@ -96,7 +99,26 @@ for (const u of users.filter((x) => x.id)) {
   }
 }
 
-// 5. a token from nowhere is refused
+// 5. the record cannot promote itself. PocketBase rules are per RECORD, so the
+//    default "you may edit yourself" was a one-request path from member to
+//    admin — and a way to point your row at somebody else's identity.
+const promo = users.find((u) => u.expect === 200);
+if (promo?.pbToken && promo?.pbId) {
+  const attack = await fetch(`${PB}/api/collections/users/records/${promo.pbId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: promo.pbToken },
+    body: JSON.stringify({ role: 'admin' }),
+  });
+  check('self-promotion refused', attack.status === 403 || attack.status === 404, `got ${attack.status}`);
+  const hijack = await fetch(`${PB}/api/collections/users/records/${promo.pbId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: promo.pbToken },
+    body: JSON.stringify({ supabase_id: '00000000-0000-0000-0000-000000000000' }),
+  });
+  check('identity rewrite refused', hijack.status === 403 || hijack.status === 404, `got ${hijack.status}`);
+}
+
+// 6. a token from nowhere is refused
 const bogus = await fetch(`${PB}/api/brotea-auth`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ access_token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake.fake' }),

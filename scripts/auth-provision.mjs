@@ -184,6 +184,19 @@ const patch = {
   // if a record for it exists. Without this, enabling SSO hands every Brotea
   // identity an account in every app.
   authRule: "role != ''",
+  // NOBODY edits their own user record — not even themselves.
+  //
+  // PocketBase rules are per RECORD, not per field, so PocketBase's own default
+  // (`id = @request.auth.id`, "you may edit yourself") lets a `member` PATCH
+  // `role: "admin"` onto their own row and become an administrator with one
+  // request. Proven on the canary on 2026-08-14 before this line existed. The
+  // same hole let a user rewrite `supabase_id` and point their record at
+  // somebody else's identity.
+  //
+  // Nothing legitimate is lost: the bridge writes name, email and role on every
+  // sign-in through the DAO, which does not go through these rules at all.
+  updateRule: null,
+  deleteRule: null,
 };
 // Only PATCH when something actually differs: every collection update writes a
 // migration file, and re-sending an identical shape makes PocketBase log a
@@ -191,13 +204,16 @@ const patch = {
 const alreadyShaped =
   users.createRule === null &&
   users.authRule === "role != ''" &&
+  users.updateRule === null &&
+  users.deleteRule === null &&
   byName.size === fields.length;
 const applied = alreadyShaped
   ? users
   : await fetch(`${PB}/api/collections/users`, {
     method: 'PATCH', headers: H, body: JSON.stringify(patch),
   }).then((r) => r.json());
-if (applied.createRule !== null || applied.authRule !== "role != ''") {
+if (applied.createRule !== null || applied.authRule !== "role != ''"
+  || applied.updateRule !== null || applied.deleteRule !== null) {
   die(`users collection did not take the rules: ${JSON.stringify(applied).slice(0, 200)}`);
 }
 // A unique index on supabase_id: two records for one identity is a silent
@@ -212,7 +228,46 @@ if (!indexes.some((i) => i.includes('supabase_id'))) {
   }).then((res) => res.json());
   if (!(r.indexes ?? []).some((i) => i.includes('supabase_id'))) die('could not create the supabase_id index');
 }
-log('users collection: supabase_id + role, no self-registration, authRule set ✓');
+log('users collection: supabase_id + role, no self-registration, no self-edit, authRule set ✓');
+
+// -- 4b. session lifetime ---------------------------------------------------------
+// PocketBase's default auth token lasts 5 DAYS. Since roles come from upstream,
+// that is how long a revoked person keeps working access in the worst case —
+// they simply stop opening the app. One hour bounds the damage without being
+// felt: the brick re-bridges on every page load anyway, and on a 401.
+const TOKEN_SECONDS = 3600;
+if (applied.authToken?.duration !== TOKEN_SECONDS) {
+  const r = await fetch(`${PB}/api/collections/users`, {
+    method: 'PATCH', headers: H,
+    body: JSON.stringify({ authToken: { ...(applied.authToken ?? {}), duration: TOKEN_SECONDS } }),
+  }).then((res) => res.json());
+  if (r.authToken?.duration !== TOKEN_SECONDS) die('could not set the auth token duration');
+  log(`session lifetime ${TOKEN_SECONDS}s (was ${applied.authToken?.duration ?? '?'}s)`);
+}
+
+// -- 4c. rate limits --------------------------------------------------------------
+// /api/brotea-auth is unauthenticated by necessity and makes an outbound call to
+// Supabase per request: without a limit it is a free amplifier pointed at our
+// own identity provider. PocketBase ships sensible rules but with the whole
+// feature DISABLED, which is easy to mistake for "configured".
+const pbSettings = await fetch(`${PB}/api/settings`, { headers: H }).then((r) => r.json());
+const rules = pbSettings.rateLimits?.rules ?? [];
+const BRIDGE_RULE = { label: '/api/brotea-auth', audience: '', duration: 60, maxRequests: 20 };
+const hasBridgeRule = rules.some((r) => r.label === BRIDGE_RULE.label);
+if (!pbSettings.rateLimits?.enabled || !hasBridgeRule) {
+  const r = await fetch(`${PB}/api/settings`, {
+    method: 'PATCH', headers: H,
+    body: JSON.stringify({
+      rateLimits: {
+        ...pbSettings.rateLimits,
+        enabled: true,
+        rules: hasBridgeRule ? rules : [BRIDGE_RULE, ...rules],
+      },
+    }),
+  }).then((res) => res.json());
+  if (!r.rateLimits?.enabled) die('could not enable rate limits');
+  log('rate limits on, bridge capped at 20 req/min per client');
+}
 
 // -- 5. prove the bridge answers -------------------------------------------------
 const probe = await fetch(`${PB}/api/brotea-auth`, {

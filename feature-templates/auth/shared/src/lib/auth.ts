@@ -271,6 +271,31 @@ export async function restore(): Promise<BroteaUser | null> {
   }
 }
 
+/**
+ * Re-establish the PocketBase session after it expires mid-visit.
+ *
+ * PocketBase tokens are deliberately short (one hour) so that revoking someone
+ * upstream actually revokes. That makes a 401 an ordinary event in a long
+ * session, not an error: refresh at Supabase, cross the bridge again, retry
+ * once. Wrap the calls that matter:
+ *
+ *   const docs = await withFreshSession(() => list('documents'));
+ *
+ * Returns null when the user really must sign in again, so the caller can show
+ * the gate instead of throwing at them.
+ */
+export async function withFreshSession<T>(call: () => Promise<T>): Promise<T | null> {
+  try {
+    return await call();
+  } catch (err) {
+    const status = err instanceof AuthError ? err.status : Number(String((err as Error)?.message).match(/pb (\d+)/)?.[1]);
+    if (status !== 401) throw err;
+    const user = await restore();
+    if (!user) return null;
+    return call();
+  }
+}
+
 export function signOut(): void {
   const s = session();
   if (s?.access_token) {
