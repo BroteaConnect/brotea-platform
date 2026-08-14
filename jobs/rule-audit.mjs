@@ -34,10 +34,13 @@ export async function run({ notify, event, log }) {
 
   if (!clean) {
     // lang-sweep: allow — Telegram payload
-    await notify(19, `🚨 <b>Una base de datos de la flota está abierta</b>\n\n`
-      + `La auditoría nocturna de reglas ha encontrado accesos que nadie declaró:\n\n`
-      + `<code>${findings.join('\n').slice(0, 900)}</code>\n\n`
-      + `Una regla que da acceso a cualquiera tiene que ser una decisión escrita en el esquema, no un valor por defecto. `
-      + `Se arregla volviendo a aprovisionar la instancia, o declarándolo en su <code>pb/schema.json</code> si es intencionado.`);
+    const message = [ // lang-sweep: allow — Telegram payload, Spanish by rule
+      '🚨 <b>Una base de datos de la flota está abierta</b>', // lang-sweep: allow
+      '', 'La auditoría nocturna ha encontrado accesos que nadie declaró:', // lang-sweep: allow
+      '', `<code>${findings.join('\n').slice(0, 900)}</code>`, '',
+      'Una regla que da acceso a cualquiera tiene que ser una decisión escrita en el esquema, no un valor por defecto.', // lang-sweep: allow
+      'Se arregla reaprovisionando la instancia, o declarándolo en su <code>pb/schema.json</code> si es intencionado.', // lang-sweep: allow
+    ].join('\n');
+    await notify(19, message);
   }
 }
