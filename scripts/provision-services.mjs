@@ -54,7 +54,7 @@ const PROVISIONERS = {
   // it honours `service_slugs` too — a CRM sharing its storefront's PocketBase
   // shares its user table, which is the intent.
   'supabase-auth/app-client': () => {
-    const out = sh(`node ${ROOT}/scripts/auth-provision.mjs ${slugFor('pocketbase')}`);
+    const out = sh(`node ${ROOT}/scripts/auth-provision.mjs ${slugFor('pocketbase')} --redirect https://${domain}`);
     return {
       url: (out.match(/PUBLIC_SUPABASE_URL=(.*)/) || [])[1],
       anon_key: (out.match(/PUBLIC_SUPABASE_ANON_KEY=(.*)/) || [])[1],

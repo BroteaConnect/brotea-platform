@@ -1,0 +1,56 @@
+{
+  "$comment": [
+    "The Brotea identity plane's policy, as DATA. scripts/supabase-config.mjs applies",
+    "it to the project named in ~/.config/brotea/supabase.env and refuses to invent",
+    "anything that is not written here. Secrets are NEVER in this file: SMTP comes",
+    "from brevo.env and the Google client from google-oauth.env.",
+    "",
+    "Every value below is a decision. If you change one, change it here and run the",
+    "script — a dashboard click is a change nobody can review and nobody remembers."
+  ],
+  "version": "1.0.0",
+  "settings": {
+    "disable_signup": true,
+    "site_url": "https://brotea.dev",
+    "jwt_exp": 3600,
+    "refresh_token_rotation_enabled": true,
+    "security_refresh_token_reuse_interval": 10,
+    "password_min_length": 12,
+    "password_required_characters": "abcdefghijklmnopqrstuvwxyz:ABCDEFGHIJKLMNOPQRSTUVWXYZ:0123456789",
+    "security_update_password_require_reauthentication": true,
+    "mfa_totp_enroll_enabled": true,
+    "mfa_totp_verify_enabled": true,
+    "mfa_max_enrolled_factors": 10,
+    "mailer_autoconfirm": false,
+    "mailer_otp_exp": 900,
+    "mailer_otp_length": 8,
+    "mailer_notifications_password_changed_enabled": true,
+    "mailer_notifications_mfa_factor_enrolled_enabled": true,
+    "mailer_notifications_mfa_factor_unenrolled_enabled": true,
+    "rate_limit_email_sent": 30,
+    "rate_limit_otp": 30,
+    "rate_limit_token_refresh": 150,
+    "external_google_enabled": true
+  },
+  "settings_pro_plan": {
+    "sessions_inactivity_timeout": 1209600,
+    "sessions_timebox": 7776000,
+    "password_hibp_enabled": true
+  },
+  "why": {
+    "disable_signup": "An open identity plane is an open door into every app of the fleet. auth-provision.mjs refuses to run while this is false.",
+    "site_url": "Supabase ships http://localhost:3000. It is where a redirect lands when nothing else matches — pointing it at a developer's laptop is how tokens end up in the wrong browser.",
+    "sessions_timebox": "90 days. A staff identity is admin everywhere; a session that never ends is a credential that never expires.",
+    "sessions_inactivity_timeout": "14 days idle and you sign in again.",
+    "password_min_length": "12, up from Supabase's 6. Passwords are the break-glass path, not the daily one — length costs nothing here.",
+    "password_hibp_enabled": "Refuse passwords already published in a breach corpus. Free, and it is the single highest-yield password control there is.",
+    "mailer_otp_exp": "15 minutes, down from an hour: a magic link sitting in an inbox is a bearer token.",
+    "mailer_notifications_password_changed_enabled": "The victim of an account takeover deserves to hear about it from us.",
+    "rate_limit_email_sent": "Supabase's default of 2/hour belongs to its shared SMTP. With Brevo behind it, 30 is the real limit."
+  },
+  "uri_allow_list_base": [
+    "https://brotea.dev/**"
+  ],
+  "uri_allow_list_note": "Per-app callbacks are appended by scripts/auth-provision.mjs, never by hand. Supabase only redirects to URLs on this list, so an app missing from it fails silently at the last step of every social sign-in.",
+  "settings_pro_plan_note": "Supabase gates these behind the Pro plan (402 on Free). They stay written down because the intent is real, and because a check that is permanently red is a check nobody reads: --check fails on `settings` drift only, and merely reports these. Until the project is upgraded the compensating control is the bridge itself — PocketBase sessions last one hour and every page load re-checks the role upstream."
+}

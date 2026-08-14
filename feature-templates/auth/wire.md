@@ -92,13 +92,39 @@ const docs = await withFreshSession(() => list('documents'));
 It refreshes at Supabase, crosses the bridge again and retries once; `null`
 means the user really must sign in again.
 
+### The project's own policy
+
+`config/supabase-auth.json` is the identity plane's configuration **as data** —
+session lifetimes, password policy, MFA, mail, redirect allow-list — applied by:
+
+```sh
+node scripts/supabase-config.mjs           # apply what differs
+node scripts/supabase-config.mjs --check   # drift report, changes nothing
+```
+
+Everything it sets is otherwise a click in a dashboard, and a click is not
+reviewable, not versioned and not repeatable. Settings the current plan refuses
+(Supabase gates sessions and HaveIBeenPwned behind Pro) are reported by name and
+never silently skipped: a control you believe you have and do not is worse than
+one you know is missing.
+
+### Credentials
+
 Credentials live in `~/.config/brotea/supabase.env` (0600):
 
 ```
 SUPABASE_URL=https://<ref>.supabase.co
 SUPABASE_ANON_KEY=<publishable key>
 SUPABASE_SERVICE_KEY=<secret key — only for granting roles, never shipped>
+SUPABASE_PAT=<personal access token — only for scripts/supabase-config.mjs>
+SUPABASE_PROJECT_REF=<project ref>
 ```
+
+`google-oauth.env` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) turns Google on;
+without it `supabase-config.mjs` leaves the provider **off** rather than enabling
+a button that cannot work. Mail rides the chassis relay: `brevo.env`'s SMTP
+credentials are picked up automatically, and without them Supabase falls back to
+its shared sender — two emails per hour, which magic links exhaust immediately.
 
 ## Who is admin where
 

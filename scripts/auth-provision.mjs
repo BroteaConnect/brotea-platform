@@ -25,7 +25,14 @@ import { homedir } from 'node:os';
 const args = process.argv.slice(2);
 const slug = args.find((a) => !a.startsWith('-'));
 const checkOnly = args.includes('--check');
-if (!slug) { console.error('usage: auth-provision.mjs <slug> [--check]'); process.exit(64); }
+// The app's public origin, e.g. https://crm-inmobiliaria.brotea.dev. Needed
+// because an app may share another app's PocketBase (`service_slugs`), so the
+// instance slug does not always name the site people actually visit.
+// `indexOf` returns -1 when the flag is absent, and -1 + 1 is 0 — which quietly
+// takes the slug as the origin. Ask first.
+const redirectIdx = args.indexOf('--redirect');
+const redirectOrigin = (redirectIdx === -1 ? '' : args[redirectIdx + 1] || '').replace(/\/+$/, '');
+if (!slug) { console.error('usage: auth-provision.mjs <slug> [--redirect <origin>] [--check]'); process.exit(64); }
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const NAME = `pb-${slug}`;
@@ -267,6 +274,51 @@ if (!pbSettings.rateLimits?.enabled || !hasBridgeRule) {
   }).then((res) => res.json());
   if (!r.rateLimits?.enabled) die('could not enable rate limits');
   log('rate limits on, bridge capped at 20 req/min per client');
+}
+
+// -- 4d. the app's callback must be on Supabase's redirect allow-list -------------
+// Supabase only ever redirects to URLs on this list. An app missing from it
+// signs in fine and then dies at the very last hop, with an error that points
+// at the app instead of at a project setting nobody remembers exists. So the
+// app registers itself, here, every time it is provisioned.
+const PAT = pick('SUPABASE_PAT');
+const REF = pick('SUPABASE_PROJECT_REF');
+const origin = redirectOrigin
+  || (() => {
+    const web = (Array.isArray(apps.data) ? apps.data : []).find((a) => a.name === slug);
+    const fqdn = (web?.fqdn || '').split(',')[0].trim();
+    return fqdn || `https://${slug}.brotea.dev`;
+  })();
+if (!/^https:\/\/[^/]+$/.test(origin)) die(`refusing a redirect origin that is not an absolute https URL: '${origin}'`);
+if (!PAT || !REF) {
+  log('! supabase.env has no SUPABASE_PAT/PROJECT_REF — redirect allow-list NOT updated');
+  log(`  add these by hand or social sign-in will fail for ${origin}`);
+} else {
+  const mgmt = async (method, body) => {
+    const r = await fetch(`https://api.supabase.com/v1/projects/${REF}/config/auth`, {
+      method,
+      headers: { Authorization: `Bearer ${PAT}`, 'Content-Type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+  const cfg = await mgmt('GET');
+  if (cfg.status !== 200) die(`cannot read the Supabase config: ${cfg.status}`);
+  const list = String(cfg.data.uri_allow_list ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  // Two entries: the default-language route and the prefixed ones the i18n
+  // contract generates (/en/auth/callback, and every language added later).
+  const want = [`${origin}/auth/callback`, `${origin}/*/auth/callback`];
+  const missing = want.filter((u) => !list.includes(u));
+  if (!missing.length) log('redirect allow-list already covers this app');
+  else {
+    const merged = [...list, ...missing].sort();
+    const r = await mgmt('PATCH', { uri_allow_list: merged.join(',') });
+    if (r.status >= 300) die(`redirect allow-list: ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
+    const back = await mgmt('GET');
+    const stored = String(back.data.uri_allow_list ?? '');
+    if (!want.every((u) => stored.includes(u))) die('redirect allow-list did not store the app callbacks');
+    log(`redirect allow-list += ${missing.join(', ')}`);
+  }
 }
 
 // -- 5. prove the bridge answers -------------------------------------------------
