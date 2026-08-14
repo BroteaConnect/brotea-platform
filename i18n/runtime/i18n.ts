@@ -165,8 +165,14 @@ export function localeOf(ctx: { props?: { locale?: unknown }; params?: { lang?: 
  */
 export function unknownLocale(ctx: { params?: { lang?: unknown } }): boolean {
   const raw = ctx?.params?.lang;
-  const seg = (Array.isArray(raw) ? raw[0] : typeof raw === 'string' ? raw.split('/')[0] : '') ?? '';
-  return seg !== '' && !isLocale(seg);
+  const segs = (Array.isArray(raw) ? raw : String(raw ?? '').split('/')).filter(Boolean);
+  if (segs.length === 0) return false;
+  // `[...lang]` is a REST parameter: on a server stack it answers
+  // /anything/at/all with whatever page owns the route, so a URL nobody wrote
+  // renders the home page and returns 200. A page whose route is
+  // `[...lang]/x.astro` only ever sees the locale here, so more than one
+  // segment means the URL is not this page's.
+  return segs.length > 1 || !isLocale(segs[0]);
 }
 
 /** hreflang alternates for <head> — every locale, plus x-default. */
