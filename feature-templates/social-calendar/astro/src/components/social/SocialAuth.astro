@@ -36,7 +36,7 @@ const { locale } = Astro.props;
 
 <script>
   import { isLoggedIn, login, logout } from '../../lib/pb';
-  import { copy, fill } from '../../lib/social';
+  import { copy, fill, SESSION_LOST_EVENT } from '../../lib/social';
 
   const c = copy();
   const OPERATOR_KEY = 'social_operator';
@@ -71,6 +71,14 @@ const { locale } = Astro.props;
 
   document.getElementById('social-signout')?.addEventListener('click', () => {
     logout();
+    localStorage.removeItem(OPERATOR_KEY);
+    announce(false);
+  });
+
+  // A board hit a 401/403 and already dropped the stale token: show the form
+  // again. Without this an expired session is a dead end — the panel keeps
+  // claiming a session while every request fails.
+  document.addEventListener(SESSION_LOST_EVENT, () => {
     localStorage.removeItem(OPERATOR_KEY);
     announce(false);
   });

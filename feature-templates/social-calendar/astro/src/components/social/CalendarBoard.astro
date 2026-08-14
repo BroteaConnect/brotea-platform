@@ -26,7 +26,8 @@ const { locale } = Astro.props;
 
 <script>
   import {
-    copy, dayKey, el, endOfWeek, fill, listPostsBetween, listVariantsOf, startOfWeek, weekDays,
+    copy, dayKey, el, endOfWeek, fill, handleAuthError, listPostsBetween, listVariantsOf,
+    parsePbDate, startOfWeek, weekDays,
     type Post, type Variant,
   } from '../../lib/social';
   import { isLoggedIn } from '../../lib/pb';
@@ -47,7 +48,9 @@ const { locale } = Astro.props;
 
   function card(post: Post, variants: Variant[]): HTMLElement {
     const wrap = el('article', 'card');
-    if (post.slot_at) wrap.appendChild(el('p', 'time', timeFmt.format(new Date(post.slot_at))));
+    // parsePbDate, never `new Date(raw)`: PocketBase's own format is
+    // `2026-08-04 19:30:00.000Z` and only V8 is lenient enough to accept it.
+    if (post.slot_at) wrap.appendChild(el('p', 'time', timeFmt.format(parsePbDate(post.slot_at))));
     wrap.appendChild(el('h4', undefined, post.title || c['social.composer.untitled']));
     const status = post.status || 'draft';
     wrap.appendChild(el('p', `pill status-${status}`, c[`social.status.${status}`] || status));
@@ -89,15 +92,18 @@ const { locale } = Astro.props;
       for (const day of weekDays(start)) {
         const col = el('div', 'day');
         col.appendChild(el('h3', undefined, dayFmt.format(day)));
-        const slot = posts.items.filter((p) => p.slot_at && dayKey(new Date(p.slot_at)) === dayKey(day));
+        const slot = posts.items.filter((p) => p.slot_at && dayKey(parsePbDate(p.slot_at)) === dayKey(day));
         if (!slot.length) col.appendChild(el('p', 'none', c['social.calendar.emptyday']));
         for (const post of slot) col.appendChild(card(post, byPost.get(post.id) ?? []));
         grid.appendChild(col);
       }
       msg.textContent = '';
       grid.classList.remove('is-hidden');
-    } catch {
+    } catch (e) {
       msg.textContent = c['social.calendar.error'] || '';
+      // An expired token drops the session and re-renders as logged out, so the
+      // sign-in form comes back instead of a permanent generic error.
+      handleAuthError(e);
     }
   }
 

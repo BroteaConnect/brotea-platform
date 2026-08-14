@@ -82,8 +82,9 @@ const { locale } = Astro.props;
 
 <script>
   import {
-    NETWORKS, VARIANT_STATES, copy, createBrand, el, fanOut, fromLocalInput, listAssets,
-    listBrands, listPosts, listVariantsOf, option, savePost, saveVariant, toLocalInput,
+    NETWORKS, copy, createBrand, el, fanOut, fromLocalInput, handleAuthError, initialState,
+    isAllowedState, listAssets, listBrands, listPosts, listVariantsOf, option, savePost,
+    saveVariant, statesFor, toLocalInput, variantOf,
     type Asset, type Brand, type Post, type Variant,
   } from '../../lib/social';
   import { isLoggedIn } from '../../lib/pb';
@@ -104,6 +105,25 @@ const { locale } = Astro.props;
   let current: Post | null = null;
 
   const field = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? '');
+
+  // Every write that can CREATE a variants row goes through here. Two clicks
+  // that overlap would each read the same "this network has no row yet" and both
+  // create one: `UNIQUE (post, network)` cannot be declared in PocketBase, a
+  // duplicate is invisible in the UI (renderVariants resolves a network with
+  // `.find()`) and undeletable, and it turns G3 red. One shared flag serialises
+  // the fan-out and the per-variant saves against each other.
+  let busy = false;
+  async function serialised(button: HTMLButtonElement, work: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    button.disabled = true;
+    try {
+      await work();
+    } finally {
+      busy = false;
+      button.disabled = false;
+    }
+  }
 
   function renderBrands() {
     brandSelect.replaceChildren(option('', c['social.composer.brandnone'] || ''));
@@ -144,9 +164,17 @@ const { locale } = Astro.props;
     wrap.dataset.network = network;
     wrap.appendChild(el('h3', undefined, c[`social.network.${network}`] || network));
 
+    // A handoff network is offered ONLY its legal states (no scheduled/queued):
+    // F1's runner and F4's gateway pick rows by state, and LinkedIn must never be
+    // automated. The stored value is preselected when it is legal; when it is not
+    // (a row written before this guard existed) the select falls back to the
+    // network's initial state, so saving the card repairs the row.
     const state = el('select', 'v-state');
-    for (const s of VARIANT_STATES) {
-      state.appendChild(option(s, c[`social.state.${s}`] || s, (variant?.state || 'draft') === s));
+    const allowed = statesFor(network);
+    const selected = variant?.state && isAllowedState(network, variant.state)
+      ? variant.state : initialState(network);
+    for (const s of allowed) {
+      state.appendChild(option(s, c[`social.state.${s}`] || s, selected === s));
     }
     wrap.appendChild(labelled(c['social.variant.state'], state));
 
@@ -178,12 +206,17 @@ const { locale } = Astro.props;
     const save = el('button', 'ghost', c['social.variant.save']);
     save.type = 'button';
     const note = el('span', 'msg');
-    save.addEventListener('click', async () => {
+    save.addEventListener('click', () => void serialised(save, async () => {
       if (!current) return;
+      const post = current;
       note.textContent = c['social.composer.saving'] || '';
+      // `variant` is captured from the render that built this card: for a network
+      // with no row yet it is `undefined` FOREVER, so it can never be trusted to
+      // decide create-vs-update. Ask PocketBase instead, right before writing.
       try {
-        await saveVariant(variant?.id ?? null, {
-          post: current.id,
+        const live = variant ?? await variantOf(post.id, network);
+        await saveVariant(live?.id ?? null, {
+          post: post.id,
           network,
           state: state.value,
           body: body.value,
@@ -191,12 +224,18 @@ const { locale } = Astro.props;
           media: media.value,
           network_url: url.value,
         });
-        note.textContent = c['social.composer.saved'] || '';
+        // postMsg too: loadVariants() below replaces this card, taking `note`
+        // with it, and an operator who never sees the outcome retries blindly.
+        postMsg.textContent = c['social.composer.saved'] || '';
+      } catch (e) {
+        postMsg.textContent = c['social.composer.error'] || '';
+        handleAuthError(e);
+      } finally {
+        // Always re-read: after a failure the module's `variants` would otherwise
+        // stay stale and the next click would create a duplicate row.
         await loadVariants();
-      } catch {
-        note.textContent = c['social.composer.error'] || '';
       }
-    });
+    }));
     const actions = el('div', 'v-actions');
     actions.append(save, note);
     wrap.appendChild(actions);
@@ -221,8 +260,16 @@ const { locale } = Astro.props;
     }
   }
 
+  // Never throws: it runs in the `finally` of every write, and a rejection there
+  // would replace the real error with an unhandled one.
   async function loadVariants() {
-    variants = current ? (await listVariantsOf([current.id])).items : [];
+    try {
+      variants = current ? (await listVariantsOf([current.id])).items : [];
+    } catch (e) {
+      variants = [];
+      postMsg.textContent = c['social.composer.error'] || '';
+      handleAuthError(e);
+    }
     renderVariants();
   }
 
@@ -248,27 +295,37 @@ const { locale } = Astro.props;
       postsMsg.textContent = '';
       const wanted = new URLSearchParams(window.location.search).get('post');
       await select(wanted && posts.some((p) => p.id === wanted) ? wanted : current?.id ?? null);
-    } catch {
+    } catch (e) {
       postsMsg.textContent = c['social.composer.error'] || '';
+      // An expired token drops the session and re-announces logged-out, so the
+      // sign-in form comes back instead of a generic error nobody can act on.
+      handleAuthError(e);
     }
   }
 
   postForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     postMsg.textContent = c['social.composer.saving'] || '';
+    const data: Partial<Post> = {
+      title: field(postForm, 'title'),
+      body: field(postForm, 'body'),
+      status: field(postForm, 'status'),
+      brand: field(postForm, 'brand'),
+    };
+    // `slot_at` is OMITTED when the input is empty instead of sent as '': an
+    // empty string CLEARS the stored slot, which would drop the post off the week
+    // board on any save that did not fill the field. Un-scheduling is a deliberate
+    // act and needs its own control, not an editing accident.
+    const slot = field(postForm, 'slot_at');
+    if (slot) data.slot_at = fromLocalInput(slot);
     try {
-      const saved = await savePost(current?.id ?? null, {
-        title: field(postForm, 'title'),
-        body: field(postForm, 'body'),
-        status: field(postForm, 'status'),
-        brand: field(postForm, 'brand'),
-        slot_at: fromLocalInput(field(postForm, 'slot_at')),
-      });
+      const saved = await savePost(current?.id ?? null, data);
       postMsg.textContent = c['social.composer.saved'] || '';
       posts = (await listPosts()).items;
       await select(saved.id);
-    } catch {
+    } catch (e) {
       postMsg.textContent = c['social.composer.error'] || '';
+      handleAuthError(e);
     }
   });
 
@@ -277,17 +334,24 @@ const { locale } = Astro.props;
     void select(null);
   });
 
-  document.getElementById('social-fanout')?.addEventListener('click', async () => {
+  const fanoutButton = document.getElementById('social-fanout') as HTMLButtonElement | null;
+  fanoutButton?.addEventListener('click', () => void serialised(fanoutButton, async () => {
     if (!current) { postMsg.textContent = c['social.composer.nopost'] || ''; return; }
+    const post = current;
     postMsg.textContent = c['social.composer.saving'] || '';
     try {
-      await fanOut(current.id, variants);
-      await loadVariants();
+      // No `variants` argument: fanOut re-reads the post's rows itself, so a
+      // retry after a partial failure cannot duplicate the networks it did create.
+      await fanOut(post.id);
       postMsg.textContent = c['social.composer.saved'] || '';
-    } catch {
+    } catch (e) {
       postMsg.textContent = c['social.composer.error'] || '';
+      handleAuthError(e);
+    } finally {
+      // Even a half-done fan-out must be visible, or the retry works blind.
+      await loadVariants();
     }
-  });
+  }));
 
   brandForm.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -302,8 +366,9 @@ const { locale } = Astro.props;
       brandSelect.value = brand.id;
       renderBrands();
       brandSelect.value = brand.id;
-    } catch {
+    } catch (e) {
       postMsg.textContent = c['social.composer.error'] || '';
+      handleAuthError(e);
     }
   });
 

@@ -8,7 +8,7 @@
 // the i18n runtime (that would inline every dictionary into the bundle). Copy
 // travels as data: the page renders `runtimeStrings()` into a JSON island and
 // the browser reads it back with `copy()`.
-import { create, list, remove, update, type ListResult } from './pb';
+import { create, list, logout, remove, update, type ListResult } from './pb';
 
 export const NETWORKS = ['youtube', 'facebook', 'instagram', 'tiktok', 'linkedin'] as const;
 /** Networks the gateway will publish to automatically (F2/F4). */
@@ -31,12 +31,34 @@ export type AssetKind = (typeof ASSET_KINDS)[number];
 export const isHandoffNetwork = (n: string): boolean =>
   (HANDOFF_NETWORKS as readonly string[]).includes(n);
 
+/**
+ * The only states a handoff network may hold. `scheduled` and `queued` are absent
+ * on purpose: F1's runner and F4's gateway will select rows BY STATE, so a
+ * LinkedIn row sitting in `queued` is exactly the row automation would pick up —
+ * and LinkedIn's API Terms prohibit automated posting (decision 1; a rejected app
+ * is burned permanently). A recorded decision cannot depend on an operator not
+ * touching a dropdown, so the closed set lives here, next to the vocabulary.
+ */
+export const HANDOFF_STATES = ['handoff', 'published', 'skipped'] as const;
+
+/** The states this network's variant may legally hold. */
+export const statesFor = (n: string): readonly VariantState[] =>
+  (isHandoffNetwork(n) ? HANDOFF_STATES : VARIANT_STATES);
+
+export const isAllowedState = (n: string, state: string): boolean =>
+  (statesFor(n) as readonly string[]).includes(state);
+
 /** The state a fresh variant starts in — handoff networks are never queued. */
 export const initialState = (n: string): VariantState => (isHandoffNetwork(n) ? 'handoff' : 'draft');
 
 export interface Brand {
   id: string;
   name: string;
+  /**
+   * KNOWN LIMIT (not fixed here): stored and editable, but nothing reads it —
+   * the week board and the composer both work in the operator's local time. The
+   * brand's clock is F4's, and until it owns it this input has no effect.
+   */
   timezone: string;
   default_locale: string;
 }
@@ -102,10 +124,23 @@ export const endOfWeek = (start: Date): Date => {
 /** PocketBase compares dates as UTC 'YYYY-MM-DD HH:mm:ss' strings. */
 export const pbDate = (d: Date): string => d.toISOString().slice(0, 19).replace('T', ' ');
 
+/**
+ * Parse a date the way PocketBase actually serialises it: `2026-08-04
+ * 19:30:00.000Z` — a SPACE separator and a trailing `Z` in the same string. Both
+ * halves matter: assuming a `T` builds `…T19:30:00.000ZZ` (Invalid Date), and
+ * appending `Z` unconditionally does the same to a value that already carries a
+ * zone. Every read of a stored date goes through here — `new Date(raw)` only
+ * works because V8 is lenient, and Safari rejects the space form outright.
+ */
+export const parsePbDate = (s: string): Date => {
+  const iso = String(s).trim().replace(' ', 'T');
+  return new Date(/([Zz]|[+-]\d\d:?\d\d)$/.test(iso) ? iso : `${iso}Z`);
+};
+
 /** `<input type="datetime-local">` wants local time with no zone suffix. */
 export const toLocalInput = (iso: string): string => {
   if (!iso) return '';
-  const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');
+  const d = parsePbDate(iso);
   if (Number.isNaN(d.getTime())) return '';
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -121,6 +156,10 @@ export const dayKey = (d: Date): string =>
 
 const EMPTY = <T>(): ListResult<T> => ({ page: 1, perPage: 0, totalItems: 0, items: [] });
 
+// KNOWN LIMIT (not fixed here): every list below asks for a single page —
+// listPosts caps at 200 rows and listVariantsOf at 500, with no pagination. It
+// is enough for one brand's first months; a real backlog needs paging (or a
+// filter by week for the picker), which is F1's job together with the clock.
 export const listBrands = () => list<Brand>('brands', { sort: 'name', perPage: '200' });
 
 export const listAssets = () => list<Asset>('assets', { sort: '-created', perPage: '200' });
@@ -147,8 +186,18 @@ export const listVariantsOf = (postIds: string[]) =>
 export const savePost = (id: string | null, data: Partial<Post>) =>
   (id ? update<Post>('posts', id, data) : create<Post>('posts', data));
 
-export const saveVariant = (id: string | null, data: Partial<Variant>) =>
-  (id ? update<Variant>('variants', id, data) : create<Variant>('variants', data));
+/**
+ * The compliance guard lives in the data layer, not only in the form: the UI
+ * hides the illegal states, but nothing else may write them either.
+ */
+export function saveVariant(id: string | null, data: Partial<Variant>) {
+  if (data.network && data.state && !isAllowedState(data.network, data.state)) {
+    return Promise.reject(new Error(
+      `social: ${data.network} is handoff-only, so '${data.state}' is refused (allowed: ${statesFor(data.network).join(', ')})`,
+    ));
+  }
+  return id ? update<Variant>('variants', id, data) : create<Variant>('variants', data);
+}
 
 export const createBrand = (data: Partial<Brand>) => create<Brand>('brands', data);
 
@@ -156,21 +205,63 @@ export const uploadAsset = (fd: FormData) => create<Asset>('assets', fd);
 
 export const deleteAsset = (id: string) => remove('assets', id);
 
+/** The live row of one post+network, re-read from PocketBase. */
+export async function variantOf(postId: string, network: string): Promise<Variant | null> {
+  const res = await list<Variant>('variants', {
+    filter: `post = "${postId}" && network = "${network}"`, sort: 'created', perPage: '1',
+  });
+  return res.items[0] ?? null;
+}
+
 /**
  * One variant row per network for a post — the fan-out the whole model rests
  * on (§2: "never one blob with a list of networks"). Idempotent: networks that
  * already have a row are left exactly as they are.
+ *
+ * It re-reads the post's variants itself instead of trusting a caller-held list.
+ * `UNIQUE (post, network)` is not expressible through pb-schema.mjs, so
+ * PocketBase would happily accept a second row for a network — and a duplicate
+ * is invisible in the UI (the boards resolve a network with `.find()`), so it
+ * could neither be seen nor deleted. Re-listing is the only guard we have, and
+ * it also makes a retry after a partial failure safe.
  */
-export async function fanOut(postId: string, existing: Variant[]): Promise<Variant[]> {
-  const have = new Set(existing.map((v) => v.network));
+export async function fanOut(postId: string): Promise<Variant[]> {
+  const have = new Set((await listVariantsOf([postId])).items.map((v) => v.network));
   const made: Variant[] = [];
   for (const network of NETWORKS) {
     if (have.has(network)) continue;
+    // Re-check immediately before the write: the loop awaits, and a second tab
+    // (or a queued click) may have created this exact row in the meantime.
+    if (await variantOf(postId, network)) continue;
     made.push(await create<Variant>('variants', {
       post: postId, network, state: initialState(network), body: '',
     }));
   }
   return made;
+}
+
+// -- session ------------------------------------------------------------------
+
+/**
+ * pb.ts's `isLoggedIn()` only checks that a token STRING exists and nothing ever
+ * clears a rejected one, so an expired session shows the signed-in panel while
+ * every board 401s into a generic error — a dead end with no way back to the
+ * form. pb.ts belongs to the `db` brick and is shared fleet-wide, so the repair
+ * lives here: each board calls this from its catch. A 401/403 drops the stale
+ * token and announces the loss, which brings the sign-in form back.
+ */
+export const SESSION_LOST_EVENT = 'social:session-lost';
+
+export const isAuthError = (e: unknown): boolean =>
+  /\bpb (401|403)\b/.test(e instanceof Error ? e.message : String(e));
+
+export function handleAuthError(e: unknown): boolean {
+  if (!isAuthError(e)) return false;
+  logout();
+  if (typeof document !== 'undefined') {
+    document.dispatchEvent(new CustomEvent(SESSION_LOST_EVENT));
+  }
+  return true;
 }
 
 // -- copy ---------------------------------------------------------------------
@@ -260,9 +351,24 @@ export function option(value: string, label: string, selected = false): HTMLOpti
 
 // -- misc ---------------------------------------------------------------------
 
+/**
+ * Above this size the digest is skipped. `arrayBuffer()` buffers the WHOLE file
+ * in memory, so a video either throws (aborting an upload that would otherwise
+ * have worked) or kills the tab. The checksum is an F6 dedupe hint, never a
+ * precondition for storing the file.
+ */
+export const CHECKSUM_MAX_BYTES = 32 * 1024 * 1024;
+
 /** SHA-256 of an upload, so F6 can dedupe media. Needs a secure context. */
 export async function checksumOf(file: File): Promise<string> {
   if (typeof crypto === 'undefined' || !crypto.subtle) return '';
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (file.size > CHECKSUM_MAX_BYTES) return '';
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    // Out of memory, or a file the browser cannot read twice: never let a
+    // missing dedupe hint be the reason an upload fails.
+    return '';
+  }
 }

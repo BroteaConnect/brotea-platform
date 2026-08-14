@@ -43,7 +43,8 @@ const { locale } = Astro.props;
 
 <script>
   import {
-    checksumOf, copy, deleteAsset, el, listAssets, listBrands, option, uploadAsset,
+    checksumOf, copy, deleteAsset, el, handleAuthError, listAssets, listBrands, option,
+    uploadAsset,
     type Asset, type Brand,
   } from '../../lib/social';
   import { fileUrl, isLoggedIn } from '../../lib/pb';
@@ -83,8 +84,9 @@ const { locale } = Astro.props;
       try {
         await deleteAsset(asset.id);
         await load();
-      } catch {
+      } catch (e) {
         msg.textContent = c['social.assets.error'] || '';
+        handleAuthError(e);
       }
     });
     item.appendChild(del);
@@ -113,8 +115,10 @@ const { locale } = Astro.props;
       assets = (await listAssets()).items;
       renderAssets();
       msg.textContent = '';
-    } catch {
+    } catch (e) {
       msg.textContent = c['social.assets.error'] || '';
+      // An expired token: drop it and re-announce, so the sign-in form returns.
+      handleAuthError(e);
     }
   }
 
@@ -130,8 +134,9 @@ const { locale } = Astro.props;
       form.reset();
       await load();
       msg.textContent = c['social.assets.uploaded'] || '';
-    } catch {
+    } catch (e) {
       msg.textContent = c['social.assets.error'] || '';
+      handleAuthError(e);
     }
   });
 
