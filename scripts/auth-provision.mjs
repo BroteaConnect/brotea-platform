@@ -1,0 +1,214 @@
+#!/usr/bin/env node
+// auth-provision.mjs — turn on Brotea SSO for one app (C1 resource
+// supabase-auth/app-client). Idempotent: run it as many times as you like.
+//
+//   node scripts/auth-provision.mjs <slug> [--check]
+//
+// What it does, in order:
+//   1. refuses if the Supabase project still allows public sign-up (an open
+//      identity provider is the same hole as an open PocketBase, one level up)
+//   2. gives pb-<slug> a persistent /pb_hooks volume and the runtime env the
+//      bridge needs
+//   3. installs pb/hooks/brotea-auth.pb.js from the auth brick
+//   4. shapes the users collection: supabase_id + role, no self-registration,
+//      and authRule so a roleless account cannot log in even if one exists
+//   5. proves the bridge is live by rejecting a bogus token with 401
+//
+// Prints PUBLIC_SUPABASE_URL / PUBLIC_SUPABASE_ANON_KEY for
+// provision-services.mjs. Credentials are read from
+// ~/.config/brotea/supabase.env and never printed.
+import { execSync } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+
+const args = process.argv.slice(2);
+const slug = args.find((a) => !a.startsWith('-'));
+const checkOnly = args.includes('--check');
+if (!slug) { console.error('usage: auth-provision.mjs <slug> [--check]'); process.exit(64); }
+
+const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+const NAME = `pb-${slug}`;
+const HOOK_SRC = join(ROOT, 'feature-templates', 'auth', 'pb', 'hooks', 'brotea-auth.pb.js');
+const log = (m) => console.log(`[auth:${slug}] ${m}`);
+const die = (m) => { console.error(`✖ ${m}`); process.exit(1); };
+const sh = (cmd) => (execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) || '').trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// -- 0. credentials -------------------------------------------------------------
+const credFile = join(homedir(), '.config', 'brotea', 'supabase.env');
+if (!existsSync(credFile)) {
+  die(`missing ${credFile} — it must define SUPABASE_URL and SUPABASE_ANON_KEY (0600)`);
+}
+const creds = readFileSync(credFile, 'utf8');
+const pick = (k) => (creds.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1]?.trim();
+const SUPABASE_URL = (pick('SUPABASE_URL') || '').replace(/\/+$/, '');
+const ANON_KEY = pick('SUPABASE_ANON_KEY');
+if (!SUPABASE_URL || !ANON_KEY) die('supabase.env must define SUPABASE_URL and SUPABASE_ANON_KEY');
+
+// -- 1. the identity provider must not be open --------------------------------
+// GoTrue publishes this without authentication, so there is no excuse for not
+// looking. `disable_signup: false` means anybody who finds the publishable key
+// can mint themselves a Brotea identity — and the whole fleet trusts Brotea
+// identities. This check is the reason this script can be run by an agent.
+const settings = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: ANON_KEY } })
+  .then((r) => (r.ok ? r.json() : null))
+  .catch(() => null);
+if (!settings) die(`cannot read ${SUPABASE_URL}/auth/v1/settings — wrong URL or key?`);
+if (settings.disable_signup === false) {
+  die('the Supabase project still allows public sign-up. Turn it off (Authentication → '
+    + 'Providers → "Allow new users to sign up") before any app trusts this identity plane.');
+}
+log('identity provider: sign-up closed ✓');
+
+// -- 2. the app's PocketBase ----------------------------------------------------
+const token = process.env.COOLIFY_API_TOKEN;
+if (!token) die('COOLIFY_API_TOKEN is not set');
+const capi = async (method, path, body) => {
+  const r = await fetch(`http://localhost:8000/api/v1${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const text = await r.text();
+  let data; try { data = JSON.parse(text); } catch { data = text; }
+  return { status: r.status, data };
+};
+
+const apps = await capi('GET', '/applications');
+const app = (Array.isArray(apps.data) ? apps.data : []).find((a) => a.name === NAME);
+if (!app) die(`${NAME} does not exist — run scripts/pocketbase-provision.mjs ${slug} first`);
+const DOMAIN = (app.fqdn || `https://${NAME}.brotea.dev`).replace(/^https?:\/\//, '').split(',')[0];
+const PB = `https://${DOMAIN}`;
+
+if (checkOnly) {
+  const probe = await fetch(`${PB}/api/brotea-auth`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ access_token: 'not-a-real-token' }),
+  });
+  if (probe.status !== 401) die(`bridge check: expected 401 for a bogus token, got ${probe.status}`);
+  log('bridge live and rejecting invalid tokens ✓');
+  process.exit(0);
+}
+
+// -- 2a. /pb_hooks volume -------------------------------------------------------
+let needsRedeploy = false;
+const storages = await capi('GET', `/applications/${app.uuid}/storages`);
+if ((storages.data?.persistent_storages ?? []).some((s) => s.mount_path === '/pb_hooks')) {
+  log('hooks volume exists');
+} else {
+  const r = await capi('POST', `/applications/${app.uuid}/storages`, {
+    type: 'persistent', name: `${NAME}-hooks`, mount_path: '/pb_hooks',
+  });
+  if (r.status >= 300) die(`hooks volume: ${r.status} ${JSON.stringify(r.data).slice(0, 200)}`);
+  log('hooks volume added');
+  needsRedeploy = true;
+}
+
+// -- 2b. runtime env (NOT build args: PocketBase reads these at boot) -----------
+const envs = await capi('GET', `/applications/${app.uuid}/envs`);
+const have = Object.fromEntries((Array.isArray(envs.data) ? envs.data : []).map((e) => [e.key, e.value]));
+const wanted = {
+  BROTEA_SUPABASE_URL: SUPABASE_URL,
+  BROTEA_SUPABASE_ANON_KEY: ANON_KEY,
+  BROTEA_APP_SLUG: slug,
+};
+for (const [key, value] of Object.entries(wanted)) {
+  if (have[key] === value) continue;
+  const method = key in have ? 'PATCH' : 'POST';
+  const r = await capi(method, `/applications/${app.uuid}/envs`, {
+    key, value, is_preview: false, is_build_time: false, is_literal: true,
+  });
+  if (r.status >= 300) die(`env ${key}: ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
+  log(`env ${key} set`);
+  needsRedeploy = true;
+}
+
+if (needsRedeploy) {
+  const dep = await capi('GET', `/deploy?uuid=${app.uuid}&force=true`);
+  const depUuid = dep.data?.deployments?.[0]?.deployment_uuid;
+  if (!depUuid) die(`deploy trigger: ${JSON.stringify(dep.data).slice(0, 150)}`);
+  log(`redeploying ${depUuid}`);
+  const poll = sh(`node ${ROOT}/scripts/poll-deployment.mjs ${depUuid} 2>&1 | tail -1`);
+  if (!poll.includes('finished')) die(`deploy: ${poll}`);
+  for (let i = 0; i < 30; i++) {
+    try { if ((await fetch(`${PB}/api/health`)).status === 200) break; } catch { /* not up yet */ }
+    await sleep(5000);
+  }
+}
+
+// -- 3. install the hook --------------------------------------------------------
+const container = sh(`docker ps --format '{{.Names}}' | grep '^${app.uuid}' | head -1`);
+if (!container) die('running container not found');
+sh(`docker cp ${HOOK_SRC} ${container}:/pb_hooks/brotea-auth.pb.js`);
+log('hook installed');
+// PocketBase watches pb_hooks and restarts itself; give it a moment either way.
+sh(`docker restart ${container}`);
+for (let i = 0; i < 30; i++) {
+  try { if ((await fetch(`${PB}/api/health`)).status === 200) break; } catch { /* restarting */ }
+  await sleep(2000);
+}
+
+// -- 4. shape the users collection ---------------------------------------------
+const pbCred = join(homedir(), '.config', 'brotea', `pb-${slug}.env`);
+if (!existsSync(pbCred)) die(`missing ${pbCred}`);
+const pbc = readFileSync(pbCred, 'utf8');
+const pbPick = (k) => (pbc.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1];
+const auth = await fetch(`${PB}/api/collections/_superusers/auth-with-password`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ identity: pbPick('PB_ADMIN_EMAIL'), password: pbPick('PB_ADMIN_PASS') }),
+}).then((r) => r.json());
+if (!auth.token) die('superuser auth failed');
+const H = { 'Content-Type': 'application/json', Authorization: auth.token };
+
+const users = await fetch(`${PB}/api/collections/users`, { headers: H }).then((r) => r.json());
+const fields = users.fields ?? [];
+const byName = new Map(fields.map((f) => [f.name, f]));
+if (!byName.has('supabase_id')) {
+  byName.set('supabase_id', { name: 'supabase_id', type: 'text', required: false, presentable: false });
+}
+if (!byName.has('role')) {
+  byName.set('role', { name: 'role', type: 'select', required: false, maxSelect: 1, values: ['admin', 'member'] });
+}
+const patch = {
+  fields: [...byName.values()],
+  // Only the bridge creates users. This is the rule that was found open across
+  // the whole fleet on 2026-08-14 (events id 1521) — never leave it as "".
+  createRule: null,
+  // A valid identity with no role in this app cannot hold a session here, even
+  // if a record for it exists. Without this, enabling SSO hands every Brotea
+  // identity an account in every app.
+  authRule: "role != ''",
+};
+const applied = await fetch(`${PB}/api/collections/users`, {
+  method: 'PATCH', headers: H, body: JSON.stringify(patch),
+}).then((r) => r.json());
+if (applied.createRule !== null || applied.authRule !== "role != ''") {
+  die(`users collection did not take the rules: ${JSON.stringify(applied).slice(0, 200)}`);
+}
+// A unique index on supabase_id: two records for one identity is a silent
+// account split, and the bridge would keep picking whichever comes first.
+const indexes = applied.indexes ?? [];
+if (!indexes.some((i) => i.includes('supabase_id'))) {
+  const r = await fetch(`${PB}/api/collections/users`, {
+    method: 'PATCH', headers: H,
+    body: JSON.stringify({
+      indexes: [...indexes, `CREATE UNIQUE INDEX \`idx_users_supabase_id\` ON \`users\` (\`supabase_id\`) WHERE \`supabase_id\` != ''`],
+    }),
+  }).then((res) => res.json());
+  if (!(r.indexes ?? []).some((i) => i.includes('supabase_id'))) die('could not create the supabase_id index');
+}
+log('users collection: supabase_id + role, no self-registration, authRule set ✓');
+
+// -- 5. prove the bridge answers -------------------------------------------------
+const probe = await fetch(`${PB}/api/brotea-auth`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ access_token: 'not-a-real-token' }),
+});
+if (probe.status !== 401) {
+  die(`bridge: expected 401 for a bogus token, got ${probe.status} — is the hook loaded?`);
+}
+log('bridge live and rejecting invalid tokens ✓');
+
+console.log(`PUBLIC_SUPABASE_URL=${SUPABASE_URL}`);
+console.log(`PUBLIC_SUPABASE_ANON_KEY=${ANON_KEY}`);

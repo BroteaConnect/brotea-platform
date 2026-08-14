@@ -1,0 +1,107 @@
+# auth — wiring notes
+
+One Brotea account, every app of the fleet. Supabase Auth says *who* you are;
+the app's PocketBase says *what* you may do.
+
+```
+browser ──1── Supabase Auth (id plane)      access_token
+        ──2── POST pb/api/brotea-auth       ← the bridge verifies it upstream
+        ──3── PocketBase token + user row   → every existing rule keeps working
+```
+
+## What `brotea add auth` does
+
+- pulls in **`db`** first (it is a `requires`): no backend, nothing to authorize
+- **shared/** → `src/lib/auth.ts` — sign-in flows, the bridge call, session
+  restore. Dependency-free, like `pb.ts`
+- **astro/** → `src/components/AuthGate.astro` and
+  `src/pages/[...lang]/auth/callback.astro`
+- **react/** → `src/features/auth/{route,AuthGate}.tsx`; the callback route is
+  registered in `src/features/registry.tsx` with `hidden: true` so it never
+  shows up in the nav
+- **i18n/** → `auth.*` keys merged into every locale of the app
+- **env** → `PUBLIC_SUPABASE_URL` and `PUBLIC_SUPABASE_ANON_KEY` as build args
+  (both are public by design — the *secret* half of the exchange lives inside
+  PocketBase, never in the bundle)
+
+## What you still have to do by hand
+
+Protecting a screen is a decision, so the brick never guesses:
+
+```astro
+---
+import AuthGate from '../components/AuthGate.astro';
+---
+<AuthGate locale={locale} />   <!-- everything else stays as it was -->
+```
+
+```tsx
+<AuthGate role="admin"><Settings /></AuthGate>
+```
+
+In Astro the page's own script must start **after** the gate opens, exactly
+like any other async unlock:
+
+```ts
+if (document.documentElement.hasAttribute('data-brotea-auth')) start();
+else document.addEventListener('brotea:signedin', () => start(), { once: true });
+```
+
+And the collection rules are the actual protection. A gate hides UI; the API is
+what strangers can reach. Write rules against the role:
+
+```
+listRule:   @request.auth.id != "" && @request.auth.role = "admin"
+createRule: @request.auth.role = "admin"
+```
+
+## Provisioning (deploy skill, not the composer)
+
+```sh
+node scripts/auth-provision.mjs <slug>          # idempotent
+node scripts/auth-provision.mjs <slug> --check  # is the bridge alive?
+```
+
+It refuses to run while the Supabase project still allows public sign-up —
+an open identity plane is the same hole as an open PocketBase, one level up.
+Then it mounts `/pb_hooks`, sets the runtime env, installs the hook, and shapes
+the `users` collection: `supabase_id` + `role`, `createRule = null`, and
+`authRule = "role != ''"` so a roleless identity cannot hold a session even if
+a record for it exists.
+
+Credentials live in `~/.config/brotea/supabase.env` (0600):
+
+```
+SUPABASE_URL=https://<ref>.supabase.co
+SUPABASE_ANON_KEY=<publishable key>
+SUPABASE_SERVICE_KEY=<secret key — only for granting roles, never shipped>
+```
+
+## Who is admin where
+
+`app_metadata.brotea` on the Supabase user — writable only with the service
+key, which is why authorization reads it and never `user_metadata`:
+
+```json
+{ "brotea": { "staff": true, "apps": { "toby": "member", "client-hr": "" } } }
+```
+
+Staff are admins everywhere; an explicit per-app entry always wins, and an
+explicit empty string is how you keep a staff member out of one app. Everyone
+else must be named app by app.
+
+Roles are re-read on **every** sign-in and on every session restore, so
+revoking access upstream lands on the next page load rather than whenever a
+token happens to expire. That costs one request to Supabase per load; it buys
+revocation that actually revokes.
+
+## Known edges
+
+- Two Brotea identities with the same e-mail address collide on PocketBase's
+  unique index; the bridge answers `409` instead of a 500 that reads like an
+  outage.
+- `503` from the bridge means the identity provider is unreachable — the gate
+  says so instead of blaming the password.
+- Password sign-in against PocketBase (`pb.login`) still works and is the
+  break-glass path when Supabase is down; `authRule` still applies, so the
+  account needs a role.

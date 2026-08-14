@@ -1,0 +1,46 @@
+{
+  "name": "auth",
+  "version": "1.0.0",
+  "description": "Sign in with a Brotea account (Supabase Auth) and become an authorized user of the app's PocketBase. One identity for the whole fleet; no client secret ever reaches the bundle.",
+  "requires": ["db"],
+  "provides": ["auth-sso"],
+  "stacks": ["react", "astro"],
+  "env": [],
+  "services": [
+    {
+      "name": "supabase-auth",
+      "resource": "app-client",
+      "env": [
+        { "key": "PUBLIC_SUPABASE_URL", "from": "url", "build": true },
+        { "key": "PUBLIC_SUPABASE_ANON_KEY", "from": "anon_key", "build": true }
+      ]
+    }
+  ],
+  "wire": {
+    "react": [
+      {
+        "file": "src/features/registry.tsx",
+        "inserts": [
+          { "anchor": "// brotea:imports", "line": "import { auth } from './auth/route';" },
+          { "anchor": "// brotea:register", "line": "  auth," }
+        ]
+      },
+      {
+        "file": "index.html",
+        "inserts": [
+          { "anchor": "<!-- brotea:head -->", "line": "    <meta name=\"supabase-url\" content=\"%PUBLIC_SUPABASE_URL%\" />" },
+          { "anchor": "<!-- brotea:head -->", "line": "    <meta name=\"supabase-anon-key\" content=\"%PUBLIC_SUPABASE_ANON_KEY%\" />" }
+        ]
+      }
+    ],
+    "astro": [
+      {
+        "file": "src/layouts/Layout.astro",
+        "inserts": [
+          { "anchor": "<!-- brotea:head -->", "line": "    <meta name=\"supabase-url\" content={import.meta.env.PUBLIC_SUPABASE_URL} />" },
+          { "anchor": "<!-- brotea:head -->", "line": "    <meta name=\"supabase-anon-key\" content={import.meta.env.PUBLIC_SUPABASE_ANON_KEY} />" }
+        ]
+      }
+    ]
+  }
+}

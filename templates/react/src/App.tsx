@@ -25,7 +25,7 @@ function Shell() {
     <BrowserRouter>
       <nav style={navStyle}>
         <NavLink to="/">{t('nav.home')}</NavLink>
-        {features.map((f) => (
+        {features.filter((f) => !f.hidden).map((f) => (
           <NavLink key={f.path} to={f.path}>{t(f.labelKey)}</NavLink>
         ))}
         <span style={{ marginInlineStart: 'auto' }}>
