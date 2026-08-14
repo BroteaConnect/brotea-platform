@@ -228,6 +228,20 @@ Verified end to end on the canary: emergency sign-in returns 200 with the role
 intact and its token reads protected data, and after `--revoke` the same
 password is refused with 400.
 
+## Migrating an app that already had accounts
+
+The first SSO sign-in of an operator whose local account predates the brick
+**adopts** that account: the bridge matches by e-mail, writes `supabase_id` onto
+it and hands back a session for the same record. Without this, PocketBase's
+unique index on email rejects the new row and every migrated operator's first
+login dies with a 409 — a migration that breaks exactly once, for everyone, at
+the worst moment.
+
+Only **unclaimed** records are adoptable (`supabase_id = ''`). One already tied
+to another identity is never handed over, however matching the address looks:
+otherwise anyone able to register that address upstream would inherit somebody
+else's account. Both directions are assertions in `auth-e2e.mjs`.
+
 ## Known edges
 
 - Two Brotea identities with the same e-mail address collide on PocketBase's
