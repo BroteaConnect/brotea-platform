@@ -169,8 +169,8 @@ future contributor (human or agent) guess.
 > Three classes of Spanish stay, and each says so on its own line with a
 > `lang-sweep: allow` marker rather than hiding in a skip list: Telegram
 > payloads (14 lines), app copy quoted inside docs (7), and the depcruise rule
-> name `sin-deps-sin-declarar`, which `normalize.mjs` and a fixture match by
-> string — renaming it is its own commit. `bot/` is skipped wholesale because it
+> name that `normalize.mjs` and a fixture match by string <!-- lang-sweep: allow -->
+> — renaming it is its own commit. `bot/` is skipped wholesale because it
 > *is* the Telegram UI, and `scripts/metrics/fixtures/` because editing captured
 > evidence to please a language sweep would be editing the evidence.
 >
