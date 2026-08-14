@@ -101,6 +101,37 @@ jobs:
             console.log("lockfile:", JSON.stringify(l.i18n), l.theme.name + "@" + l.theme.version);
           '
 
+      # 5b-bis. Wiring used to fail SOFT: a missing anchor logged a warning and
+      #         the install still reported success, so a brick could be
+      #         "installed" and do nothing at all. And `cpSync` overwrote
+      #         without a word, so two bricks shipping the same path meant the
+      #         second silently deleted the first one's file. Both now refuse —
+      #         and a guard nobody exercises is a guard that quietly softens
+      #         again, so CI provokes each one.
+      - name: A brick that cannot wire refuses to install
+        run: |
+          node cli/brotea.mjs new anchor-canary --stack astro --dir /tmp/anchor-canary
+          node -e '
+            const fs = require("fs"), p = "/tmp/anchor-canary/src/layouts/Layout.astro";
+            fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace("<!-- brotea:head -->", ""));
+          '
+          if node cli/brotea.mjs add db --app /tmp/anchor-canary 2>/dev/null; then
+            echo "::error::a brick installed into an app with no anchor"; exit 1
+          fi
+
+      - name: A brick that would overwrite another's file refuses to install
+        run: |
+          node cli/brotea.mjs new owner-canary --stack astro --features db --dir /tmp/owner-canary
+          node -e '
+            const fs = require("fs"), p = "/tmp/owner-canary/brotea.json";
+            const j = JSON.parse(fs.readFileSync(p));
+            j.features["squatter"] = { version: "1.0.0", files: ["src/lib/auth.ts"] };
+            fs.writeFileSync(p, JSON.stringify(j, null, 2));
+          '
+          if node cli/brotea.mjs add auth --app /tmp/owner-canary 2>/dev/null; then
+            echo "::error::a brick overwrote a file another brick owns"; exit 1
+          fi
+
       # 5c. A dependency that EXISTS is not a dependency that WORKS. The auth
       #     brick needs `setAuthToken`, which arrived in db 1.1.0: with db 1.0.0
       #     the app composes, builds and blows up at type-check (it happened in
