@@ -24,7 +24,7 @@ landing-astro). Check the catalog with `node cli/brotea.mjs list stacks`.
      without touching `.git`). To seed initial features, append
      `--features a,b`. This `brotea.json` is what later lets `/add-feature`
      install templates into the project.
-   - **Non-factory stack** (default landing-astro, api-fastapi, web-next): copy
+   - **Non-factory stack** (landing-astro): copy
      templates/<stack> as before.
 2. Insert into projects (slug, name, status='idea', repo_url). Then ensure
    the project has its own Telegram topic: read topics for this project_id;
