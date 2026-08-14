@@ -122,6 +122,20 @@ jobs:
             || { echo "::error::the endpoint build arg was not wired"; exit 1; }
           node cli/brotea.mjs i18n check --app /tmp/landing-canary
 
+      # 5a-quater. The field vocabulary and the generated model are the two
+      #            halves of the tables axiom: a brick writes intent, and the
+      #            app's types come from the schema the database enforces
+      #            rather than from a second hand-written copy of the same
+      #            strings.
+      - name: The model is generated from the schema, not copied
+        run: |
+          node cli/brotea.mjs new model-canary --stack astro --features social-calendar \
+            --dir /tmp/model-canary
+          test -f /tmp/model-canary/src/lib/model.ts \
+            || { echo "::error::the composer did not generate the model"; exit 1; }
+          node scripts/gen-model.mjs /tmp/model-canary --check
+          node scripts/check-model-agrees.mjs /tmp/model-canary
+
       # 5b-bis. Wiring used to fail SOFT: a missing anchor logged a warning and
       #         the install still reported success, so a brick could be
       #         "installed" and do nothing at all. And `cpSync` overwrote
