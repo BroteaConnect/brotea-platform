@@ -27,6 +27,15 @@ jobs:
     # Green CI was not proof of a green deploy — a committed node_modules
     # symlink took a deploy down on 2026-08-01 with green CI. This step builds
     # exactly what Coolify will build.
+    #
+    # On pull requests ONLY, and that is a deliberate trade. Nothing reaches
+    # main except a squash of a pull request whose exact tree was built here
+    # minutes earlier, so the push-to-main run was building the same bytes a
+    # second time — and Coolify then builds them a third. What the second build
+    # would catch is the rare case where main moved in between; the cost of
+    # missing it is a FAILED DEPLOY, not a broken site: Coolify keeps the
+    # running container when a build fails, and the deploy reports it.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

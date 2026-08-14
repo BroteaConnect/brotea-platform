@@ -2,5 +2,9 @@
   "name": "astro-ssr",
   "family": "astro",
   "render": "server",
-  "description": "Astro rendered per request (node adapter) — sessions, API routes, drafts"
+  "description": "Astro rendered per request (node adapter) — sessions, API routes, drafts",
+  "runtime": {
+    "port": 4321,
+    "health": "/healthz"
+  }
 }

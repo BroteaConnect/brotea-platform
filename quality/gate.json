@@ -1,6 +1,6 @@
 {
   "name": "quality-gate",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "The gate every app of the factory carries inside. It is materialized with `brotea quality sync` and its version is recorded in brotea.json, so the fleet migrates with the same machinery as the theme and the languages.",
   "principle": "The gate has to run in the project's CI, where the factory does NOT exist: that is why it is materialized inside the repo instead of being invoked from outside. The same lesson we learned with the i18n gate.",
   "materializes": [
@@ -33,7 +33,8 @@
     {
       "id": "docker",
       "cmd": "docker build",
-      "why": "production builds with the Dockerfile, not with npm ci: green CI was not proof of a green deploy (node_modules symlink, 2026-08-01)"
+      "why": "production builds with the Dockerfile, not with npm ci: green CI was not proof of a green deploy (node_modules symlink, 2026-08-01). On pull requests only: main is always a squash of a PR whose exact tree was built here, and the failure mode of being wrong is a failed deploy with the old container still serving, not a broken site",
+      "when": "pull_request"
     },
     {
       "id": "serves",
@@ -47,7 +48,8 @@
       "runtime.port": "port the image exposes (80 by default, the static nginx)",
       "runtime.health": "path that must return 200 with the image freshly started ('/' by default)"
     },
-    "rule": "the health path must NOT depend on external services (database, providers): it has to answer 200 with the image alone, or the gate measures the runner's network instead of the image."
+    "rule": "the health path must NOT depend on external services (database, providers): it has to answer 200 with the image alone, or the gate measures the runner's network instead of the image.",
+    "written_by": "the composer, from the stack's stack.json — an app on a server stack answers on 4321 at /healthz, and a gate that assumed 80 and / would fail a generated file the repo is forbidden to edit"
   },
   "test_script": {
     "astro": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs && astro check && astro build",

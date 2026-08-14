@@ -154,6 +154,12 @@ single one and identical across the whole fleet:
 "runtime": { "port": 4321, "health": "/healthz" }
 ```
 
+Since gate 1.4.0 nobody writes that by hand: it comes from the stack
+(`templates/<stack>/stack.json`), the composer puts it in the lockfile at birth,
+and `brotea quality sync` backfills it for an app that predates the contract. A
+project that already states a runtime is left alone — it may answer somewhere
+its stack knows nothing about.
+
 Two rules that cost dearly if ignored:
 
 - **The health path cannot depend on external services** (database, providers).
@@ -163,6 +169,17 @@ Two rules that cost dearly if ignored:
   an occupied 8080 on the runner would make the gate fail over a collision that
   has nothing to do with the app. It happened while testing it on the factory
   machine.
+
+### One image per feature, not three (gate 1.4.0)
+
+The `docker` job runs **on pull requests only**. Every merged feature was
+building the same image three times: once on the PR, once on the push to main
+with the identical tree, and once by Coolify at deploy time. Nothing reaches
+main except a squash of a PR whose exact tree was built minutes earlier.
+
+The case that build caught is the rare one where main moved in between — and
+being wrong there costs a **failed deploy**, not a broken site: Coolify keeps
+the running container when a build fails, and `stamp-and-deploy` reports it.
 
 ## Traps found while building it (for whoever touches it)
 
