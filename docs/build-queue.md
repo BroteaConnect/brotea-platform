@@ -238,7 +238,7 @@ and which MCP servers would genuinely pay for themselves. Informed by prior art
 
 ---
 
-## T5 — The axioms, then the backlog
+## T5 — The axioms, then the backlog (in progress)
 
 **Why:** T2 and T4 both push on the same four primitives. Getting them right
 once is cheaper than retrofitting them into every brick.
@@ -246,5 +246,37 @@ once is cheaper than retrofitting them into every brick.
 **Scope:** tables, auth, permissions per feature, and projects — each as atomic,
 composable and configurable as the brick model allows.
 
-**Done when:** defined by whatever T4 gets approved. Do not start it before
-then.
+**Done when:** defined by whatever T4 gets approved.
+
+> **Progress 2026-08-14:** approved and started. In the recommended order:
+>
+> 1. **Wiring fails hard** (#33). A missing anchor and a file collision are now
+>    refusals, ownership is recorded per brick in the lockfile, and CI provokes
+>    both guards — a guard nobody exercises quietly softens again.
+> 2. **The two dead templates are gone** (#34). `api-fastapi` and `web-next`
+>    had zero instantiations and could not have worked: no Dockerfile, no
+>    locales, and the composer mapped both to the Astro stack.
+> 3. **The rule compiler** (#35, and `inmobiliaria` #20). Collections declare
+>    intent — `{ list: "signed-in", create: "public" }` — and one function
+>    writes the rule. Proven by re-expressing the estate agency's schema:
+>    byte-identical rules, applied to the live instance with no change and no
+>    data touched. `immutable: ["role"]` finally makes the escalation
+>    expressible.
+> 4. **The fleet rule audit** (#36, fixed by #37). Compares what each instance
+>    SERVES against what its app DECLARES, so the public leads form reads as a
+>    decision and only drift alerts. Runs nightly. Proven by opening a database
+>    on purpose.
+> 5. **17 stale worktrees pruned** (#38): 3.4 GB → 1.3 GB, with a tool that
+>    refuses to remove anything dirty or still open upstream.
+>
+> **A rule was broken doing this.** #36 was merged while CI was red: the command
+> that waited for the checks was chained to the merge with `&&`, so a failing
+> check still let it through. CI was right — a new file carried Spanish the
+> local sweep could not see, because `git ls-files` does not list a file until
+> it is staged. Both are fixed (#37), and the gate now sees the code being
+> written rather than only the code already committed.
+>
+> **Still open from T4:** collections into the brick manifest, the field
+> registry, the auth brick's server half, `templates/astro-ssr`, the list and
+> pagination brick, `landing` as a brick, and the two remaining speed items
+> (back off on session limits; stop the duplicate Docker builds).
