@@ -13,6 +13,7 @@ import {
   readFileSync, writeFileSync, existsSync, readdirSync, statSync, cpSync, mkdirSync,
 } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
+import { renderModel } from '../scripts/lib/model.mjs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -216,6 +217,18 @@ function mergeTables(appDir, name, brotea) {
   mkdirSync(dirname(dest), { recursive: true });
   writeJson(dest, { ...current, collections: ordered });
   if (added.length) log(`+ tables: ${added.join(', ')}`);
+
+  // The app's TypeScript model follows its collections. Two copies of one fact
+  // — `select.values` in the schema and a hand-written union in the UI — drift
+  // the moment either changes, and the copy the database enforces is not the
+  // one the screen reads.
+  const model = renderModel(appDir);
+  if (model) {
+    const modelPath = join(appDir, 'src', 'lib', 'model.ts');
+    mkdirSync(dirname(modelPath), { recursive: true });
+    writeFileSync(modelPath, model);
+    log('+ src/lib/model.ts (generated from the schema)');
+  }
   return added;
 }
 

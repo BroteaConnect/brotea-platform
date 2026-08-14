@@ -24,6 +24,27 @@ collection name is refused, because only one of them can define its fields and
 rules. `scripts/provision-services.mjs` applies the merged model at deploy —
 before that, a model change was not migratable at all.
 
+Fields have a vocabulary. A brick writes intent and `scripts/lib/fields.mjs`
+expands it into PocketBase's shape, remembering four details that have each
+cost a debugging session: PocketBase >= 0.23 creates no `created`/`updated`, a
+`select` without `values` accepts nothing, a `relation` without `maxSelect: 1`
+is quietly multi-value, and a relation names its target by name.
+
+```jsonc
+{ "name": "network", "select": ["youtube", "tiktok"] }
+{ "name": "post", "relation": "posts" }
+{ "name": "title", "text": 120, "required": true }
+```
+
+Long-hand PocketBase fields still pass through untouched — the vocabulary is a
+shortcut for the common case, never a wall in front of the real thing.
+
+The app's `src/lib/model.ts` is then **generated** from the merged schema, so
+the types the UI reads come from the shapes the database enforces. It generates
+types and nothing else: a generated table is the thing every low-code tool
+regrets, and the fleet's list screens are genuinely different from one another.
+What they share is the shape of the data.
+
 A brick may also ship **behaviour**. Anything in `pb/hooks/*.js` is installed on
 the app's PocketBase at deploy, and the instance keeps a manifest naming the
 brick, its version and a hash per file. `node scripts/pb-hooks.mjs <slug>

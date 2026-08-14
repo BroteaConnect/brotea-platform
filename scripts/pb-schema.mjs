@@ -19,6 +19,7 @@ import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { compileAccess, withImmutable } from './lib/access.mjs';
+import { compileFields } from './lib/fields.mjs';
 
 const [slug, schemaPath] = process.argv.slice(2);
 if (!slug || !schemaPath) { console.error('usage: pb-schema.mjs <slug> <schema.json>'); process.exit(64); }
@@ -49,7 +50,11 @@ for (const c of existing.data.items ?? []) idByName[c.name] = c.id;
 for (const col of schema.collections) {
   // resolve relation targets by name (two passes handle forward references:
   // relations to not-yet-created collections are added on the second sweep)
-  const fields = (col.fields ?? []).filter((f) => {
+  // The field vocabulary expands first: shorthand becomes PocketBase fields,
+  // and the timestamps PocketBase will not create are added. Long-hand fields
+  // pass through, so an existing schema is unaffected.
+  const declared = compileFields(col);
+  const fields = declared.filter((f) => {
     if (f.type === 'relation' && !idByName[f.collection]) {
       console.log(`  ~ ${col.name}.${f.name}: target '${f.collection}' not created yet (second pass)`);
       return false;
