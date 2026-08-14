@@ -5,7 +5,7 @@
 //
 //   brotea new <slug> --stack <react|astro> [--features a,b] [--theme <name>]
 //                     [--locales en,es] [--default-locale es] [--dir <path>]
-//   brotea add <feature> [--app <path>]
+//   brotea add <feature> [--app <path>] [--upgrade]   --upgrade re-copies a brick already installed
 //   brotea theme <name> [--app <path>]
 //   brotea i18n <check|add|promote|sync> [<locale>] [--app <path>] [--fix]
 //   brotea list [stacks|features|themes|locales]
@@ -114,15 +114,57 @@ function wireBuildArg(appDir, key) {
   insertAfterAnchor(df, '# brotea:build-args', `ARG ${key}`);
 }
 
-function installFeature(appDir, stack, name, brotea, chain = []) {
+// A `requires` entry is either a bare name or `name@>=x.y.z` (`name@x.y.z`
+// reads the same way: a MINIMUM, never an exact pin). Bricks depend on each
+// other's exported surface, and "the dependency is installed" is not the same
+// question as "the installed one has what I need" — the auth brick asked for
+// `setAuthToken`, added in db 1.1.0, from an app carrying db 1.0.0. That
+// composed and built fine and blew up in the type-check of a canary; a fleet
+// migration would have blown up in production instead.
+function parseRequire(entry) {
+  const [name, range] = String(entry).split('@');
+  return { name, min: range ? range.replace(/^[>=^~\s]+/, '') : null };
+}
+
+/** -1, 0 or 1. Missing parts count as 0, so "1.1" < "1.1.1". */
+function cmpVersions(a, b) {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
   const m = manifest(name);
   if (!m.stacks.includes(stack)) die(`feature '${name}' does not support stack '${stack}'`);
   // Resolve the requires DAG first (topological, cycle-guarded).
-  for (const req of (m.requires || [])) {
+  for (const entry of (m.requires || [])) {
+    const { name: req, min } = parseRequire(entry);
     if (chain.includes(req)) die(`dependency cycle: ${[...chain, req].join(' -> ')}`);
-    if (!brotea.features[req]) installFeature(appDir, stack, req, brotea, [...chain, name]);
+    if (!brotea.features[req]) {
+      installFeature(appDir, stack, req, brotea, [...chain, name]);
+      // The catalog itself may be behind what this brick asks for.
+      const got = brotea.features[req]?.version;
+      if (min && cmpVersions(got, min) < 0) {
+        die(`'${name}' needs ${req}@>=${min}, but the catalog only has ${req}@${got}`);
+      }
+      continue;
+    }
+    const have = brotea.features[req].version;
+    if (min && cmpVersions(have, min) < 0) {
+      die(`'${name}' needs ${req}@>=${min}, but this app carries ${req}@${have}.\n`
+        + `  Refusing rather than half-installing: the app would compose, build, and fail later.\n`
+        + `  Upgrade it first:  brotea add ${req} --upgrade --app <path>`);
+    }
   }
-  if (brotea.features[name]) { log(`= ${name} already installed (skip)`); return; }
+  if (brotea.features[name] && !opts.upgrade) { log(`= ${name} already installed (skip)`); return; }
+  if (opts.upgrade && brotea.features[name]) {
+    log(`↻ upgrading ${name} ${brotea.features[name].version} → ${m.version}`);
+  }
   const fdir = join(FEATURES, name);
   for (const sub of ['shared', stack]) {
     const s = join(fdir, sub);
@@ -723,7 +765,7 @@ function cmdNew({ pos, opts }) {
 
 function cmdAdd({ pos, opts }) {
   const name = pos[0];
-  if (!name) die('usage: brotea add <feature> [--app <path>]');
+  if (!name) die('usage: brotea add <feature> [--app <path>] [--upgrade]');
   const appDir = resolve(opts.app || process.cwd());
   const bpath = join(appDir, 'brotea.json');
   if (!existsSync(bpath)) die(`no brotea.json in ${appDir} — is this a brotea app?`);
@@ -734,9 +776,10 @@ function cmdAdd({ pos, opts }) {
   }
   brotea.schema = brotea.schema || 2;
   brotea.composer = VERSION;
-  installFeature(appDir, brotea.stack, name, brotea);
+  const upgrade = opts.upgrade === 'true' || opts.upgrade === true;
+  installFeature(appDir, brotea.stack, name, brotea, [], { upgrade });
   writeJson(bpath, brotea);
-  log(`✓ ${name} added to the ${brotea.stack} app`);
+  log(`✓ ${name} ${upgrade ? 'upgraded in' : 'added to'} the ${brotea.stack} app`);
 }
 
 // C3: instantiate a factory from its manifest into a target directory. The
@@ -832,7 +875,7 @@ else log(`brotea — template factory
 usage:
   brotea new <slug> --stack <react|astro> [--features a,b] [--theme <name>]
                     [--locales en,es] [--default-locale es] [--dir <path>]
-  brotea add <feature> [--app <path>]
+  brotea add <feature> [--app <path>] [--upgrade]   --upgrade re-copies a brick already installed
   brotea theme <name> [--app <path>]
   brotea i18n init [--app <path>] [--locales en,es]  retrofit an existing app
   brotea i18n check [--app <path>] [--fix]     translation state (CI gate lives in the app's tests)

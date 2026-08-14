@@ -94,6 +94,27 @@ jobs:
             console.log("lockfile:", JSON.stringify(l.i18n), l.theme.name + "@" + l.theme.version);
           '
 
+      # 5c. Una dependencia que EXISTE no es una dependencia que SIRVA. El brick
+      #     auth necesita `setAuthToken`, que llegó en db 1.1.0: con db 1.0.0 la
+      #     app compone, construye y revienta en el type-check (pasó en el
+      #     canario f4). El compositor tiene que negarse ANTES.
+      - name: El compositor exige la versión de la dependencia, no solo su presencia
+        run: |
+          node cli/brotea.mjs new stale-dep --stack astro --features db --dir /tmp/stale-dep
+          node -e '
+            const fs = require("fs"), p = "/tmp/stale-dep/brotea.json";
+            const j = JSON.parse(fs.readFileSync(p));
+            j.features.db.version = "1.0.0";   // simula una app de la flota sin migrar
+            fs.writeFileSync(p, JSON.stringify(j, null, 2));
+          '
+          if node cli/brotea.mjs add auth --app /tmp/stale-dep 2>/dev/null; then
+            echo "::error::el compositor aceptó auth sobre db@1.0.0"; exit 1
+          fi
+          node cli/brotea.mjs add db --upgrade --app /tmp/stale-dep
+          node cli/brotea.mjs add auth --app /tmp/stale-dep
+          grep -q 'setAuthToken' /tmp/stale-dep/src/lib/pb.ts \
+            || { echo "::error::--upgrade no refrescó pb.ts"; exit 1; }
+
       # 5b. El brick `auth` trae dependencia (`db`), copia entre stacks y
       #     build-args: tres cosas que solo fallan al componer. Y sus claves de
       #     idioma tienen que estar en LOS DOS diccionarios o la app se
