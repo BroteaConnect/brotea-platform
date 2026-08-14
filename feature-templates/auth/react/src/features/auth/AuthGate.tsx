@@ -6,6 +6,7 @@ import {
   restore,
   sendMagicLink,
   signInWithPassword,
+  signInWithProvider,
   type BroteaUser,
 } from '../../lib/auth';
 
@@ -74,6 +75,10 @@ export function AuthGate({ children, role }: { children: ReactNode; role?: Brote
     <section className="brotea-auth">
       <h2>{t('auth.title')}</h2>
       <p>{t('auth.signin')}</p>
+      <button type="button" onClick={() => { signInWithProvider('google').catch(() => setMsg(t('auth.error'))); }}>
+        {t('auth.google')}
+      </button>
+      <p>{t('auth.or')}</p>
       <form onSubmit={onSubmit}>
         <label>
           {t('auth.email')}

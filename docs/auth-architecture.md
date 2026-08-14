@@ -278,13 +278,35 @@ whole exercise; everyone else must be named app by app. Non-string values never
 become roles, and only `admin`/`member` ever mint a session. All nine cases are
 pinned by `tests/bridge.test.mjs` and run in platform CI.
 
-Two rules set at provisioning carry the rest:
+Three rules set at provisioning carry the rest — the third was learned the hard
+way on the canary:
 
 - `users.createRule = null` — only the bridge creates users. This is the rule
   that was found open across the whole fleet in §0.
 - `users.authRule = "role != ''"` — a valid Brotea identity with no role here
   cannot hold a session even if a record exists. Without it, enabling SSO would
   hand every identity an account in every app: the mirror image of §0.
+- `users.updateRule = null` (and `deleteRule`) — **PocketBase rules are per
+  record, not per field.** Its own default, `id = @request.auth.id`, means "you
+  may edit yourself", and `role` is a field on yourself: a `member` promoted
+  themselves to `admin` with a single PATCH on the canary, and could also
+  rewrite `supabase_id` to point their row at somebody else's identity. Both are
+  now refused with 403 and both are assertions in `auth-e2e.mjs`. Nothing
+  legitimate is lost: the bridge writes through the DAO, which does not consult
+  these rules.
+
+Two more settings belong to the same decision, because authorization that
+cannot be *revoked* is not authorization:
+
+- `users.authToken.duration = 3600`. PocketBase's default is **five days**, so
+  removing someone upstream left them working access for up to five days. One
+  hour bounds it, and costs nothing: the brick re-bridges on every page load and
+  on any 401 (`withFreshSession`).
+- Rate limits **on**, with 20 req/min on `/api/brotea-auth`. PocketBase ships
+  sensible rules with the feature disabled — easy to read as "configured". The
+  bridge is unauthenticated by necessity and makes one outbound call to Supabase
+  per request: without a cap it is a free amplifier aimed at our own identity
+  provider.
 
 Roles are re-read on every sign-in **and every session restore**, so revoking
 someone upstream lands on their next page load rather than at token expiry.

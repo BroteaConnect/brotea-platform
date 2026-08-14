@@ -31,6 +31,11 @@ const { locale } = Astro.props;
     <h2 class="auth-title">{t(locale, 'auth.title')}</h2>
     <p class="auth-lead">{t(locale, 'auth.signin')}</p>
 
+    <button type="button" class="auth-primary auth-google" id="brotea-auth-google">
+      {t(locale, 'auth.google')}
+    </button>
+    <p class="auth-sep">{t(locale, 'auth.or')}</p>
+
     <form id="brotea-auth-form">
       <label>
         {t(locale, 'auth.email')}
@@ -48,7 +53,7 @@ const { locale } = Astro.props;
 </div>
 
 <script>
-  import { restore, signInWithPassword, sendMagicLink, AuthError, isConfigured } from '../lib/auth';
+  import { restore, signInWithPassword, sendMagicLink, signInWithProvider, AuthError, isConfigured } from '../lib/auth';
 
   const gate = document.getElementById('brotea-auth-gate') as HTMLElement;
   const form = document.getElementById('brotea-auth-form') as HTMLFormElement;
@@ -81,6 +86,11 @@ const { locale } = Astro.props;
     } finally {
       btn.disabled = false;
     }
+  });
+
+  document.getElementById('brotea-auth-google')!.addEventListener('click', () => {
+    // Leaves the page: the answer comes back to /auth/callback.
+    signInWithProvider('google').catch(() => { msg.textContent = gate.dataset.msgError ?? ''; });
   });
 
   document.getElementById('brotea-auth-magic')!.addEventListener('click', async () => {
@@ -154,6 +164,13 @@ const { locale } = Astro.props;
     cursor: pointer;
   }
   .auth-primary:hover { filter: brightness(0.92); }
+  .auth-google { width: 100%; margin-bottom: var(--space-4); }
+  .auth-sep {
+    margin: 0 0 var(--space-4);
+    color: var(--muted);
+    font-size: .85rem;
+    text-align: center;
+  }
   .auth-primary:disabled { opacity: .5; cursor: progress; }
   .auth-link {
     display: block;
