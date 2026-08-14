@@ -192,7 +192,7 @@ future contributor (human or agent) guess.
 
 ---
 
-## T4 — Factory proposals (decide before building)
+## T4 — Factory proposals (decide before building) ✅
 
 **Why:** the next phase should add power without adding weight, and that is a
 decision to take on paper first.
@@ -208,6 +208,33 @@ and which MCP servers would genuinely pay for themselves. Informed by prior art
 - The artifact exists, is published, and every proposal carries an explicit
   recommendation (adopt / adapt / reject) with its reason.
 - Nothing from it is implemented before the human says yes.
+
+> **Progress 2026-08-14:** published as *Factory Axioms*
+> (https://claude.ai/code/artifact/e567048e-73e8-4e30-8ccf-e3e62b36c688).
+> Fifteen proposals, each with a verdict, a cost and a first step; six things
+> named as deliberately-not-building so they do not get re-proposed in three
+> months.
+>
+> The four axioms it recommends: **tables as data with rules compiled from
+> intent** (adopt), **auth finished as data rather than as a script** (adapt),
+> **one generated `can()` read by both the UI and the rule compiler** (adopt),
+> and **naming the app rather than the database** (adapt — two apps sharing an
+> instance cannot hold different roles today, which is a limit and not a bug).
+>
+> Ahead of all four: **wiring that fails hard**. Every brick failure this week
+> was a brick depending on something it could not declare, with nothing
+> checking; a missing anchor still reports success today.
+>
+> Verified rather than asserted while writing it: `api-fastapi` and `web-next`
+> have **zero** instantiations across the fleet (8 astro, 1 landing-astro, 1
+> react), and PocketBase's hooks do expose `cronAdd` — so per-app scheduling
+> finer than hourly needs no new runtime.
+>
+> MCP servers: **rejected**, and the reason is the audit trail rather than the
+> installation — the scripts they would replace run under CI and write an
+> events row.
+
+**Waiting on the human.** Nothing from T4 starts without a yes.
 
 ---
 
