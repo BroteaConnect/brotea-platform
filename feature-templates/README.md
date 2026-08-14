@@ -12,6 +12,8 @@ feature-templates/<name>/
   <stack>/         files copied only for that stack (react/ , astro/ …)
   pb/schema.json   collections this brick owns — MERGED into the app's model,
                    never copied over it
+  pb/hooks/*.js    server behaviour: PocketBase hooks, installed on the app's
+                   instance by scripts/pb-hooks.mjs with a hash per file
   wire.md          human/agent notes
 ```
 
@@ -21,6 +23,19 @@ each owning their own collections is normal; two bricks declaring the same
 collection name is refused, because only one of them can define its fields and
 rules. `scripts/provision-services.mjs` applies the merged model at deploy —
 before that, a model change was not migratable at all.
+
+A brick may also ship **behaviour**. Anything in `pb/hooks/*.js` is installed on
+the app's PocketBase at deploy, and the instance keeps a manifest naming the
+brick, its version and a hash per file. `node scripts/pb-hooks.mjs <slug>
+--check` hashes what is actually running and compares it to the catalog, so
+"which code is answering requests" stops being a question nobody can answer.
+
+Two things to know before writing one. A PocketBase route handler runs in an
+isolated VM: it cannot see the top level of its own file, and it cannot see
+closure variables either — everything it needs must be `require()`d inside the
+handler or come from its parameter. And a hook that needs a secret is the reason
+this capability exists: the key stays on the server, and the browser talks to
+the hook.
 
 `_`-prefixed dirs (e.g. `_core`) are shared primitives, not standalone features.
 
