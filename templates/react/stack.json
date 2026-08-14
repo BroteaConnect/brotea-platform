@@ -1,0 +1,6 @@
+{
+  "name": "react",
+  "family": "react",
+  "render": "static",
+  "description": "React single-page app served as a static bundle"
+}

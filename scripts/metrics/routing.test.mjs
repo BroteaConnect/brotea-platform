@@ -65,3 +65,34 @@ test('routingPatch returns null when everything is already consistent', () => {
   );
   assert.equal(patch, null, 'no changes means no PATCH is sent: every write is a chance to break something');
 });
+
+// -- What the stack requires --------------------------------------------------
+// A server stack listens on 4321. An app created from the static default is
+// routed to 80, where nobody is listening: the container is healthy, the
+// deploy is green and the site is a 502.
+
+test('a server stack moves the app to its port, labels included', () => {
+  const patch = routingPatch(
+    { ports_exposes: '80', custom_labels: b64.encode(LABELS) }, b64, { port: '4321' },
+  );
+  assert.equal(patch?.ports_exposes, '4321');
+  assert.deepEqual(portsInLabels(b64.decode(patch.custom_labels)), ['4321', '4321'],
+    'the labels follow the NEW port, not the one the app still exposes');
+});
+
+test('an app already on its stack port is left alone', () => {
+  const labels = labelsWithPort(LABELS, '4321');
+  assert.equal(
+    routingPatch({ ports_exposes: '4321', custom_labels: b64.encode(labels) }, b64, { port: '4321' }),
+    null,
+  );
+});
+
+test('no wanted port means nothing is converged', () => {
+  // rafael-news ran a node server for weeks with `"stack": "astro"` in its
+  // lockfile. Forcing a static app back to 80 to match a file would have taken
+  // production down, so the rule only ever moves an app TO a server port.
+  const app = { ports_exposes: '4321', custom_labels: b64.encode(labelsWithPort(LABELS, '4321')) };
+  assert.equal(routingPatch(app, b64, { port: null }), null);
+  assert.equal(routingPatch(app, b64), null);
+});

@@ -46,6 +46,31 @@ function parseArgs(argv) {
 
 const listStacks = () =>
   readdirSync(TEMPLATES).filter((d) => statSync(join(TEMPLATES, d)).isDirectory());
+
+// A stack says what it is in `templates/<stack>/stack.json`, because two things
+// about it decide what may be installed on it:
+//
+//   family — which runtime files it takes and which bricks fit it. A brick
+//            listing the FAMILY (`astro`) works on every stack in it; a brick
+//            listing one stack by name works only there. That asymmetry is the
+//            point: an SSR-only brick can say so, and the twenty bricks that
+//            do not care keep working without being edited.
+//   render — `static` (a bundle behind nginx) or `server` (a running node).
+//            A brick that needs a request handler declares `"render": "server"`
+//            and is refused on a static stack, instead of installing happily
+//            and shipping a route nobody will ever execute.
+const stackMeta = (stack) => {
+  const p = join(TEMPLATES, stack, 'stack.json');
+  if (!existsSync(p)) die(`template '${stack}' has no stack.json — a stack must say its family and render mode`);
+  const m = readJson(p);
+  for (const k of ['name', 'family', 'render']) if (!m[k]) die(`${p}: missing '${k}'`);
+  if (!['static', 'server'].includes(m.render)) die(`${p}: render must be 'static' or 'server'`);
+  return m;
+};
+
+/** Does this brick fit this stack? By name, or by family. */
+const supportsStack = (m, stack) =>
+  m.stacks.includes(stack) || m.stacks.includes(stackMeta(stack).family);
 const listFeatures = () =>
   readdirSync(FEATURES).filter((d) =>
     !d.startsWith('_') && !d.startsWith('.') && existsSync(join(FEATURES, d, 'feature.json')));
@@ -61,6 +86,12 @@ function validateManifest(name, m) {
   const fail = (msg) => die(`invalid manifest '${name}': ${msg}`);
   for (const k of ['name', 'version', 'stacks']) if (!m[k]) fail(`missing '${k}'`);
   if (m.name !== name) fail(`name '${m.name}' != directory '${name}'`);
+  // `render: "server"` means the brick ships request handlers and cannot work
+  // on a stack that builds a bundle and stops. Anything else is a typo, and a
+  // typo here would silently mean "no requirement".
+  if (m.render !== undefined && m.render !== 'server') {
+    fail(`render must be 'server' if present (got '${m.render}')`);
+  }
   for (const e of (m.env || [])) if (!e.key) fail(`env entry without 'key'`);
   for (const s of (m.services || [])) {
     if (!s.name) fail(`service entry without 'name'`);
@@ -234,7 +265,13 @@ function mergeTables(appDir, name, brotea) {
 
 function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
   const m = manifest(name);
-  if (!m.stacks.includes(stack)) die(`feature '${name}' does not support stack '${stack}'`);
+  if (!supportsStack(m, stack)) {
+    die(`feature '${name}' does not support stack '${stack}' (it declares: ${m.stacks.join(', ')})`);
+  }
+  if (m.render === 'server' && stackMeta(stack).render !== 'server') {
+    die(`feature '${name}' needs a server: it ships request handlers, and '${stack}' builds a static bundle.\n`
+      + `    Scaffold with --stack astro-ssr, or drop the feature.`);
+  }
   // Resolve the requires DAG first (topological, cycle-guarded).
   for (const entry of (m.requires || [])) {
     const { name: req, min } = parseRequire(entry);
@@ -476,9 +513,15 @@ function i18nCatalog() {
 
 const listLocales = () => Object.keys(i18nCatalog().locales);
 
-// Which runtime files a stack gets. Astro-family stacks render on the server
-// (locale comes from the URL); the react SPA needs the persisted-choice hook.
-const stackKind = (stack) => (stack.includes('react') ? 'react' : 'astro');
+// Which runtime files a stack gets. Astro-family stacks route by URL (the
+// locale is a path segment); the react SPA needs the persisted-choice hook.
+// The family comes from the template's stack.json — the name is only sniffed
+// for an app whose lockfile names a template that no longer exists, which is
+// the one case where dying would be worse than guessing.
+const stackKind = (stack) =>
+  (existsSync(join(TEMPLATES, stack, 'stack.json'))
+    ? stackMeta(stack).family
+    : (stack.includes('react') ? 'react' : 'astro'));
 const I18N_RUNTIME = {
   astro: [
     ['i18n.ts', 'src/lib/i18n.ts'],
@@ -859,7 +902,10 @@ function cmdNew({ pos, opts }) {
   mkdirSync(appDir, { recursive: true });
   cpSync(join(TEMPLATES, stack), appDir, {
     recursive: true,
-    filter: (src) => !/(^|\/)(node_modules|\.git|dist|\.astro)(\/|$)/.test(src),
+    // stack.json describes the stack to the composer; it is not part of the
+    // app, and an app carrying it would invite someone to edit it there and
+    // wonder why nothing changed.
+    filter: (src) => !/(^|\/)(node_modules|\.git|dist|\.astro|stack\.json)(\/|$)/.test(src),
   });
   const brotea = { schema: 2, composer: VERSION, stack, features: {} };
   writeJson(join(appDir, 'brotea.json'), brotea);
@@ -948,7 +994,10 @@ function cmdNewFactory({ pos }) {
 function cmdList({ pos }) {
   if ((pos[0] || 'features') === 'stacks') {
     log('stacks:');
-    for (const s of listStacks()) log(`  - ${s}`);
+    for (const s of listStacks()) {
+      const m = stackMeta(s);
+      log(`  - ${s}  [${m.family} · ${m.render}]  — ${m.description || ''}`);
+    }
     return;
   }
   if (pos[0] === 'locales') {
@@ -972,7 +1021,8 @@ function cmdList({ pos }) {
   for (const f of listFeatures()) {
     const m = manifest(f);
     const req = m.requires && m.requires.length ? `  requires: ${m.requires.join(',')}` : '';
-    log(`  - ${f}@${m.version}  [${m.stacks.join(',')}]${req}  — ${m.description || ''}`);
+    const srv = m.render === 'server' ? '  needs: a server' : '';
+    log(`  - ${f}@${m.version}  [${m.stacks.join(',')}]${req}${srv}  — ${m.description || ''}`);
   }
 }
 

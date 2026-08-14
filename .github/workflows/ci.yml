@@ -136,6 +136,41 @@ jobs:
           node scripts/gen-model.mjs /tmp/model-canary --check
           node scripts/check-model-agrees.mjs /tmp/model-canary
 
+      # 5a-quinquies. The server stack. A brick that needs a request handler
+      #               must be refused on a stack that builds a bundle and
+      #               stops — the alternative is an app that installs the
+      #               brick, ships the route, and never runs it.
+      - name: The server stack composes, and refuses what it cannot run
+        run: |
+          node cli/brotea.mjs new ssr-canary --stack astro-ssr \
+            --features social-calendar,auth --dir /tmp/ssr-canary
+          grep -q "output: 'server'" /tmp/ssr-canary/astro.config.mjs \
+            || { echo "::error::the ssr stack is not rendering on the server"; exit 1; }
+          grep -q 'HOST=0.0.0.0' /tmp/ssr-canary/Dockerfile \
+            || { echo "::error::the container would listen on localhost only"; exit 1; }
+          grep -q 'dist/server/entry.mjs' /tmp/ssr-canary/Dockerfile \
+            || { echo "::error::nothing starts the server"; exit 1; }
+          test ! -e /tmp/ssr-canary/stack.json \
+            || { echo "::error::stack.json is catalog metadata, not app content"; exit 1; }
+          node cli/brotea.mjs i18n check --app /tmp/ssr-canary
+          # A brick that declares it needs a server, built from a real one so
+          # the check cannot pass because the fixture was wrong.
+          node -e '
+            const fs = require("fs");
+            fs.cpSync("feature-templates/roadmap", "feature-templates/_server-canary", { recursive: true });
+            const p = "feature-templates/_server-canary/feature.json";
+            const m = JSON.parse(fs.readFileSync(p, "utf8"));
+            m.name = "_server-canary"; m.render = "server";
+            fs.writeFileSync(p, JSON.stringify(m, null, 2));
+          '
+          if node cli/brotea.mjs new refuse-canary --stack astro \
+               --features _server-canary --dir /tmp/refuse-canary; then
+            echo "::error::a brick needing a server installed on a static stack"; exit 1
+          fi
+          node cli/brotea.mjs new accept-canary --stack astro-ssr \
+            --features _server-canary --dir /tmp/accept-canary
+          rm -rf feature-templates/_server-canary
+
       # 5b-bis. Wiring used to fail SOFT: a missing anchor logged a warning and
       #         the install still reported success, so a brick could be
       #         "installed" and do nothing at all. And `cpSync` overwrote

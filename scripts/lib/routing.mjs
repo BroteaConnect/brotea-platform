@@ -10,6 +10,10 @@
 // Pure functions, no network: whatever decided if production lived or not has
 // to be testable without deploying anything.
 
+/** What each kind of app listens on: nginx serves a bundle on 80, the Astro
+ *  node adapter listens on 4321 (and the Dockerfile sets PORT to match). */
+export const PORT_BY_RENDER = { static: '80', server: '4321' };
+
 /** The port Traefik must send traffic to. `ports_exposes` can carry several
  *  separated by commas; the first one is the one Coolify routes. */
 export const routedPort = (portsExposes) =>
@@ -37,9 +41,19 @@ export const portsInLabels = (labels) =>
  * The healthcheck gave «connection refused» with the app perfectly booted, and
  * Coolify rolled the deploy back. 127.0.0.1 has no such ambiguity.
  */
-export function routingPatch(app, { decode, encode }) {
+export function routingPatch(app, { decode, encode }, want = {}) {
   const patch = {};
-  const port = routedPort(app.ports_exposes);
+  // `want.port` is what the app's STACK requires (a server stack listens on
+  // 4321; a static bundle is served by nginx on 80). It is applied in one
+  // direction only: an app that should be a server and is routed to 80 is
+  // broken, but an app whose lockfile says static while it actually runs a
+  // server is `rafael-news` — its lockfile said `astro` for weeks after it
+  // grew a node adapter, and "converging" it would have taken production down
+  // to fix a number in a file.
+  const port = want.port && want.port !== routedPort(app.ports_exposes)
+    ? want.port
+    : routedPort(app.ports_exposes);
+  if (want.port && want.port !== routedPort(app.ports_exposes)) patch.ports_exposes = want.port;
 
   if (app.health_check_enabled && app.health_check_host === 'localhost') {
     patch.health_check_host = '127.0.0.1';

@@ -8,10 +8,11 @@ const PROJECT_NAME = '__PROJECT_NAME__';
 const PROJECT_SLUG = '__PROJECT_SLUG__';
 const ENDPOINT = `https://api.brotea.dev/roadmap?project=${PROJECT_SLUG}`;
 import '../../styles/theme.css';
-import { dirOf, localePath, localePaths, t } from '../../lib/i18n';
+import { dirOf, localeOf, localePath, localePaths, t, unknownLocale } from '../../lib/i18n';
 
 export const getStaticPaths = localePaths;
-const { locale } = Astro.props;
+if (unknownLocale(Astro)) return new Response(null, { status: 404 });
+const locale = localeOf(Astro);
 const COLUMNS = ['planned', 'in_progress', 'shipped'] as const;
 ---
 

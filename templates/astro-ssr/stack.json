@@ -1,0 +1,6 @@
+{
+  "name": "astro-ssr",
+  "family": "astro",
+  "render": "server",
+  "description": "Astro rendered per request (node adapter) — sessions, API routes, drafts"
+}

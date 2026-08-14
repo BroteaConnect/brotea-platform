@@ -66,7 +66,8 @@ the hook.
 |-------|---------|
 | `requires` | features installed first (topological DAG) |
 | `provides` | capabilities other features can depend on |
-| `stacks` | which stack bases this feature supports |
+| `stacks` | which stacks this brick supports — a FAMILY name (`astro`) covers every stack in it, a stack name covers only that one |
+| `render` | `"server"` if the brick ships request handlers; it is then refused on a static stack instead of shipping a route that never runs |
 | `env` | keys appended to the app's `.env.example` |
 | `nav` | navigation entries |
 | `wire` | per-stack idempotent inserts at base anchors |
