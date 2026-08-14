@@ -26,13 +26,13 @@
 // Spanish function words — because the alternative (a language model per file)
 // cannot run in CI. It over-reports rather than under-reports, and every hit is
 // a line you can read for yourself.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const checkOnly = process.argv.includes('--check');
 
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', '.astro', 'tmp', 'projects', 'backups']);
 const SKIP_FILES = [
   /^bot\//,                          // the bot IS the Telegram UI: Spanish by rule
   /scripts\/metrics\/fixtures\//,     // captured output of real projects, not prose
@@ -51,17 +51,15 @@ const TEXT = /\.(md|mjs|cjs|js|ts|tsx|astro|json|sh|yml|yaml|css|html)$/;
 const WORDS = /\b(que|para|con|los|las|del|una|por|como|pero|porque|cuando|donde|desde|hasta|sobre|entre|cada|todo|todos|toda|todas|esto|esta|este|estos|estas|eso|aqui|aquí|aquel|sin|más|menos|muy|nunca|siempre|tambien|también|sólo|puede|hace|hacer|tiene|tener|está|están|haya|debe|deben|falta|faltan|antes|después|mientras|además|según|así|aunque|cualquier|ninguno|ninguna|alguien|nadie|nombre|fichero|ficheros|carpeta|línea|líneas|prueba|pruebas|cambio|cambios|dato|datos|usuario|usuarios|clave|claves|correo|contraseña|idioma|idiomas|despliegue|despliegues|fábrica|plantilla|plantillas|regla|reglas|puerta|puertas)\b/gi;
 const ACCENTS = /[áéíóúñÁÉÍÓÚÑ¿¡]/g;
 
-const files = [];
-(function walk(dir) {
-  for (const entry of readdirSync(dir)) {
-    if (SKIP_DIRS.has(entry)) continue;
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) { walk(full); continue; }
-    const rel = relative(ROOT, full);
-    if (!TEXT.test(rel) || SKIP_FILES.some((re) => re.test(rel))) continue;
-    files.push(rel);
-  }
-})(ROOT);
+// Only what git TRACKS. Walking the filesystem meant reading whatever happened
+// to be lying in the working tree — a local checkout of another repo, build
+// output, and `.claude/settings.local.json`, which is gitignored precisely
+// because it stores approved commands with credentials inside them. The
+// factory's tree is what is committed; nothing else is its business.
+const files = execSync('git ls-files -z', { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
+  .split('\0')
+  .filter(Boolean)
+  .filter((rel) => TEXT.test(rel) && !SKIP_FILES.some((re) => re.test(rel)));
 
 const hits = [];
 for (const rel of files.sort()) {
