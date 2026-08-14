@@ -134,24 +134,7 @@ jobs:
           test -f /tmp/model-canary/src/lib/model.ts \
             || { echo "::error::the composer did not generate the model"; exit 1; }
           node scripts/gen-model.mjs /tmp/model-canary --check
-          node -e '
-            const fs = require("fs");
-            const gen = fs.readFileSync("/tmp/model-canary/src/lib/model.ts", "utf8");
-            const hand = fs.readFileSync(
-              "feature-templates/social-calendar/astro/src/lib/social.ts", "utf8");
-            const grab = (src, name) => {
-              const m = src.match(new RegExp(name + "\\s*=\\s*\\[([^\\]]*)\\]", "s"));
-              return m ? m[1].split(",").map((s) => s.trim().replace(/'\"/g, "")).filter(Boolean) : null;
-            };
-            for (const [h, g] of [["NETWORKS", "VARIANTS_NETWORK"], ["VARIANT_STATES", "VARIANTS_STATE"]]) {
-              const a = grab(hand, h), b = grab(gen, g);
-              if (!a || !b || JSON.stringify(a) !== JSON.stringify(b)) {
-                console.error(`::error::${h} and the schema disagree: ${a} vs ${b}`);
-                process.exit(1);
-              }
-            }
-            console.log("the UI vocabulary and the schema still agree");
-          '
+          node scripts/check-model-agrees.mjs /tmp/model-canary
 
       # 5b-bis. Wiring used to fail SOFT: a missing anchor logged a warning and
       #         the install still reported success, so a brick could be
