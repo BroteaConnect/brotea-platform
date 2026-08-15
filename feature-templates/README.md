@@ -88,6 +88,12 @@ the hook.
   PocketBase (`pb/hooks/brotea-auth.pb.js`, installed by
   `scripts/auth-provision.mjs`). See its `wire.md` — the gate is opt-in per
   screen and the collection rules are the real protection.
+- **list** `[react, astro]` — search, sort and paging for any list screen:
+  `src/lib/list.mjs` (plain JS + a `.d.mts`, so `node --test` can run it with no
+  dependencies installed), `useList`/`useRemoteList` for React and a
+  `Pager.astro` for the other stack. It renders **no rows** — a kanban, a photo
+  grid and a table of identities are different screens; what they share is what
+  happens between the records and the screenful, which is where the bugs are.
 - **newsletter** `[react, astro]` — email capture form; self-contained frontend.
 - **roadmap** `[react, astro]` — public roadmap page reading `roadmap_items`
   via `GET api.brotea.dev/roadmap?project=<slug>`; the astro variant is

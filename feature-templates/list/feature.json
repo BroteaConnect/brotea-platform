@@ -1,0 +1,11 @@
+{
+  "name": "list",
+  "version": "1.0.0",
+  "description": "Search, sort and paging for any list screen — dependency-free logic shared by both stacks, plus the controls and their copy in both languages. It renders no rows: the fleet's list screens are genuinely different from one another, what they share is what happens between the records and the screenful.",
+  "requires": [],
+  "provides": ["list"],
+  "stacks": ["react", "astro"],
+  "env": [],
+  "services": [],
+  "wire": {}
+}

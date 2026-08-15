@@ -4,6 +4,7 @@
 // the role again in PocketBase, because a hidden button is not a permission.
 import Layout from '../../../layouts/Layout.astro';
 import AuthGate from '../../../components/AuthGate.astro';
+import Pager from '../../../components/Pager.astro';
 import { localeOf, localePaths, t, unknownLocale } from '../../../lib/i18n';
 
 export const getStaticPaths = localePaths;
@@ -29,6 +30,11 @@ const locale = localeOf(Astro);
     <h1>{t(locale, 'admin.users.title')}</h1>
     <p class="msg" id="admin-msg" role="alert"></p>
 
+    <label class="search">
+      {t(locale, 'list.search')}
+      <input type="search" id="admin-search" autocomplete="off" />
+    </label>
+
     <table>
       <thead>
         <tr>
@@ -40,6 +46,7 @@ const locale = localeOf(Astro);
       </thead>
       <tbody id="admin-rows"></tbody>
     </table>
+    <Pager locale={locale} id="admin" />
 
     <h2>{t(locale, 'admin.users.grant')}</h2>
     <form id="admin-grant">
@@ -77,8 +84,14 @@ const locale = localeOf(Astro);
 <script>
   import { currentUser } from '../../../lib/auth';
   import { grant, invite, listIdentities, knownApps, revoke, rolesOf, type Identity } from '../../../lib/admin';
+  // Searching, sorting and paging come from the `list` brick: an admin screen
+  // is exactly where a fleet's worth of identities stops fitting on one page,
+  // and none of that logic is specific to this table.
+  import { view } from '../../../lib/list.mjs';
 
   const root = document.getElementById('admin-users') as HTMLElement;
+  const search = document.getElementById('admin-search') as HTMLInputElement;
+  const pager = document.getElementById('admin-pager') as HTMLElement & { update(p: unknown): void };
   const rows = document.getElementById('admin-rows') as HTMLElement;
   const msg = document.getElementById('admin-msg') as HTMLElement;
   const grantForm = document.getElementById('admin-grant') as HTMLFormElement;
@@ -101,9 +114,13 @@ const locale = localeOf(Astro);
     return td;
   }
 
+  // What the screen holds, so typing or turning the page does not re-ask the
+  // server for something it already has.
+  let identities: Identity[] = [];
+  let page = 1;
+
   async function render() {
     msg.textContent = '';
-    let identities: Identity[] = [];
     try {
       identities = await listIdentities();
     } catch (err) {
@@ -112,16 +129,29 @@ const locale = localeOf(Astro);
     }
     fill(knownEmails, identities.map((i) => i.email));
     fill(knownAppList, knownApps(identities));
+    draw();
+  }
+
+  function draw() {
+    const shown = view(identities, {
+      query: search.value,
+      fields: ['email'],
+      sort: 'email',
+      page,
+      size: 25,
+    });
+    page = shown.page;
+    pager.update(shown);
 
     rows.replaceChildren();
-    if (!identities.length) {
+    if (!shown.items.length) {
       const tr = document.createElement('tr');
       tr.append(cell(root.dataset.msgEmpty ?? ''));
       rows.append(tr);
       return;
     }
 
-    for (const person of identities) {
+    for (const person of shown.items) {
       const tr = document.createElement('tr');
       tr.append(cell(person.email + (person.disabled ? ' ⛔' : '')));
       tr.append(cell(rolesOf(person).join(' · ') || '—'));
@@ -184,6 +214,15 @@ const locale = localeOf(Astro);
     inviteForm.reset();
   });
 
+  // Typing filters what is already loaded, so there is nothing to debounce and
+  // no request to arrive out of order. Any search sends the reader back to the
+  // first page — page 3 of the old results is not page 3 of the new ones.
+  search.addEventListener('input', () => { page = 1; draw(); });
+  pager.addEventListener('brotea:page', (e) => {
+    page = (e as CustomEvent<{ page: number }>).detail.page;
+    draw();
+  });
+
   function start() {
     // The nav link ships hidden and is revealed here, so a member never sees a
     // door they cannot open. The door itself is locked server-side regardless.
@@ -200,6 +239,12 @@ const locale = localeOf(Astro);
 </script>
 
 <style>
+  .search { display: block; margin-bottom: var(--space-4); font-weight: 600; }
+  .search input {
+    display: block; width: 100%; max-width: 24rem; margin-top: .35rem; padding: .5rem;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--bg); color: var(--text); font: inherit;
+  }
   table { width: 100%; border-collapse: collapse; margin-bottom: var(--space-6); }
   th, td { text-align: start; padding: var(--space-3); border-bottom: 1px solid var(--border); vertical-align: top; }
   th { font-family: var(--font-display); font-size: .9rem; color: var(--muted); }
