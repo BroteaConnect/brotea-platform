@@ -1,6 +1,6 @@
 {
   "name": "quality-gate",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "The gate every app of the factory carries inside. It is materialized with `brotea quality sync` and its version is recorded in brotea.json, so the fleet migrates with the same machinery as the theme and the languages.",
   "principle": "The gate has to run in the project's CI, where the factory does NOT exist: that is why it is materialized inside the repo instead of being invoked from outside. The same lesson we learned with the i18n gate.",
   "materializes": [
@@ -63,5 +63,9 @@
     "react": {
       "typescript": "^5.6.0"
     }
+  },
+  "identity": {
+    "why": "templates and bricks ship __PROJECT_NAME__ / __PROJECT_SLUG__ / __PROJECT_DESCRIPTION__, and until 2026-08-15 nothing replaced them: f4-canary served a page titled __PROJECT_NAME__ and a migrated landing posted data-project=__PROJECT_SLUG__ to the factory",
+    "what": "`brotea quality sync` substitutes them from the lockfile's `project` block, or from the directory name for an app that predates it"
   }
 }

@@ -905,6 +905,18 @@ function applyQuality(appDir, brotea = null) {
     log('+ .dockerignore');
   }
 
+  // The identity markers, for an app scaffolded before anything substituted
+  // them. `f4-canary` served a page titled `__PROJECT_NAME__` for weeks. An app
+  // that predates the `project` block falls back to its directory name, which
+  // is the slug for every project in the fleet.
+  lock.project = lock.project ?? {
+    slug: basename(appDir),
+    name: nameFromSlug(basename(appDir)),
+    description: nameFromSlug(basename(appDir)),
+  };
+  const written = substituteIdentity(appDir, lock.project);
+  if (written) log(`= ${lock.project.name} (${lock.project.slug}) written into ${written} file(s)`);
+
   lock.quality = { version: g.version };
   lock.composer = VERSION;
   writeJson(join(appDir, 'brotea.json'), lock);
