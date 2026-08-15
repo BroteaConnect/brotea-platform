@@ -9,7 +9,10 @@ The part of a list screen that is the same everywhere, and nothing else.
   beside it, so `node --test` can run it in a CI that installs no dependencies —
   this is the logic every list gets wrong, so it has to be testable.
 - **react/** → `src/lib/useList.ts` (`useList`, `useRemoteList`) and
-  `src/components/Pager.tsx` (`Pager`, `ListStatus`).
+  `src/components/Pager.tsx` + `Pager.css` (`Pager`, `ListStatus`). The
+  component imports its own stylesheet: React has no scoped-style equivalent of
+  the astro side, and a control shipped without its appearance is raw browser
+  buttons at the bottom of somebody's grid.
 - **astro/** → `src/components/Pager.astro`.
 - **i18n/** → ten `list.*` keys in both required languages.
 
