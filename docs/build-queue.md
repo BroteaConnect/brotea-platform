@@ -339,3 +339,40 @@ composable and configurable as the brick model allows.
 > **Still open from T4:** the list and pagination brick, and migrating the seven
 > `landing-astro` projects to `astro + landing` so the deprecated stack can be
 > deleted.
+
+> **Progress 2026-08-15.** The landing became a brick in practice, and doing it
+> for a real project found two failures that had been in the composer all along:
+>
+> 12. **The sections are the copy** (#52). The landing brick rendered a hero and
+>     a form; every real landing in the fleet has more. It now renders what
+>     there are words for — features, how-it-works, FAQ, call to action — so a
+>     section with no dictionary entries is not there at all. `has(key)` and
+>     `series('features.{n}.title')` live in the shared i18n runtime.
+> 13. **sam-self-cleaning-bottle left `landing-astro`** (its #7). Same page,
+>     compared word by word against the previous build: nothing lost, nothing
+>     added. `templates/landing-astro` now has no instances left.
+> 14. **A brick installed NOTHING on the server stack** (#53). Brick
+>     directories are named after stacks, so on `astro-ssr` only `shared/`
+>     matched: every astro brick reported "installed" and copied no pages. It
+>     was invisible because `[...lang]/index.astro` is a rest route that answers
+>     /anything/at/all with the home page — which is what I read as "the
+>     calendar works" when #47 shipped. It did not. Directories and wiring
+>     resolve by family now, and a multi-segment path is a 404.
+> 15. **Nothing ever substituted `__PROJECT_NAME__` / `__PROJECT_SLUG__`**
+>     (#53, #54). Every app that reads correctly does so because a human edited
+>     it; the one time nobody did, a landing reached production with
+>     `data-project="__PROJECT_SLUG__"` — a form naming a project that does not
+>     exist. The composer writes them at `new` and `add`, `quality sync`
+>     backfills them, and CI refuses a composed app that still carries one.
+> 16. **The sweep lied twice before it worked** (#55, #56). `gh pr checks
+>     --watch` right after a push reads as red; `gh pr view <branch>` returns
+>     MERGED pull requests, so the second pass "merged" the first pass's ten and
+>     reported ten successes with nothing proposed. It reads open PRs only and
+>     now verifies against main before saying a project moved.
+>
+> **The fleet is on gate 1.4.1**, every project has a recorded identity, and no
+> app carries a placeholder.
+>
+> **Still open from T4:** the list and pagination brick, and deleting
+> `templates/landing-astro` (no instances left — the deletion itself is all that
+> remains).
