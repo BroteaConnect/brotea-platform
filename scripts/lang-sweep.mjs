@@ -39,6 +39,9 @@ const SKIP_FILES = [
   /(^|\/)i18n\//,                    // the locale catalog is data
   /locales\/[a-z-]+\.json$/,         // app copy is data
   /\/i18n\/[a-z-]+\.json$/,          // a brick's copy is data
+  /^emails\/dist\//,                 // rendered email bodies: the copy inside them
+                                     // is data from emails/i18n, and the file is
+                                     // generated — editing it is not how it changes
   /notify-telegram\.sh$/,            // Telegram speaks Spanish by rule
   /lang-sweep\.mjs$/,                // this file names the words it looks for
   /package-lock\.json$/,
