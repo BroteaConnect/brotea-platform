@@ -76,6 +76,10 @@ export function useRemoteList<T>(fetcher: (query: string) => Promise<T[]>, opts:
   delay?: number;
 } = {}) {
   const [query, setQuery] = useState('');
+  // Bumped to re-ask the server for the same query — what a screen needs after
+  // it creates, edits or deletes a row. Without it the first adopter kept its
+  // own copy of the list beside this one, which is how the two disagree.
+  const [nonce, setNonce] = useState(0);
   const [items, setItems] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
@@ -100,7 +104,15 @@ export function useRemoteList<T>(fetcher: (query: string) => Promise<T[]>, opts:
     const d = debounce(go, opts.delay ?? 300);
     d();
     return () => d.cancel();
-  }, [query, opts.minChars, opts.delay]);
+  }, [query, nonce, opts.minChars, opts.delay]);
 
-  return { items, loading, error, query, setQuery };
+  return {
+    items,
+    loading,
+    error,
+    query,
+    setQuery,
+    /** Re-run the current query. The stale-answer guard still applies. */
+    reload: () => setNonce((n) => n + 1),
+  };
 }
