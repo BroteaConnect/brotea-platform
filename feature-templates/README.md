@@ -91,5 +91,6 @@ the hook.
 - **newsletter** `[react, astro]` — email capture form; self-contained frontend.
 - **roadmap** `[react, astro]` — public roadmap page reading `roadmap_items`
   via `GET api.brotea.dev/roadmap?project=<slug>`; the astro variant is
-  anchor-free and vanilla so it also drops into legacy landing-astro projects
+  anchor-free and vanilla so it also drops into projects that predate the
+  composer
   (see its `wire.md` for the placeholder step).

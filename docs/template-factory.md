@@ -15,9 +15,11 @@ contract is written once; only the presentation layer varies per stack.
 | Locale catalog | `i18n/locales.json` + `i18n/runtime/` | copy as data, every app bilingual from birth (`docs/i18n-contract.md`) |
 | App record | `<app>/brotea.json` | stack + installed feature versions + theme + i18n (source of truth) |
 
-Stacks so far: **react** (Vite SPA, app-like) and **astro** (content/SEO,
-renders React features as `client:load` islands). `landing-astro` remains for
-existing flows.
+Stacks so far: **react** (Vite SPA, app-like), **astro** (content/SEO, renders
+React features as `client:load` islands) and **astro-ssr** (the same, rendered
+per request, for sessions and API routes). A landing is `astro` plus the
+`landing` brick — `landing-astro` was deleted on 2026-08-15 once its last
+project left it.
 
 > **Removed 2026-08-14.** `web-next` and `api-fastapi` were deleted. Zero
 > projects had ever been scaffolded from either; neither shipped a Dockerfile,
@@ -126,7 +128,7 @@ served read-only by `requirements-api` at
 pure frontend. Item status derives from the linked `features` row at read
 time, so the public roadmap never drifts from the real lifecycle. Its astro
 variant is deliberately anchor-free and React-free so it can also be applied
-to the pre-factory landing-astro projects (details in
+to the projects that predate the composer (details in
 `feature-templates/roadmap/wire.md`).
 
 ## Roadmap

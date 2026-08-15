@@ -6,7 +6,7 @@ that turns Telegram ideas into deployed projects lives.
 | Directory | What it is |
 |---|---|
 | `cli/` | the composer (`brotea new/add/theme/i18n/new-factory/list`) |
-| `templates/` | stack skeletons (astro, landing-astro, react) |
+| `templates/` | stack skeletons (astro, astro-ssr, react) |
 | `feature-templates/` | installable bricks (db, analytics, error-tracking, newsletter, roadmap) |
 | `themes/` · `i18n/` | design and language catalogs — **data, not code** |
 | `factory-templates/` | factory manifests and the chassis contract (C3) |

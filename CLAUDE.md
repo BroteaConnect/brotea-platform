@@ -36,8 +36,9 @@ Three exceptions, each for a reason:
   services run from this working tree, so restart them after touching them.
 - projects/<slug>/         cloned repo + worktrees wt-<feature>
 - templates/               base scaffolds; each declares family+render in
-                           stack.json (astro, astro-ssr, react,
-                           landing-astro→deprecated). templates/README.md
+                           stack.json (astro, astro-ssr, react).
+                           A landing is astro + the `landing` brick.
+                           templates/README.md
 - themes/ + i18n/          design tokens and locale catalog, both DATA
                            (docs/theme-contract.md, docs/i18n-contract.md)
 - quality/ + scripts/metrics/  fleet code metrics, budgets and the tools' shared

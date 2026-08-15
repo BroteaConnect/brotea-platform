@@ -69,7 +69,7 @@ jobs:
       #    project.
       - name: Template i18n
         run: |
-          for t in astro landing-astro react; do
+          for t in astro astro-ssr react; do
             node cli/brotea.mjs i18n check --app "templates/$t"
           done
 

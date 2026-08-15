@@ -494,8 +494,10 @@ than dressing up as compliance.
 
 **B1 — the artifacts every gate requires do not exist anywhere in the fleet.**
 Check 6 (review artifacts). Verified 2026-08-04: no privacy, terms, legal or
-data-deletion page exists in `templates/astro`, `templates/landing-astro`,
-`templates/react`, `templates/web-next` or any feature brick — the search for
+data-deletion page exists in `templates/astro`, `templates/react` or any
+feature brick (checked again on 2026-08-15: `landing-astro`, `web-next` and
+`api-fastapi` have since been deleted, and none of the templates that replaced
+them ship one either) — the search for
 `*privac*`, `*legal*`, `*terms*`, `*aviso*` across `/home/ubuntu/brotea/templates`
 returns nothing. Google's verification requires a privacy policy hosted within
 the homepage's domain and linked from it; Meta requires a privacy policy URL plus

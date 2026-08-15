@@ -12,7 +12,11 @@ from it:
 | `astro` | astro | static | Astro built to a bundle, served by nginx. The default. |
 | `astro-ssr` | astro | server | Astro rendered per request (node adapter): sessions, API routes, drafts. |
 | `react` | react | static | React SPA, static bundle. |
-| `landing-astro` | astro | static | **Deprecated** — `--stack astro --features landing`. Kept while the seven live landings are migrated. |
+
+There was a fourth, `landing-astro`, whose only difference from `astro` was
+that it shipped a landing page. It is gone: a landing is `--stack astro
+--features landing`, and standing apart cost a second copy of every theme, i18n
+and quality migration.
 
 **family** decides which bricks fit and which i18n runtime is copied in. A brick
 that lists the family (`"stacks": ["astro"]`) works on every stack in it; a

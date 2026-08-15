@@ -24,8 +24,8 @@
   },
   "stacks": [
     "astro",
-    "react",
-    "landing-astro"
+    "astro-ssr",
+    "react"
   ],
   "future_stacks": [],
   "canary": {
