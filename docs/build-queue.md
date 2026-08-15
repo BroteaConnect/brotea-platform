@@ -373,6 +373,20 @@ composable and configurable as the brick model allows.
 > **The fleet is on gate 1.4.1**, every project has a recorded identity, and no
 > app carries a placeholder.
 >
-> **Still open from T4:** the list and pagination brick, and deleting
-> `templates/landing-astro` (no instances left — the deletion itself is all that
-> remains).
+> 17. **`templates/landing-astro` is gone** (#58). A stack is never only a
+>     directory: CI was checking the i18n of a template that no longer exists
+>     while not checking `astro-ssr`, and `/new-project` still DEFAULTED to it,
+>     so the next project would have been scaffolded onto nothing.
+> 18. **The list brick** (#59). Search, sort and paging, with no rows: a kanban,
+>     a photo grid and a table of identities are different screens, and what
+>     they share is what happens between the records and the screenful — which
+>     is where the four bugs live (a page number outliving its list, an
+>     out-of-order answer, a search that needs the accent typed, and copy in one
+>     language). `admin-users` uses it, so CI also exercises a brick arriving
+>     through another brick's `requires`.
+>
+> **T4 is closed.** What is left is not a queue item but a habit: adopting the
+> list brick in the screens that predate it (`inmobiliaria-crm`'s properties and
+> kanban carry their own hand-written stale-response guard and no paging at
+> all), and adopting `bookddy-gestior-foro-libros` and `document-manager` into
+> the composer — they have no lockfile, so no migration reaches them.
