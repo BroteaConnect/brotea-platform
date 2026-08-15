@@ -66,6 +66,16 @@ Astro — the page keeps its markup and its script, and asks the same functions:
 </script>
 ```
 
+## `reload()` (1.1.0)
+
+`useRemoteList` re-runs the current query when you call it. The first screen to
+adopt the brick — the estate agency's properties grid — creates, edits and
+deletes rows, and without this it would have kept its own copy of the list
+beside the hook's. Two lists of the same thing is how they end up disagreeing.
+
+The stale-answer guard still applies to the re-run, so a reload racing a
+keystroke cannot overwrite the newer results.
+
 ## Server-side searching
 
 Only when a collection outgrows the browser. The fleet's collections are
