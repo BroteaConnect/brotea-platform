@@ -40,8 +40,19 @@ conditionals and no hardcoding, whatever theme it is wearing.
 | `ok-strong` | `ok` | the green that also passes AA **as text** (market data) |
 | `danger-strong` | `danger` | ditto in red |
 | `bg-invert` / `text-invert` | `text` / `bg` | a full-bleed band on the opposite ground |
+| `highlight` / `highlight-contrast` | `accent` / `text-invert` | the brand's bright emphasis mark, and what reads on it |
+| `ground-alt` | `bg-invert` | a **second** dark ground, for a channel or a secondary band |
 | `font-brand` | `font-display` | brand type for the wordmark, distinct from headline type |
 | `measure` | `container` | reading width for prose, next to the shell width (`container`) |
+
+`highlight` is not `accent`. A brand usually has both, and they mean different
+things: in `brotea`, `accent` is Bloom Pink — which the CRM reserves for the
+only alert on a card — while `highlight` is Glow Yellow, the mark on a dark
+ground. The pair was added on 2026-08-15 after the estate agency's CRM needed
+"Eggplant ground, Glow mark" twice and could only write it by inverting other
+tokens; a design that can only be expressed as a hex is a design no theme can
+restyle. `ground-alt` is the same story for Brotea's Node Green: the guidelines
+name three dark grounds and the vocabulary could name one.
 
 Derivation guarantees existence, **not compliance**: `ok-strong` derived from a
 decorative `ok` is still a green that fails as text. `scripts/metrics/theme-contrast.test.mjs`

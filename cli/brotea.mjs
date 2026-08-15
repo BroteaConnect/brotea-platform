@@ -413,6 +413,17 @@ const THEME_COLORS_OPTIONAL = {
   'danger-strong': 'danger',  // same in red (market data)
   'bg-invert': 'text',        // full-bleed band with the background inverted
   'text-invert': 'bg',
+  // The brand's bright emphasis mark — Brotea's Glow Yellow. Not `accent`,
+  // which is the tertiary brand colour and carries a different meaning
+  // (`accent` is pink here, and pink is the alert). It exists because a design
+  // that says "Eggplant ground, Glow mark" could otherwise only be written as
+  // a hex, and a hex is a colour no theme can ever change.
+  'highlight': 'accent',
+  'highlight-contrast': 'text-invert',
+  // A SECOND dark ground. Brotea's guidelines name three (Dark Eggplant, Node
+  // Green, Deep Garnet); `bg-invert` covers the first, and this is the one a
+  // channel or a secondary band sits on.
+  'ground-alt': 'bg-invert',
 };
 const THEME_SHAPE = ['radius', 'radius-lg', 'shadow'];
 
