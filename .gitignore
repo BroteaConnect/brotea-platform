@@ -43,3 +43,6 @@ pb_data/
 
 # --- analysis artefacts (regenerable, and they name client work) -----------
 analysis/*.png
+
+# CodeGraph index: derived data, ~6 MB, rebuilt by `codegraph index`
+.codegraph/
