@@ -94,10 +94,32 @@ is never set by any provisioner, and there is no enrolment UI. Until both exist,
 the mitigation is policy, not code: grant per-app roles instead of `staff: true`,
 because one guessed staff password is admin in every app of the fleet.
 
-**B9 — Mail is broken upstream.** Supabase cannot send: Brevo answers
-`525 5.7.1 Unauthorized IP address`. Magic links and every notification are dead
-until an authorized-IP rule is relaxed in Brevo or the relay changes. Google
-sign-in is unaffected.
+**B9 — Mail is broken upstream. ✅ RESOLVED 2026-08-15.** Supabase could not
+send: Brevo answered `525 5.7.1 Unauthorized IP address`, so magic links,
+recoveries and invitations were all dead (Google sign-in never was).
+
+The IP could not be pinned from our side, and that was the whole difficulty:
+the error carries **no address**, and Supabase has no static egress to
+allowlist — its network-restriction API covers the database only, and Auth
+sends from shared infrastructure in `eu-west-1`. The fix was in Brevo
+(*Security → Authorized IPs*), where the account owner authorized the AWS
+range.
+
+Verified rather than assumed, by making Supabase attempt real sends and reading
+its own logs: the same request that answered `525` now completes with no error,
+and both paths the fleet depends on return 200 — `/recover` and the admin
+`/invite` behind the user-administration panel (its test user was deleted
+again).
+
+Two things this leaves behind:
+
+- **The SMTP key is now the whole protection**, since IP blocking no longer
+  stands in front of it. It should be rotated, and it lives in exactly two
+  places: `~/.config/brotea/brevo.env` and the Supabase project (written by
+  `scripts/supabase-config.mjs`, never printed).
+- **The stored `BREVO_API_KEY` is dead** — Brevo answers `401 Key not found`.
+  Nothing in the factory uses it, so nothing broke, but it cannot be used to
+  inspect the account either.
 
 ---
 
