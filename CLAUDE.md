@@ -44,6 +44,9 @@ Three exceptions, each for a reason:
 - quality/ + scripts/metrics/  fleet code metrics, budgets and the tools' shared
                            config (docs/quality-metrics.md). `node
                            scripts/measure-fleet.mjs` is READ-ONLY; it never fixes.
+- emails/                  the transactional email templates (react.email →
+                           emails/dist, applied with
+                           scripts/apply-mail-templates.mjs). emails/README.md
 - scripts/                 utilities (notify-telegram.sh <topic> <msg> [-b botones])
 - bot/ + orchestrator/     platform services (systemd; see bot/README.md)
 - compose/                 platform docker

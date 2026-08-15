@@ -1,0 +1,21 @@
+{
+  "name": "@brotea/emails",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "The factory's transactional email templates: react.email sources, the HTML they render to, and the tests that keep them inside Supabase's limits.",
+  "scripts": {
+    "build": "node render.mjs",
+    "check": "node render.mjs --check",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@react-email/components": "^0.0.32",
+    "@react-email/render": "^1.0.5",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

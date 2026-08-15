@@ -1,0 +1,7 @@
+node_modules/
+.build/
+
+# ...but dist/ is not build output here, it is what gets applied to the
+# identity plane, and the CI that tests it installs nothing.
+!dist/
+!dist/**
