@@ -407,8 +407,29 @@ composable and configurable as the brick model allows.
 >     language). `admin-users` uses it, so CI also exercises a brick arriving
 >     through another brick's `requires`.
 >
-> **T4 is closed.** What is left is not a queue item but a habit: adopting the
-> list brick in the screens that predate it (`inmobiliaria-crm`'s properties and
-> kanban carry their own hand-written stale-response guard and no paging at
-> all), and adopting `bookddy-gestior-foro-libros` and `document-manager` into
-> the composer — they have no lockfile, so no migration reaches them.
+> **T4 is closed.** What was left was not a queue item but a habit, and both
+> halves of it are done (2026-08-15):
+>
+> - **The list brick is adopted** where it was written by hand.
+>   `inmobiliaria-crm`'s properties grid had a debounce, a ref to discard
+>   out-of-order answers and no paging at all — the four bugs the brick exists
+>   to stop. Adoption found two holes in the brick itself, which is what
+>   adoption is for: no way to re-ask for the list after creating or deleting a
+>   row (`reload()`, 1.1.0) and a React pager shipped with no styles at all
+>   (1.2.0).
+> - **The fleet is twelve, not ten.** `document-manager` and
+>   `bookddy-gestior-foro-libros` had no lockfile, so no migration reached them:
+>   old gate, no identity, none of the week's fixes. Both now carry a
+>   `brotea.json` that records what was already true, and `fleet-sync --dry-run`
+>   reports all twelve current.
+>
+>   Adopting the first switched on `astro check`, which found three real type
+>   errors in the passphrase gate that nothing had ever looked at. And the
+>   gate's shared test script would have quietly stopped running that repo's own
+>   21 assertions about the encrypted document store — they run in a workflow
+>   the gate does not own.
+>
+> And the theme vocabulary grew by the two colours two designs needed and could
+> not name: `highlight` (the brand's bright mark) and `ground-alt` (a second
+> dark ground). Optional and derived, so no theme was invalidated and no app had
+> to migrate.
