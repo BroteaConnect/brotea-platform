@@ -1,6 +1,6 @@
 {
   "name": "brotea",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "The real Brotea brand (guidelines Madre V4): Electric Violet primary on bone, Glow Yellow CTAs on Dark Eggplant, PP Neue Machina type.",
   "fonts": {
     "sans": "'PP Neue Machina', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
@@ -18,7 +18,10 @@
       "border": "#E0DCD1",
       "ok": "#2BA26B",
       "warn": "#E4A126",
-      "danger": "#E0443E"
+      "danger": "#E0443E",
+      "highlight": "#E6FFA9",
+      "highlight-contrast": "#09092D",
+      "ground-alt": "#022922"
     },
     "dark": {
       "bg": "#09092D",
@@ -31,7 +34,10 @@
       "border": "#26264C",
       "ok": "#3FBF83",
       "warn": "#F0B445",
-      "danger": "#F0655F"
+      "danger": "#F0655F",
+      "highlight": "#E6FFA9",
+      "highlight-contrast": "#09092D",
+      "ground-alt": "#022922"
     }
   },
   "shape": {
@@ -39,6 +45,13 @@
     "radius-lg": "28px",
     "shadow": "0 4px 12px rgba(9, 9, 45, 0.08), 0 2px 4px rgba(9, 9, 45, 0.04)"
   },
-  "space": ["4px", "8px", "12px", "16px", "24px", "40px"],
+  "space": [
+    "4px",
+    "8px",
+    "12px",
+    "16px",
+    "24px",
+    "40px"
+  ],
   "container": "680px"
 }
