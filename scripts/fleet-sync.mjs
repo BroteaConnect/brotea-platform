@@ -134,7 +134,12 @@ this is the other half of that deal.`);
     continue;
   }
 
-  const existing = quiet(() => run('gh', ['pr', 'view', BRANCH, '--repo', repoName, '--json', 'number', '-q', '.number']));
+  // OPEN pull requests only. `gh pr view <branch>` happily returns the branch's
+  // last MERGED pull request, so the second sweep of the same fleet found the
+  // first sweep's #14, watched its long-finished checks, "merged" it again and
+  // reported ten successes while nothing had been proposed at all.
+  const existing = quiet(() => run('gh', ['pr', 'list', '--repo', repoName, '--head', BRANCH,
+    '--state', 'open', '--json', 'number', '-q', '.[0].number']));
   const pr = existing || run('gh', ['pr', 'create', '--repo', repoName, '--base', 'main', '--head', BRANCH,
     '--title', `chore(quality): catalog sync — gate ${gate}`,
     '--body', `The factory's quality catalog moved to **${gate}**; this repo was on **${at}**.\n\n`
@@ -177,6 +182,12 @@ this is the other half of that deal.`);
 
   run('gh', ['pr', 'merge', num, '--repo', repoName, '--squash', '--delete-branch']);
   git(repo, 'pull', '-q', '--ff-only');
+
+  // Say it landed only if it landed. Every wrong report this script has made
+  // was optimistic, and a migration that lies about being done is worse than
+  // one that fails: nobody looks again.
+  const landed = quiet(() => JSON.parse(readFileSync(join(repo, 'brotea.json'), 'utf8')).quality?.version);
+  if (landed !== gate) { say('unverified', `#${num} — main still reports gate ${landed ?? '(none)'}`); continue; }
   say('merged', `#${num} → gate ${gate}`);
 }
 
@@ -185,5 +196,6 @@ const by = (s) => report.filter((r) => r.state === s).length;
 console.log(`${report.length} project(s): ${by('merged')} merged, ${by('current')} already current, `
   + `${by('would-sync')} would sync, ${by('red') + by('no-ci')} red, `
   + `${by('dirty') + by('branched') + by('no-remote')} skipped`
-  + `${by('push-failed') ? `, ${by('push-failed')} could not be pushed` : ''}`);
-if (by('red') + by('no-ci') + by('push-failed')) process.exit(1);
+  + `${by('push-failed') ? `, ${by('push-failed')} could not be pushed` : ''}`
+  + `${by('unverified') ? `, ${by('unverified')} merged but not verified` : ''}`);
+if (by('red') + by('no-ci') + by('push-failed') + by('unverified')) process.exit(1);
