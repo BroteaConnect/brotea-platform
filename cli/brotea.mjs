@@ -563,7 +563,6 @@ function applyTheme(appDir, name, brotea = null) {
 // gets a self-contained copy in src/locales/config.json so it builds without
 // the factory.
 // ---------------------------------------------------------------------------
-const I18N_KEEP = /^(config|.*\.test)\./; // not dictionaries
 
 function i18nCatalog() {
   const p = join(I18N, 'locales.json');
