@@ -254,6 +254,21 @@ jobs:
             }
           '
 
+      # 5a-septies. A single-page app has one HTML file and many URLs. The
+      #             estate agency's CRM answered 404 on /hoy, /informes,
+      #             /ajustes and even /auth/callback for as long as it had
+      #             routes: nginx looked for a file with that name. The router
+      #             worked in-app, which is why nobody saw it.
+      - name: A react app serves its routes, not only its root
+        run: |
+          node cli/brotea.mjs new spa-canary --stack react --dir /tmp/spa-canary
+          test -f /tmp/spa-canary/nginx.conf \
+            || { echo "::error::the react stack ships no nginx config"; exit 1; }
+          grep -qF 'try_files $uri $uri/ /index.html' /tmp/spa-canary/nginx.conf \
+            || { echo "::error::nginx would 404 every route but the root"; exit 1; }
+          grep -q 'COPY nginx.conf' /tmp/spa-canary/Dockerfile \
+            || { echo "::error::the config never reaches the image"; exit 1; }
+
       # 5b-bis. Wiring used to fail SOFT: a missing anchor logged a warning and
       #         the install still reported success, so a brick could be
       #         "installed" and do nothing at all. And `cpSync` overwrote
