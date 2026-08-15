@@ -7,13 +7,16 @@ disable-model-invocation: true
 # New project $ARGUMENTS
 
 Arguments: `<slug> "<idea>" [stack]`. Slug must be kebab-case, unique.
-`stack` is optional and defaults to `landing-astro`. Factory stacks (`react`,
-`astro`) are scaffolded with the template CLI so the project is feature-ready.
+`stack` is optional and defaults to `astro`; a landing is that stack plus the
+`landing` brick, which is what a new project gets unless it asks for something
+else. Take `astro-ssr` only when the project needs a server (sessions, API
+routes, per-visitor pages).
 
 ## Precondition
 Query projects for the slug. If it already exists, report and stop.
-Verify the chosen template/stack exists under templates/ (default:
-landing-astro). Check the catalog with `node cli/brotea.mjs list stacks`.
+Verify the chosen stack exists under templates/ (default: `astro`). Check the
+catalog with `node cli/brotea.mjs list stacks`, which also prints each stack's
+family and whether it renders static or on a server.
 
 ## Steps
 1. Create the public GitHub repo with gh (`gh repo create brotea/<slug>

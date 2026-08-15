@@ -14,7 +14,7 @@ Provision the website with `scripts/umami-provision.mjs <slug> <domain>` →
 website_id, then set `PUBLIC_UMAMI_WEBSITE_ID` (and optionally
 `PUBLIC_UMAMI_SRC`) as **build-time** env on the Coolify app before deploying.
 
-## Retrofit for pre-factory landing-astro apps (no anchors)
+## Retrofit for apps that predate the composer (no anchors)
 
 1. Add the `<script is:inline …>` line (astro variant above) inside
    `<head>` of `src/layouts/Layout.astro`.

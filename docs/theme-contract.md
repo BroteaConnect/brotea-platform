@@ -114,8 +114,8 @@ generated file — edit the theme JSON in the factory and re-run, never the css.
 
 ## How templates consume it
 
-Each template imports `src/styles/theme.css` once (astro: in the Layout
-frontmatter; react: in `main.tsx`; landing-astro: in the page frontmatter) and
+Each template imports `src/styles/theme.css` once (astro and astro-ssr: in the
+Layout frontmatter; react: in `main.tsx`) and
 owns a `base.css` / style block written only in tokens. Templates ship with
 the default theme's generated css committed so they build standalone.
 

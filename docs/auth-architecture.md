@@ -57,7 +57,7 @@ Two lessons that belong in the design below, not in a footnote:
 
 | Layer | Reality |
 |---|---|
-| App skeletons | `templates/{astro,react,landing-astro,web-next,api-fastapi}`; static builds, multi-stage Dockerfile, nginx |
+| App skeletons | `templates/{astro,astro-ssr,react}`; static builds behind nginx, or a node server on 4321 for `astro-ssr` |
 | Backend, when an app has one | `db` brick → one **PocketBase 0.39.10** per app at `pb-<slug>.brotea.dev`, `provides: ["db","auth"]` |
 | Client | `feature-templates/db/shared/src/lib/pb.ts` — dependency-free; `login()` does `auth-with-password` and stores the token in `localStorage.pb_token` |
 | Live instances | `pb-inmobiliaria` (shared by the storefront and the CRM via `service_slugs`), `pb-f4-canary`, `pb-social-canary` |

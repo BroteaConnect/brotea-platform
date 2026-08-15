@@ -27,7 +27,7 @@
 // cannot run in CI. It over-reports rather than under-reports, and every hit is
 // a line you can read for yourself.
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
@@ -60,7 +60,11 @@ const ACCENTS = /[áéíóúñÁÉÍÓÚÑ¿¡]/g;
 const files = execSync('git ls-files -z --cached --others --exclude-standard', { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
   .split('\0')
   .filter(Boolean)
-  .filter((rel) => TEXT.test(rel) && !SKIP_FILES.some((re) => re.test(rel)));
+  .filter((rel) => TEXT.test(rel) && !SKIP_FILES.some((re) => re.test(rel)))
+  // `--cached` still lists a file deleted in the working tree, and reading it
+  // crashed the sweep mid-run: removing a directory is a normal thing to be
+  // doing when you run the gate.
+  .filter((rel) => existsSync(join(ROOT, rel)));
 
 const hits = [];
 for (const rel of files.sort()) {

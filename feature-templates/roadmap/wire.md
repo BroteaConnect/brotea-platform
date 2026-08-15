@@ -18,7 +18,9 @@ installed files (same convention as the stack-template placeholders):
 - **react**: wired automatically into `src/features/registry.tsx` via anchors.
 - **astro (composable)**: page drops into `src/pages/roadmap.astro`; nav link
   inserted via the `<!-- brotea:nav -->` anchor.
-- **legacy landing-astro projects** (no anchors, no React, no Layout): the
+- **projects that predate the composer** (no anchors, no React, no Layout —
+  `bookddy-gestior-foro-libros` and `document-manager` are the two left, and
+  neither has a lockfile): the
   astro page is deliberately self-contained (own markup, vanilla JS fetch,
   inline styles) so it works there too. Copy
   `astro/src/pages/roadmap.astro` into the project, replace the placeholders,
