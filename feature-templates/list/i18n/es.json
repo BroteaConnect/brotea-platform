@@ -1,0 +1,12 @@
+{
+  "list.empty": "Todavía no hay nada aquí.",
+  "list.error": "No se ha podido cargar la lista: {error}",
+  "list.loading": "Cargando…",
+  "list.next": "Siguiente",
+  "list.noResults": "Ningún resultado para esa búsqueda.",
+  "list.page": "Página {page} de {pages}",
+  "list.pager": "Paginación",
+  "list.prev": "Anterior",
+  "list.search": "Buscar",
+  "list.showing": "Mostrando {from}–{to} de {total}"
+}

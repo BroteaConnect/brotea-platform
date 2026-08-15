@@ -1,0 +1,89 @@
+---
+import { t } from '../lib/i18n';
+
+// The same controls for the astro stack, rendered on the server in the reader's
+// language and driven from the page's own script.
+//
+// The page owns its markup and its data; this owns the words and the buttons.
+// It talks through `data-*` attributes and one event, because an astro island
+// and a plain page script have no state to share otherwise:
+//
+//   <Pager locale={locale} id="assets" />
+//   document.getElementById('assets-pager')
+//     .addEventListener('brotea:page', (e) => render(e.detail.page));
+//   pager.update(paginate(rows, { page, size }));   // sets the labels
+//
+// `update` is attached to the element by the script below, so a page never
+// writes "Página 2 de 4" by hand in either language.
+interface Props {
+  locale: string;
+  /** Prefix for the element id, so a page may carry more than one list. */
+  id: string;
+  class?: string;
+}
+const { locale, id, class: className } = Astro.props;
+---
+
+<nav
+  id={`${id}-pager`}
+  class:list={['pager', className]}
+  aria-label={t(locale, 'list.pager')}
+  data-label-page={t(locale, 'list.page', { page: '{page}', pages: '{pages}' })}
+  data-label-showing={t(locale, 'list.showing', { from: '{from}', to: '{to}', total: '{total}' })}
+  hidden
+>
+  <button type="button" data-pager="prev">{t(locale, 'list.prev')}</button>
+  <span data-pager="label" role="status" aria-live="polite"></span>
+  <button type="button" data-pager="next">{t(locale, 'list.next')}</button>
+  <small data-pager="showing"></small>
+</nav>
+
+<script>
+  // One script for every pager on the page. It is the page that decides what a
+  // row looks like; all of this decides is which screenful is being asked for.
+  type PageInfo = {
+    page: number; pages: number; total: number; from: number; to: number;
+    hasPrev: boolean; hasNext: boolean;
+  };
+
+  for (const nav of document.querySelectorAll<HTMLElement>('nav.pager')) {
+    const prev = nav.querySelector<HTMLButtonElement>('[data-pager="prev"]')!;
+    const next = nav.querySelector<HTMLButtonElement>('[data-pager="next"]')!;
+    const label = nav.querySelector<HTMLElement>('[data-pager="label"]')!;
+    const showing = nav.querySelector<HTMLElement>('[data-pager="showing"]')!;
+    const fill = (template: string, vars: Record<string, number>) =>
+      template.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''));
+
+    const go = (page: number) =>
+      nav.dispatchEvent(new CustomEvent('brotea:page', { detail: { page }, bubbles: true }));
+
+    let current: PageInfo | null = null;
+    prev.addEventListener('click', () => current?.hasPrev && go(current.page - 1));
+    next.addEventListener('click', () => current?.hasNext && go(current.page + 1));
+
+    // The page calls this after every render with what `paginate()` returned.
+    (nav as HTMLElement & { update(p: PageInfo): void }).update = (p: PageInfo) => {
+      current = p;
+      // Hidden while there is only one page: a pager under three rows is
+      // furniture. `hidden` alone loses to any `display` rule, so the property
+      // is set too — that has bitten this fleet before.
+      const show = p.pages > 1;
+      nav.hidden = !show;
+      nav.style.display = show ? '' : 'none';
+      prev.disabled = !p.hasPrev;
+      next.disabled = !p.hasNext;
+      label.textContent = fill(nav.dataset.labelPage ?? '', { page: p.page, pages: p.pages });
+      showing.textContent = fill(nav.dataset.labelShowing ?? '', { from: p.from, to: p.to, total: p.total });
+    };
+  }
+</script>
+
+<style>
+  .pager { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-4); }
+  .pager button {
+    padding: .4rem 1rem; border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+  }
+  .pager button[disabled] { opacity: .5; cursor: default; }
+  .pager small { color: var(--muted); margin-inline-start: auto; }
+</style>

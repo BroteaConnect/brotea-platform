@@ -222,6 +222,31 @@ jobs:
             --features _server-canary --dir /tmp/accept-canary
           rm -rf feature-templates/_server-canary
 
+      # 5a-sexies. The list brick is pulled in by `admin-users` through
+      #            `requires`, so this also exercises a brick depending on a
+      #            brick: the files have to land even though nobody named it.
+      - name: A brick's dependency brings its files with it
+        run: |
+          node cli/brotea.mjs new list-canary --stack astro --features admin-users \
+            --dir /tmp/list-canary
+          for f in src/lib/list.mjs src/lib/list.d.mts src/components/Pager.astro; do
+            test -e "/tmp/list-canary/$f" \
+              || { echo "::error::admin-users pulled in the list brick but $f did not land"; exit 1; }
+          done
+          node -e '
+            const l = require("/tmp/list-canary/brotea.json");
+            if (!l.features?.list) { console.error("::error::the lockfile does not record the dependency"); process.exit(1); }
+          '
+          # Its copy has to reach the app in BOTH languages, or the controls
+          # render a key instead of a word for half the fleet.
+          node -e '
+            const es = require("/tmp/list-canary/src/locales/es.json");
+            const en = require("/tmp/list-canary/src/locales/en.json");
+            for (const k of ["list.page", "list.showing", "list.search"]) {
+              if (!es[k] || !en[k]) { console.error(`::error::missing copy for ${k}`); process.exit(1); }
+            }
+          '
+
       # 5b-bis. Wiring used to fail SOFT: a missing anchor logged a warning and
       #         the install still reported success, so a brick could be
       #         "installed" and do nothing at all. And `cpSync` overwrote
