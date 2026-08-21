@@ -1,12 +1,13 @@
 import feature from './feature.js';
 import intent from './intent.js';
+import ops from './ops.js';
 import project from './project.js';
 import retry from './retry.js';
 
 // Callback registry. callback_data is "<ns>:<payload>"; each module owns one
 // namespace. To add buttons, create a module exporting { ns, handler } and
 // list it here. Buttons attached by scripts/notify-telegram.sh route here too.
-const handlers = [feature, intent, project, retry];
+const handlers = [feature, intent, ops, project, retry];
 
 export function routeCallback() {
   return async (ctx) => {
