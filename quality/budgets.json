@@ -52,6 +52,10 @@
       "max": 0,
       "severity": "low"
     },
+    "features_behind": {
+      "max": 0,
+      "severity": "medium"
+    },
     "gate_missing_typecheck": {
       "max": 0,
       "severity": "medium"

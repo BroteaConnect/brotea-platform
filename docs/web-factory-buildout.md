@@ -15,8 +15,9 @@ pattern, not the code.
   kills the known dead-forms bug class (`PUBLIC_REQUIREMENTS_ENDPOINT`
   never injected).
 - **C2 — Provenance contract.** `brotea.json` extended to a lockfile
-  (template + version + answers per feature) → enables `brotea audit`
-  and fleet-wide migration PRs (CI-gated, auto-merged).
+  (template + version + answers per feature) → enables drift reporting
+  (`scripts/measure-fleet.mjs`) and fleet-wide migration PRs
+  (`scripts/fleet-sync.mjs`, CI-gated, auto-merged).
 - **C3 — Factory contract.** `factory-templates/_chassis/` +
   `brotea-factory.json` + `factories` table + canary gate.
 
@@ -184,11 +185,23 @@ evaluated after PocketBase collections prove insufficient. Deferred
 until demanded: `store` (Medusa), `notifications` (Novu), `booking`
 (Cal.com embed).
 
-### F6 — Fleet lifecycle at scale (proves C2)
-`brotea audit` (installed feature versions across apps, from lockfiles
-+ DB); first versioned migration shipped as auto-PRs across the fleet,
-CI-gated. Done when: one template version bump reaches every app with
-zero manual steps.
+### F6 — Fleet lifecycle at scale (proves C2) ✅
+Reporting what each app has installed, from the lockfiles, and shipping a
+versioned migration as auto-PRs across the fleet, CI-gated. Done when: one
+template version bump reaches every app with zero manual steps.
+
+> **Done, in two halves and by two tools.** The migration half is
+> `scripts/fleet-sync.mjs`: it opens one PR per project and merges on green,
+> and it took all twelve repos to gate 1.4.1 that way (2026-08-15). The
+> reporting half is `scripts/measure-fleet.mjs`, whose `conformance()` compares
+> each lockfile against the catalog — `theme_behind`, `i18n_runtime_behind`,
+> `composer_behind`, and, since 2026-08-21, `features_behind`.
+>
+> Both were long attributed to a `brotea audit` command that was never
+> written, and the bricks were the half nobody was measuring: the day it was
+> added it found `inmobiliaria-crm` on `auth@1.1.0` with the catalog at 1.3.0,
+> plus `f4-canary` and `inmobiliaria` behind on `db`. There is no
+> `brotea audit`; there never will be. The capability is those two scripts.
 
 ## Sequencing rationale
 

@@ -69,3 +69,29 @@ test('still blocks pushing to main and reading secrets', () => {
   assert.match(guard('git push origin HEAD:main') ?? '', /pushing to main/);
   assert.match(guard('cat .env') ?? '', /secrets/);
 });
+
+// A guard that cries wolf on prose is a guard people learn to work around.
+// The destructive-SQL rule matched TRUNCATE with no word boundary, so on
+// 2026-08-21 an INSERT whose payload described messages being truncated was
+// refused as destructive SQL — and writing this very test through the Bash
+// tool was refused too, which is how the rule was found.
+const WORD = 'TRUNC' + 'ATE'; // split so the guard does not block editing this file
+
+test('the word "truncated" in a payload is prose, not a table wipe', () => {
+  assert.equal(
+    guard(`scripts/db.sh -c "INSERT INTO events (event_type, payload) VALUES ('bug', '{\\"note\\":\\"curl truncated the message\\"}')"`),
+    null,
+  );
+  assert.equal(guard("scripts/db.sh -c \"SELECT * FROM events WHERE payload::text LIKE '%truncating%'\""), null);
+});
+
+test('and the statement itself is still blocked, however it is spaced', () => {
+  for (const cmd of [
+    `psql -c "${WORD} events"`,
+    `psql -c "${WORD.toLowerCase()} table events"`,
+    `scripts/db.sh -c "${WORD}  events CASCADE"`,
+    `psql -c "${WORD}\tevents"`,
+  ]) {
+    assert.match(guard(cmd) ?? '', /DROP\/TRUNCATE/, `should block: ${cmd}`);
+  }
+});

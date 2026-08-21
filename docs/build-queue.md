@@ -478,20 +478,44 @@ silence can be lifted early.
 - **B1 — the template is the only unversioned surface.** There is no
   `templates/<stack>/template.json`; `brotea.json` records only the stack name,
   so a brick cannot say which template version it needs and cannot be refused.
-- **B4 — four docs cite a command that was never written.**
-  `provides`/`nav` are gone, but `brotea audit` appears in
-  `docs/feature-service-contract.md`, `docs/template-factory.md`,
-  `docs/factory-of-factories.md` and `docs/web-factory-buildout.md` and does not
-  exist in `cli/brotea.mjs`; `feature-templates/README.md:61` documents a
-  `_core` directory that does not exist either. A doc that tells the next agent
-  to run a command that is not there costs a cycle every time it is read.
+- **B4 — four docs cite a command that was never written. ✅ CLOSED
+  2026-08-21** (#72). `brotea audit` appeared in four docs and in
+  `cli/brotea.mjs` not at all. It turned out not to be only a naming problem:
+  the command's job had shipped as two scripts — `measure-fleet.mjs` reports
+  drift, `fleet-sync.mjs` opens the migration PRs — but **the half about
+  installed feature versions had never been written by anyone**. The theme, the
+  i18n runtime and the composer were each watched; the bricks, the part that
+  actually ships behaviour, were not.
+
+  So the references now name the real scripts, and `features_behind` closes the
+  gap. Its first run found what B5 predicted: `inmobiliaria-crm` on
+  `auth@1.1.0` with the catalog at 1.3.0, plus `f4-canary` and `inmobiliaria`
+  behind on `db` and `admin-users`. The finding carries a note that NAMES them,
+  because "features_behind = 1" is a number nobody can act on and
+  "auth 1.1.0 → 1.3.0" is a task. This also closes **F6** of
+  `docs/web-factory-buildout.md`, whose other half `fleet-sync.mjs` had already
+  done.
+
+  Two things found on the way, both of them reports that lied quietly:
+
+  - **A note meant two different things**, and every report counted both as
+    holes: "this could not be measured" (no number) and "here is why this
+    number is what it is" (`deployed_behind` names the SHAs). The Monday digest
+    would have said "3 métricas no medibles hoy" <!-- lang-sweep: allow --> for
+    a repo where everything was measured. `holesIn()` tests the value, not the
+    note.
+  - **`_core` was documented as a convention in use.** No `_`-prefixed
+    directory exists; bricks share code through `requires`. The README says so
+    now, and `docs/template-factory.md` keeps it as the roadmap item it is.
+
+- **The bash guard refused ordinary English. ✅ CLOSED 2026-08-21** (#72).
+  `scripts/guard-bash.sh:52` matched `TRUNCATE` with no word boundary, so an
+  `INSERT` whose payload described messages being truncated was blocked as
+  destructive SQL — and so was the command that tried to write the test for it.
+  A guard that cries wolf on prose is a guard people learn to work around.
 - **B8 — MFA is available and enforced nowhere.**
   `BROTEA_REQUIRE_MFA_FOR_ADMIN` is read by `feature-templates/auth/pb/hooks/`
   and written by no provisioner, and there is no enrolment screen.
-- **The bash guard refuses ordinary English.** `scripts/guard-bash.sh:52`
-  matches `TRUNCATE` with no word boundary, so an `INSERT` whose payload
-  contains "truncated" is blocked as destructive SQL. It blocked this audit's
-  own events row.
 - **8.2 GB of Docker images are reclaimable** (83%). Dangling images and two
   exited containers were removed; the rest are previous versions of the fleet's
   apps, and whether Coolify still needs them for rollback is a decision, not a

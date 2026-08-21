@@ -25,7 +25,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   intrinsic, fromKnip, fromDepcruise, fromTypeCoverage, fromJscpd,
-  crossRepoClones, conformance,
+  crossRepoClones, conformance, featuresBehind, holesIn,
 } from './metrics/normalize.mjs';
 import { evaluate, failsOn, baseline } from './metrics/budgets.mjs';
 
@@ -76,6 +76,13 @@ const catalog = {
   theme: JSON.parse(readFileSync(join(ROOT, 'themes/brotea/theme.json'), 'utf8')).version,
   i18nRuntime: JSON.parse(readFileSync(join(ROOT, 'i18n/locales.json'), 'utf8')).runtime,
   composer: (readFileSync(join(ROOT, 'cli/brotea.mjs'), 'utf8').match(/VERSION = '([^']+)'/) || [])[1],
+  // The bricks, so an app can be told it is behind on one. Read from the same
+  // manifests the composer reads, rather than from a second list that would
+  // drift from them.
+  features: Object.fromEntries(readdirSync(join(ROOT, 'feature-templates'))
+    .map((name) => [name, join(ROOT, 'feature-templates', name, 'feature.json')])
+    .filter(([, manifest]) => existsSync(manifest))
+    .map(([name, manifest]) => [name, JSON.parse(readFileSync(manifest, 'utf8')).version])),
 };
 
 // -- Coolify domains (a single call, cached) ----------------------------------
@@ -256,7 +263,15 @@ const collectors = {
     if (!existsSync(lockPath)) return { skip: 'no brotea.json' };
     const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
     const pkg = existsSync(pkgPath) ? JSON.parse(readFileSync(pkgPath, 'utf8')) : {};
-    return { metrics: conformance(lock, catalog, pkg), notes: {} };
+    // "features_behind = 2" is a number nobody can act on; "auth 1.1.0 → 1.3.0"
+    // is a task. The note rides with the finding into the digest.
+    const behind = featuresBehind(lock, catalog);
+    return {
+      metrics: conformance(lock, catalog, pkg),
+      notes: behind.length
+        ? { features_behind: behind.map((f) => `${f.name} ${f.have} → ${f.want}`).join(', ') }
+        : {},
+    };
   },
 };
 
@@ -364,10 +379,10 @@ if (asJson) {
     log(`\n${findings.length} finding(s) against budget:`);
     for (const f of findings) log(`  [${f.severity}] ${f.repo} · ${f.metric} = ${f.value} (${f.limit})`);
   } else log('\n✓ no budget breached');
-  const holes = Object.entries(notes).flatMap(([r, n]) => Object.entries(n).map(([k, v]) => `${r}/${k}: ${v}`));
+  const holes = holesIn(measured, notes);
   if (holes.length) {
     log(`\n${holes.length} hole(s) — what could NOT be measured, and why:`);
-    for (const h of holes.slice(0, 12)) log(`  · ${h}`);
+    for (const h of holes.slice(0, 12)) log(`  · ${h.repo}/${h.metric}: ${h.note}`);
   }
   if (errors.length) log(`\n${errors.length} collector error(s): ${errors.slice(0, 3).join(' | ')}`);
 }

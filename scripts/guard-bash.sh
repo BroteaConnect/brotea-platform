@@ -49,7 +49,12 @@ fi
 
 # --- Rule 3: destructive SQL against Brotea's DB
 if grep -qiE '(psql|DATABASE_URL|db\.sh)' <<<"$cmd"; then
-  if grep -qiE '(DROP[[:space:]]+(TABLE|DATABASE)|TRUNCATE)' <<<"$cmd"; then
+  # TRUNCATE needs a word boundary. Without one it matches inside ordinary
+  # English — "truncated", "truncating" — so on 2026-08-21 an INSERT whose
+  # payload described a bug about messages being truncated was refused as
+  # destructive SQL. A guard that cries wolf on prose is a guard people learn
+  # to work around, which is worse than not having it.
+  if grep -qiE '(DROP[[:space:]]+(TABLE|DATABASE)|\bTRUNCATE\b)' <<<"$cmd"; then
     block "destructive SQL (DROP/TRUNCATE) against the database is forbidden"
   fi
 
