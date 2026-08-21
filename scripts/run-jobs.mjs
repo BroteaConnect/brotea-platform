@@ -26,7 +26,11 @@
 //     window (default 6 h) — a 09:00 agenda arriving at 23:00 is noise
 //   · ctx.pb is an authenticated superuser client for the project's PocketBase
 //     (~/.config/brotea/pb-<slug>.env); null when the project has none
-//   · ctx.notify(text) sends to the project's OWN Telegram topic (topics table)
+//   · ctx.notify(text) sends to the project's OWN Telegram topic (topics table);
+//     it takes one string and REFUSES anything else, because a two-argument
+//     call used to publish its first argument and drop the message
+//   · ctx.alert(text) sends to Alertas — for a platform job whose finding is
+//     not news for one project but a problem for the fleet
 //   · --dry-run prints what would be sent and writes nothing anywhere
 //
 // Usage:
@@ -126,17 +130,25 @@ const pbClient = (slug) => {
   const creds = readFileSync(f, 'utf8');
   const pick = (k) => (creds.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1];
   const url = pick('PB_URL');
-  let token = null;
-  const auth = async () => {
-    if (token) return token;
-    const r = await fetch(`${url}/api/collections/_superusers/auth-with-password`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identity: pick('PB_ADMIN_EMAIL'), password: pick('PB_ADMIN_PASS') }),
-    }).then((x) => x.json());
-    if (!r.token) throw new Error(`PocketBase ${slug}: superuser auth failed`);
-    token = r.token;
-    return token;
-  };
+  // Memoise the PROMISE, not the resolved token. Caching the token only helps
+  // once the first login has finished, so a job doing `Promise.all([a, b, c])`
+  // fired three concurrent logins and PocketBase rate-limited two of them:
+  // `resumen` failed every evening for a week while `agenda`, which asks for
+  // one collection, never did. One in-flight login is shared by everyone.
+  let pending = null;
+  const auth = () => (pending ??= fetch(`${url}/api/collections/_superusers/auth-with-password`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identity: pick('PB_ADMIN_EMAIL'), password: pick('PB_ADMIN_PASS') }),
+  })
+    .then((x) => x.json())
+    .then((r) => {
+      if (!r.token) throw new Error(`PocketBase ${slug}: superuser auth failed`
+        + `${r.message ? ` (${r.message})` : ''}`);
+      return r.token;
+    })
+    // A failed login must not be cached, or every later call in the same run
+    // replays the same rejection without ever retrying.
+    .catch((e) => { pending = null; throw e; }));
   const call = async (method, path, body) => {
     const res = await fetch(`${url}${path}`, {
       method,
@@ -187,10 +199,23 @@ const topicFor = (slug) => {
 };
 // Jobs write Telegram HTML (<b>…</b>) and are responsible for escaping their
 // data — that is the documented ctx.notify contract in the project skills.
-const send = (topic, text, html = true) =>
-  execFileSync(join(ROOT, 'scripts', 'notify-telegram.sh'), [String(topic), text, ...(html ? ['-H'] : [])], {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-  });
+const send = (topic, text, html = true) => {
+  try {
+    return execFileSync(join(ROOT, 'scripts', 'notify-telegram.sh'), [String(topic), text, ...(html ? ['-H'] : [])], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (e) {
+    throw new Error(`notify topic ${topic}: ${reason(e)}`);
+  }
+};
+
+// An execFileSync failure puts `Command failed: <the whole command>` at the
+// FRONT of e.message — arguments included, and one of those arguments is a
+// multi-line Telegram message. Slicing from the start therefore kept the
+// command and dropped the reason: every stored failure read as 300 characters
+// of digest, and the actual `telegram send failed: <description>` our tools
+// write to stderr never survived. Prefer stderr; fall back to the message.
+const reason = (e) => (String(e?.stderr ?? '').trim() || String(e?.message ?? e)).slice(0, 300);
 
 // -- discovery ----------------------------------------------------------------
 const discover = () => {
@@ -275,10 +300,24 @@ for (const { slug, file, path } of discover()) {
     pb: pbClient(slug),
     log: (m) => log(`  ${slug}/${name}: ${m}`),
     event: (type, payload) => record(type, { slug, job: name, ...payload }),
+    // notify() takes ONE string and goes to the project's own topic. It used
+    // to accept a second argument silently, so `notify(19, message)` in
+    // rule-audit.mjs would have published the string "19" to the wrong topic
+    // and dropped the finding — on the one alert that says a fleet database is
+    // open. Anything but a string is now a refusal, and alert() is the
+    // supported way to reach Alertas.
     notify: (text) => {
+      if (typeof text !== 'string') {
+        throw new Error(`notify(text) takes one string; got ${typeof text}.`
+          + ' Use alert(text) to reach the Alertas topic.');
+      }
       if (dryRun) { console.log(`--- ${slug}/${name} → topic ${topic} (dry-run) ---\n${text}\n---`); return; }
       if (!topic) throw new Error(`no Telegram topic for project '${slug}'`);
       send(topic, text);
+    },
+    alert: (text) => {
+      if (dryRun) { console.log(`--- ${slug}/${name} → topic ${ALERTS_TOPIC} (dry-run) ---\n${text}\n---`); return; }
+      send(ALERTS_TOPIC, text);
     },
   };
   try {
@@ -287,9 +326,10 @@ for (const { slug, file, path } of discover()) {
     log(`✓ ${slug}/${name}${forced ? ' (forzado)' : ''}${summary ? `: ${summary}` : ''}`);
     record('scheduled_job.ran', { slug, job: name, forced, summary: summary ?? null });
   } catch (e) {
-    console.error(`✖ ${slug}/${name}: ${e.message}`);
-    failures.push({ slug, name, message: e.message.slice(0, 300) });
-    record('scheduled_job.failed', { slug, job: name, error: e.message.slice(0, 300) });
+    console.error(`✖ ${slug}/${name}: ${reason(e)}`);
+    const why = reason(e);
+    failures.push({ slug, name, message: why });
+    record('scheduled_job.failed', { slug, job: name, error: why });
   }
 }
 

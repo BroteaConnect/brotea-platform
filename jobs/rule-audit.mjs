@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 
 export const when = { daily: '05:30' };
 
-export async function run({ notify, event, log }) {
+export async function run({ alert, event, log }) {
   let out = '';
   let clean = true;
   try {
@@ -41,6 +41,6 @@ export async function run({ notify, event, log }) {
       'Una regla que da acceso a cualquiera tiene que ser una decisión escrita en el esquema, no un valor por defecto.', // lang-sweep: allow
       'Se arregla reaprovisionando la instancia, o declarándolo en su <code>pb/schema.json</code> si es intencionado.', // lang-sweep: allow
     ].join('\n');
-    await notify(19, message);
+    await alert(message);
   }
 }
