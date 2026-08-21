@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   intrinsic, fromKnip, fromDepcruise, fromTypeCoverage, fromJscpd,
-  crossRepoClones, conformance,
+  crossRepoClones, conformance, featuresBehind, holesIn,
 } from './normalize.mjs';
 
 const DIR = dirname(fileURLToPath(import.meta.url));
@@ -84,7 +84,7 @@ test('crossRepoClones only counts clones across DIFFERENT repos', () => {
 });
 
 test('conformance compares the lockfile with the catalog, and the gate with what CI runs', () => {
-  const cat = { theme: '2.0.0', i18nRuntime: '1.0.0', composer: '0.5.0' };
+  const cat = { theme: '2.0.0', i18nRuntime: '1.0.0', composer: '0.5.0', features: {} };
   const upToDate = conformance(
     { theme: { version: '2.0.0' }, i18n: { runtime: '1.0.0' }, composer: '0.5.0' },
     cat,
@@ -92,7 +92,7 @@ test('conformance compares the lockfile with the catalog, and the gate with what
   );
   assert.deepEqual(upToDate, {
     theme_missing: 0, theme_behind: 0, i18n_runtime_behind: 0, composer_behind: 0,
-    gate_missing_typecheck: 0, gate_missing_locales: 0,
+    features_behind: 0, gate_missing_typecheck: 0, gate_missing_locales: 0,
   });
 
   // the real sam-self-cleaning-bottle case: lockfile with no theme entry
@@ -106,4 +106,86 @@ test('conformance compares the lockfile with the catalog, and the gate with what
   const withUnusedScript = conformance({}, cat,
     { scripts: { typecheck: 'tsc --noEmit', test: 'vite build' } });
   assert.equal(withUnusedScript.gate_missing_typecheck, 1);
+});
+
+// The theme, the i18n runtime and the composer were each watched. The bricks —
+// the part that actually ships behaviour — were not, which is how
+// inmobiliaria-crm sat on auth@1.1.0 while the catalog moved to 1.3.0 with
+// nothing reporting it. The docs blamed a `brotea audit` command that was
+// never written; this is the half of its job that was genuinely missing.
+test('featuresBehind names the bricks an app is behind on', () => {
+  const catalog = { features: { auth: '1.3.0', db: '1.2.0', list: '1.2.0' } };
+  const lock = {
+    features: {
+      db: { version: '1.0.0' },
+      auth: { version: '1.1.0' },
+      list: { version: '1.2.0' },
+    },
+  };
+  assert.deepEqual(featuresBehind(lock, catalog), [
+    { name: 'auth', have: '1.1.0', want: '1.3.0' },
+    { name: 'db', have: '1.0.0', want: '1.2.0' },
+  ]);
+});
+
+test('a brick the catalog no longer has is not a breach', () => {
+  // Deleting a brick from the catalog would otherwise put every app that ever
+  // installed it in breach, for a change it cannot act on.
+  const behind = featuresBehind(
+    { features: { retired: { version: '1.0.0' }, db: { version: '1.2.0' } } },
+    { features: { db: '1.2.0' } },
+  );
+  assert.deepEqual(behind, []);
+});
+
+test('featuresBehind survives an app with no features and a catalog with none', () => {
+  assert.deepEqual(featuresBehind({}, {}), []);
+  assert.deepEqual(featuresBehind({ features: { db: { version: '1.0.0' } } }, {}), []);
+  assert.deepEqual(featuresBehind(null, { features: { db: '1.0.0' } }), []);
+});
+
+test('conformance counts the bricks featuresBehind names', () => {
+  const m = conformance(
+    { theme: { version: '2.0.0' }, features: { auth: { version: '1.1.0' }, db: { version: '1.0.0' } } },
+    { theme: '2.0.0', features: { auth: '1.3.0', db: '1.2.0' } },
+    {},
+  );
+  assert.equal(m.features_behind, 2);
+});
+
+// Every report overstated what it had failed to measure, because a note meant
+// two different things: "no number" and "here is why this number is what it
+// is". The Monday digest said "3 métricas no medibles hoy" for a repo where
+// everything had been measured and two values simply carried an explanation.
+test('a note explaining a measured value is not a hole', () => {
+  const measured = { app: { deployed_behind: 1, features_behind: 1, type_coverage_pct: null } };
+  const notes = {
+    app: {
+      deployed_behind: 'serving abc, def on main',
+      features_behind: 'auth 1.1.0 → 1.3.0',
+      type_coverage_pct: 'no tsconfig.json',
+    },
+  };
+  assert.deepEqual(holesIn(measured, notes), [
+    { repo: 'app', metric: 'type_coverage_pct', note: 'no tsconfig.json' },
+  ]);
+});
+
+test('a note on a metric that was never measured at all is a hole', () => {
+  // _fleet notes describe the fleet, not a repo directory, so a metric absent
+  // from `measured` must not be silently treated as present.
+  assert.deepEqual(holesIn({}, { app: { unused_deps: 'no node_modules' } }), [
+    { repo: 'app', metric: 'unused_deps', note: 'no node_modules' },
+  ]);
+});
+
+test('holesIn survives an empty or absent report', () => {
+  assert.deepEqual(holesIn(undefined, undefined), []);
+  assert.deepEqual(holesIn({}, {}), []);
+  assert.deepEqual(holesIn({ app: { x: 0 } }, { app: {} }), []);
+});
+
+test('a measured zero is a value, never a hole', () => {
+  // "a hole is never a zero" is the rule this whole module exists to keep.
+  assert.deepEqual(holesIn({ app: { dead_files: 0 } }, { app: { dead_files: 'clean' } }), []);
 });

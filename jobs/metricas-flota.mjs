@@ -11,6 +11,7 @@
 // the messenger.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
+import { holesIn } from '../scripts/metrics/normalize.mjs';
 
 export const when = { daily: '08:30', dow: [1] }; // Monday
 
@@ -20,6 +21,10 @@ const sql = (q) => execFileSync(join(ROOT, 'scripts/db.sh'), ['-Aqt', '-F', '\t'
   .split('\n').filter(Boolean).map((l) => l.split('\t'));
 
 const num = (v) => (v === '' || v === null ? null : Number(v));
+// The digest goes out as HTML, and a collector note is data we did not write:
+// an unescaped '<' or '&' would make Telegram reject the whole message. That
+// failure mode already cost this job a month of silence.
+const esc = (v) => String(v).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const fmt = (v, d = 0) => (v === null ? '—' : v.toFixed(d));
 
 export async function run({ notify, event, log, dryRun }) {
@@ -80,13 +85,19 @@ export async function run({ notify, event, log, dryRun }) {
       + `${altos.length ? ` · ${altos.length} grave(s)` : ''}:`);
     for (const f of findings.slice(0, 8)) {
       lineas.push(`• ${f.repo} · <code>${f.metric}</code> = ${f.value} (${f.limit})`);
+      // Where the collector explained the value, say it: "features_behind = 1"
+      // is a number nobody can act on, "auth 1.1.0 → 1.3.0" is a task.
+      const note = report.notes?.[f.repo]?.[f.metric];
+      if (note) lineas.push(`   ↳ ${esc(note)}`);
     }
     if (findings.length > 8) lineas.push(`… y ${findings.length - 8} más`); // lang-sweep: allow — Telegram payload
   } else {
     lineas.push('', '✅ Ningún presupuesto incumplido.');
   }
 
-  const huecos = Object.values(report.notes ?? {}).reduce((n, o) => n + Object.keys(o).length, 0);
+  // Only a metric with no number is a hole; a note explaining a value is not.
+  // Overstating them makes the one sentence about unmeasured metrics untrue.
+  const huecos = holesIn(report.measured, report.notes).length;
   if (huecos) {
     lineas.push('', `<i>${huecos} métricas no medibles hoy (falta node_modules o tsconfig en algún` // lang-sweep: allow — Telegram payload
       + ` repo). Un hueco se declara; nunca se cuenta como cero.</i>`); // lang-sweep: allow — Telegram payload

@@ -107,6 +107,39 @@ export function crossRepoClones(json, repoOf) {
 }
 
 /**
+ * Which notes are HOLES — a metric that could not be measured — as opposed to
+ * explanations of a value that was.
+ *
+ * A note means one of two things and the two were conflated, so every report
+ * overstated what it had failed to measure: `deployed_behind` names the SHAs
+ * it is comparing and `features_behind` names the bricks, and neither is a
+ * hole. The test is the VALUE, not the presence of a note: a hole has no
+ * number.
+ *
+ * @returns {{repo: string, metric: string, note: string}[]}
+ */
+export function holesIn(measured, notes) {
+  return Object.entries(notes ?? {})
+    .flatMap(([repo, metrics]) => Object.entries(metrics ?? {})
+      .map(([metric, note]) => ({ repo, metric, note })))
+    .filter(({ repo, metric }) => (measured?.[repo]?.[metric] ?? null) === null);
+}
+
+/**
+ * Which bricks an app has installed at a version the catalog has moved past.
+ * Exported so a report can NAME them: "2 features behind" is a number nobody
+ * can act on, "auth 1.1.0 → 1.3.0" is a task.
+ * @returns {{name: string, have: string, want: string}[]} sorted by name
+ */
+export function featuresBehind(lock, catalog) {
+  const want = catalog?.features ?? {};
+  return Object.entries(lock?.features ?? {})
+    .map(([name, entry]) => ({ name, have: entry?.version, want: want[name] }))
+    .filter((f) => f.have && f.want && f.have !== f.want)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
  * Conformance with the factory catalogs. It needs no external tool: it compares
  * the app's lockfile with what the catalog demands today. 1 = breaches.
  */
@@ -119,6 +152,13 @@ export function conformance(lock, catalog, pkg) {
     theme_behind: behind(lock?.theme?.version, catalog.theme),
     i18n_runtime_behind: behind(lock?.i18n?.runtime, catalog.i18nRuntime),
     composer_behind: behind(lock?.composer, catalog.composer),
+    // How many BRICKS the app is behind on. The theme, the i18n runtime and
+    // the composer were each watched; the bricks — the part that actually
+    // ships behaviour — were not, so `inmobiliaria-crm` sat on auth@1.1.0
+    // while the catalog moved to 1.3.0 with nothing reporting it. A brick the
+    // catalog no longer has is NOT counted: deleting a brick would otherwise
+    // put every app that ever installed it in breach.
+    features_behind: featuresBehind(lock, catalog).length,
     // the script existing is not the script running: look at `test`, which is what CI runs
     gate_missing_typecheck: /tsc|astro check/.test(test) ? 0 : 1,
     gate_missing_locales: /locales\/\*\.test\.mjs/.test(test) ? 0 : 1,

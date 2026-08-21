@@ -39,8 +39,9 @@ Telegram bot, orchestrator, central DB, Coolify, `scripts/`,
 `cli/brotea.mjs` composer engine, events log. Principle 5 of the template
 factory applies one level up: factories **copy the glue** (CLAUDE.md,
 templates, workflows) and **depend on the hardened core** (cli, scripts)
-so N factories don't drift into N forks. `brotea audit` extends to
-factories: report chassis/template versions, open update PRs.
+so N factories don't drift into N forks. What `measure-fleet.mjs` and
+`fleet-sync.mjs` do for apps extends to factories: report chassis/template
+versions, open update PRs.
 
 ## Layout
 
@@ -92,7 +93,8 @@ factories/
    runtimes. Start with per-factory toolchain via version manager;
    move factories into per-factory containers/runners when it hurts.
 3. **Drift across factories.** Solved structurally: chassis is a pinned
-   dependency, `brotea audit` + update PRs.
+   dependency, drift reported by `measure-fleet.mjs` + update PRs by
+   `fleet-sync.mjs`.
 4. **DB tenancy/routing.** factory_id everywhere the orchestrator
    scans; idempotent inserts (orchestrator already races the session).
 

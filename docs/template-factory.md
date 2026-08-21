@@ -139,5 +139,7 @@ to the projects that predate the composer (details in
   clients generated from an OpenAPI contract.
 - React Native target (shared `logic/` + `ui.native`), with its own Expo/EAS
   release pipeline (not Coolify).
-- `brotea audit` — report installed feature versions across apps, open update
-  PRs into the pipeline.
+*(Reporting installed feature versions across apps and opening the update PRs
+was on this roadmap as `brotea audit`. It shipped instead as two scripts —
+`measure-fleet.mjs` reports, `fleet-sync.mjs` opens the PRs — and the command
+was never written. Nothing should cite it.)*

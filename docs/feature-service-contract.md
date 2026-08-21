@@ -87,8 +87,9 @@ records it in the lockfile and the deploy skill does the rest.
 
 ## C2 — the lockfile (`brotea.json` schema 2)
 
-Written by the composer, read by `brotea audit` and the future
-fleet-migration pipeline:
+Written by the composer, read by `scripts/measure-fleet.mjs` (which reports
+what each app is behind on) and `scripts/fleet-sync.mjs` (which opens the
+migration PRs):
 
 ```jsonc
 {

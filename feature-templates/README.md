@@ -58,7 +58,11 @@ handler or come from its parameter. And a hook that needs a secret is the reason
 this capability exists: the key stays on the server, and the browser talks to
 the hook.
 
-`_`-prefixed dirs (e.g. `_core`) are shared primitives, not standalone features.
+`_`-prefixed dirs would be shared primitives rather than standalone features.
+None exists today — the convention is reserved, not in use, and `_core` is a
+roadmap item in `docs/template-factory.md`, not a directory. Bricks share code
+through `requires` instead: `admin-users` pulls in `list`, and the composer
+lands both.
 
 ## Manifest fields
 
