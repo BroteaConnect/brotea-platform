@@ -3,10 +3,6 @@
   "version": "1.2.0",
   "description": "Per-app PocketBase backend — auth, collections, file storage and realtime, consumed through a dependency-free browser client (src/lib/pb.ts) that reads whole collections, not first pages.",
   "requires": [],
-  "provides": [
-    "db",
-    "auth"
-  ],
   "stacks": [
     "react",
     "astro"

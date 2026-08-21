@@ -6,9 +6,6 @@
     "auth@>=1.3.0",
     "list"
   ],
-  "provides": [
-    "admin-users"
-  ],
   "stacks": [
     "astro"
   ],

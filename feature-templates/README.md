@@ -7,7 +7,7 @@ Pluggable feature slices installed by the template factory
 
 ```
 feature-templates/<name>/
-  feature.json     manifest (requires/provides, stacks, env, wire)
+  feature.json     manifest (requires, stacks, env, wire)
   shared/          files copied for every stack (React component + logic)
   <stack>/         files copied only for that stack (react/ , astro/ …)
   pb/schema.json   collections this brick owns — MERGED into the app's model,
@@ -68,13 +68,20 @@ lands both.
 
 | field | meaning |
 |-------|---------|
-| `requires` | features installed first (topological DAG) |
-| `provides` | capabilities other features can depend on |
+| `requires` | features installed first (topological DAG), by directory name and optionally a version range |
 | `stacks` | which stacks this brick supports — a FAMILY name (`astro`) covers every stack in it, a stack name covers only that one |
 | `render` | `"server"` if the brick ships request handlers; it is then refused on a static stack instead of shipping a route that never runs |
 | `env` | keys appended to the app's `.env.example` |
-| `nav` | navigation entries |
-| `wire` | per-stack idempotent inserts at base anchors |
+| `services` | platform services the deploy skill provisions per app |
+| `wire` | per-stack idempotent inserts at base anchors — including nav links |
+
+This table is the whole set. The composer **refuses** a manifest carrying any
+other field, because ignoring one is how two dead fields survived: every brick
+declared a `provides` nothing had ever read, and three declared a `nav` that
+duplicated links `wire` was already inserting. A dead field reads as a contract
+and is not one — `db` declared `provides: ["db", "auth"]`, so the day anyone
+resolved requirements through it, `db` would have satisfied a requirement for
+`auth`. Both were deleted on 2026-08-21. Navigation goes in `wire`.
 
 ## Rules
 

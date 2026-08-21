@@ -5,27 +5,10 @@
   "requires": [
     "db"
   ],
-  "provides": [
-    "social"
-  ],
   "stacks": [
     "astro"
   ],
   "env": [],
-  "nav": [
-    {
-      "labelKey": "social.nav.calendar",
-      "href": "/social/calendar"
-    },
-    {
-      "labelKey": "social.nav.composer",
-      "href": "/social/composer"
-    },
-    {
-      "labelKey": "social.nav.assets",
-      "href": "/social/assets"
-    }
-  ],
   "wire": {
     "astro": [
       {

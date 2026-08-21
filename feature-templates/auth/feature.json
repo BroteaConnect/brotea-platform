@@ -5,9 +5,6 @@
   "requires": [
     "db@>=1.1.0"
   ],
-  "provides": [
-    "auth-sso"
-  ],
   "stacks": [
     "react",
     "astro"
