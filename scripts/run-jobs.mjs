@@ -41,6 +41,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { alertFor } from './lib/job-alerts.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const PROJECTS = join(ROOT, 'projects');
@@ -76,9 +77,13 @@ const sql = (q) => execFileSync(join(ROOT, 'scripts', 'db.sh'), ['-Aqt', '-F', '
 const rows = (q) => sql(q).split('\n').filter(Boolean).map((l) => l.split('\t'));
 // payloads are built here, never from user input; $j$ is stripped defensively
 const jsonLit = (o) => `$j$${JSON.stringify(o).replaceAll('$j$', '')}$j$::jsonb`;
+// Returns the new row's id: an alert carries it so its "📜 Ver error" button
+// can read the whole reason back instead of the summary line.
 const record = (type, payload) => {
-  if (dryRun) return;
-  sql(`INSERT INTO events (actor, event_type, payload) VALUES ('agent', '${type}', ${jsonLit(payload)})`);
+  if (dryRun) return null;
+  const out = sql(`INSERT INTO events (actor, event_type, payload)`
+    + ` VALUES ('agent', '${type}', ${jsonLit(payload)}) RETURNING id`).trim();
+  return out ? Number(out.split('\n')[0]) : null;
 };
 
 // -- clock: Madrid local time via Intl, so DST is never our problem -----------
@@ -101,6 +106,12 @@ const hhmmToMinutes = (s) => {
 // Returns { due: boolean, why: string }. 'why' is what --list shows.
 const isDue = (job, now, history) => {
   const { ymd, minutes, dow } = parts(now);
+  // A mute is a human saying "I know, stop telling me" from the alert itself.
+  // It suppresses the run, not only the message: a job whose failure is
+  // already understood should not keep burning its three attempts a day.
+  if (history.mutedUntil && history.mutedUntil > now) {
+    return { due: false, why: `silenciado hasta ${history.mutedUntil.toISOString().slice(0, 16).replace('T', ' ')}` };
+  }
   if (history.failuresToday >= MAX_FAILURES_PER_DAY) {
     return { due: false, why: `circuito abierto (${history.failuresToday} fallos hoy)` };
   }
@@ -199,11 +210,11 @@ const topicFor = (slug) => {
 };
 // Jobs write Telegram HTML (<b>…</b>) and are responsible for escaping their
 // data — that is the documented ctx.notify contract in the project skills.
-const send = (topic, text, html = true) => {
+const send = (topic, text, html = true, buttons = '') => {
   try {
-    return execFileSync(join(ROOT, 'scripts', 'notify-telegram.sh'), [String(topic), text, ...(html ? ['-H'] : [])], {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    return execFileSync(join(ROOT, 'scripts', 'notify-telegram.sh'), [
+      String(topic), text, ...(html ? ['-H'] : []), ...(buttons ? ['-b', buttons] : []),
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) {
     throw new Error(`notify topic ${topic}: ${reason(e)}`);
   }
@@ -251,19 +262,27 @@ const discover = () => {
   return found;
 };
 
+const stamp = (s) => (s ? new Date(s.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')) : null);
+
 const historyFor = (slug, name) => {
   const [r] = rows(`
     SELECT
       max(created_at) FILTER (WHERE event_type = 'scheduled_job.ran'),
       count(*) FILTER (WHERE event_type = 'scheduled_job.failed'
-                       AND (created_at AT TIME ZONE '${TZ}')::date = (now() AT TIME ZONE '${TZ}')::date)
+                       AND (created_at AT TIME ZONE '${TZ}')::date = (now() AT TIME ZONE '${TZ}')::date),
+      -- The LATEST mute decision wins, not the longest one: with max(until) a
+      -- 24 h silence could never be lifted early, because a shorter mute
+      -- written afterwards would lose to the one already stored.
+      (array_agg(payload->>'until' ORDER BY id DESC)
+         FILTER (WHERE event_type = 'scheduled_job.muted'))[1]
     FROM events
     WHERE payload->>'slug' = '${slug}' AND payload->>'job' = '${name}'`);
-  const lastRun = r && r[0] ? new Date(r[0].replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')) : null;
+  const lastRun = stamp(r && r[0]);
   return {
     lastRun,
     lastRunYmd: lastRun ? parts(lastRun).ymd : null,
     failuresToday: r ? +r[1] : 0,
+    mutedUntil: r && r[2] ? new Date(r[2]) : null,
   };
 };
 
@@ -328,16 +347,25 @@ for (const { slug, file, path } of discover()) {
   } catch (e) {
     console.error(`✖ ${slug}/${name}: ${reason(e)}`);
     const why = reason(e);
-    failures.push({ slug, name, message: why });
-    record('scheduled_job.failed', { slug, job: name, error: why });
+    const eventId = record('scheduled_job.failed', { slug, job: name, error: why });
+    failures.push({ slug, name, message: why, eventId });
   }
 }
 
 // -- report -------------------------------------------------------------------
+// One alert per failing job, not one blob for all of them: an alert you cannot
+// act on from the phone is an alert that gets scrolled past. This ran daily for
+// a week against a broken `resumen` and nobody triaged it, which is the whole
+// reason the buttons exist. Callback data is "<ns>:<payload>" and is routed by
+// brotea-bot (bot/src/callbacks/ops.js).
 if (failures.length) {
-  const text = failures.map((f) => `${f.slug}/${f.name}: ${f.message}`).join(' | ').replaceAll('"', "'");
-  // plain text: an error message can contain anything, including '<'
-  if (!dryRun) { try { send(ALERTS_TOPIC, `🔴 Jobs con fallos: ${text}`, false); } catch {} }
+  if (!dryRun) {
+    for (const f of failures) {
+      const { text, buttons, dropped } = alertFor(f);
+      if (dropped.length) log(`aviso: ${f.slug}/${f.name} no cabe en callback_data, sin botones: ${dropped.join(', ')}`);
+      try { send(ALERTS_TOPIC, text, false, buttons); } catch (e) { console.error(`[jobs] alert failed: ${reason(e)}`); }
+    }
+  }
   console.error(`JOBS INCOMPLETE (${failures.length} fallos, ${ran} ok)`);
   process.exit(1);
 }

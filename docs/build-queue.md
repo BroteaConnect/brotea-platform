@@ -433,3 +433,68 @@ composable and configurable as the brick model allows.
 > not name: `highlight` (the brand's bright mark) and `ground-alt` (a second
 > dark ground). Optional and derived, so no theme was invalidated and no app had
 > to migrate.
+
+---
+
+## T6 — The chassis audit of 2026-08-21, and what it queued
+
+**Why:** nothing was down and the disk was at 25%, but three jobs had been
+failing in the open for weeks and the events table could not say why.
+
+**What it found and fixed** (#70, #71):
+
+1. **`curl -F` cut every message at the first `;`** — the one channel the
+   factory has for reaching a human. `-F` reads its value as a mini-language:
+   a leading `@` or `<` means "read this file" and a `;` begins content-type
+   parameters. Sending `PROBE alpha; omega END` put `PROBE alpha` on the wire.
+   Where the cut left valid HTML the message was DELIVERED truncated and the
+   script still printed `sent:`; where it left a tag open Telegram answered 400
+   and the job died. `_platform/metricas-flota` had **9 failures and 0
+   successes in 30 days** for exactly that reason: its digest carries a
+   semicolon inside an `<i>`, in the sentence about a hole never counting as a
+   zero, and the cut landed before the closing tag.
+2. **The PocketBase client memoised the token, not the promise**, so
+   `Promise.all` fired one login per request and PocketBase rate-limited the
+   extras. `inmobiliaria/resumen` failed every evening since 2026-08-14 while
+   `agenda`, which asks for one collection, never did.
+3. **`rule-audit` called `notify(19, message)`** against a one-argument
+   `notify`, so the fleet's "a database is open" alert would have published the
+   string `19` and dropped the finding. It had never fired, so nothing showed.
+4. **The stored error never held the reason.** `e.message.slice(0, 300)` kept
+   300 characters of `Command failed: <the whole command>` and cut away the
+   stderr where our own scripts write why they failed. That is why #1 stayed
+   invisible for a month.
+
+**And a habit changed.** The alert was not missing — Alertas had been told
+daily for a week. What was missing was a way to act on it without an SSH
+session, so a scheduled-job failure now arrives with 🔁 Reintentar, 📜 Ver
+error and 🔕 Silenciar 24h. They are runbooks, not a shell: fixed argv,
+arguments validated against a pattern, every press an `events` row. A mute
+stops the RUN, not only the message, and the LATEST mute decision wins so a
+silence can be lifted early.
+
+**Still open, verified against the tree on 2026-08-21 rather than assumed:**
+
+- **B1 — the template is the only unversioned surface.** There is no
+  `templates/<stack>/template.json`; `brotea.json` records only the stack name,
+  so a brick cannot say which template version it needs and cannot be refused.
+- **B4 — four docs cite a command that was never written.**
+  `provides`/`nav` are gone, but `brotea audit` appears in
+  `docs/feature-service-contract.md`, `docs/template-factory.md`,
+  `docs/factory-of-factories.md` and `docs/web-factory-buildout.md` and does not
+  exist in `cli/brotea.mjs`; `feature-templates/README.md:61` documents a
+  `_core` directory that does not exist either. A doc that tells the next agent
+  to run a command that is not there costs a cycle every time it is read.
+- **B8 — MFA is available and enforced nowhere.**
+  `BROTEA_REQUIRE_MFA_FOR_ADMIN` is read by `feature-templates/auth/pb/hooks/`
+  and written by no provisioner, and there is no enrolment screen.
+- **The bash guard refuses ordinary English.** `scripts/guard-bash.sh:52`
+  matches `TRUNCATE` with no word boundary, so an `INSERT` whose payload
+  contains "truncated" is blocked as destructive SQL. It blocked this audit's
+  own events row.
+- **8.2 GB of Docker images are reclaimable** (83%). Dangling images and two
+  exited containers were removed; the rest are previous versions of the fleet's
+  apps, and whether Coolify still needs them for rollback is a decision, not a
+  cleanup.
+- **B3 and B5 were not re-verified** in this pass and are still recorded as
+  open.

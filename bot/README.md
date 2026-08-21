@@ -16,6 +16,12 @@ the orchestrator does the actual work by scanning the DB.
 - **Buttons**: feature announcements carry ✏️/🗑 buttons; /status carries
   per-project drill-down buttons; alerts sent via
   `scripts/notify-telegram.sh -b` can carry e.g. a 🔁 retry button.
+- **Scheduled-job alerts** (`ops` namespace) carry 🔁 Reintentar, 📜 Ver error
+  and 🔕 Silenciar 24h. They are runbooks, not a shell: each maps to one fixed
+  argv whose arguments are validated against a pattern first, so a malformed
+  callback is refused rather than executed. They exist because alerting alone
+  was not enough — a broken job announced itself daily for a week and nobody
+  triaged it, since acting on it meant an SSH session.
 - **Commands**: /status, /feature, /idea, /editfeature, /reject, /retry, /help
   remain as shortcuts. There is no /approve: the factory is autonomous and
   features auto-approve; the only human gates left are correcting (✏️) and
@@ -32,7 +38,7 @@ src/
   commands/          one module per command; index.js is the registry that
                      also generates the Telegram menu and /help
   callbacks/         one module per callback_data namespace ("<ns>:<payload>");
-                     index.js routes. Namespaces: feat, intent, proj, retry
+                     index.js routes. Namespaces: feat, intent, ops, proj, retry
   intents/           natural-language handler (mention / reply-to-bot)
   views/             message builders shared by commands and callbacks
   lib/               small helpers (reply options, keyboards, slugify, refs)

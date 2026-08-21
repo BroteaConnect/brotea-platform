@@ -179,3 +179,29 @@ export async function requestRetry(jobId, userId) {
   );
   return { ok: true };
 }
+
+// -- scheduled jobs (alerts from scripts/run-jobs.mjs) ------------------------
+
+// The whole reason a scheduled job failed. The alert carries only its first
+// line, because the reason is often a stack or a Telegram description that
+// would not fit in a message with buttons.
+export async function jobFailure(eventId) {
+  const { rows } = await pool.query(
+    `SELECT payload->>'slug' AS slug, payload->>'job' AS job, payload->>'error' AS error
+       FROM events WHERE id = $1 AND event_type = 'scheduled_job.failed'`,
+    [eventId],
+  );
+  return rows[0] ?? null;
+}
+
+// Suppress a job for a while. It stops the RUN, not only the message: a
+// failure someone has already understood should not keep burning its three
+// attempts a day. run-jobs.mjs reads the latest 'until' for the pair.
+export async function muteJob(slug, job, hours, userId) {
+  const until = new Date(Date.now() + hours * 3600_000).toISOString();
+  await pool.query(
+    "INSERT INTO events (actor, event_type, payload) VALUES ('bot', 'scheduled_job.muted', $1)",
+    [{ slug, job, until, by_user: userId }],
+  );
+  return until;
+}
