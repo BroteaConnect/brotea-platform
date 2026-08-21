@@ -478,8 +478,8 @@ silence can be lifted early.
 - **B1 — the template is the only unversioned surface.** There is no
   `templates/<stack>/template.json`; `brotea.json` records only the stack name,
   so a brick cannot say which template version it needs and cannot be refused.
-- **B4 — four docs cite a command that was never written. ✅ CLOSED
-  2026-08-21** (#72). `brotea audit` appeared in four docs and in
+- **B4 — dead fields, and four docs citing a command that was never written.
+  ✅ CLOSED 2026-08-21** (#72, #73). `brotea audit` appeared in four docs and in
   `cli/brotea.mjs` not at all. It turned out not to be only a naming problem:
   the command's job had shipped as two scripts — `measure-fleet.mjs` reports
   drift, `fleet-sync.mjs` opens the migration PRs — but **the half about
@@ -496,7 +496,17 @@ silence can be lifted early.
   `docs/web-factory-buildout.md`, whose other half `fleet-sync.mjs` had already
   done.
 
-  Two things found on the way, both of them reports that lied quietly:
+  **The dead fields were NOT gone** (#73), which the first pass reported in
+  error: it grepped `brick.json`, and the manifest is `feature.json`. All ten
+  bricks declared a `provides` nothing has ever read, and three declared a `nav`
+  duplicating links `wire` was already inserting — byte for byte the same
+  `labelKey` and `href`. Both are deleted, and `validateManifest` now REFUSES an
+  unknown field instead of ignoring it, because ignoring is how they survived.
+  The concrete danger was already written down: `db` declared
+  `provides: ["db", "auth"]`, so the day anyone resolved requirements through
+  that field, `db` would have satisfied a requirement for `auth`.
+
+  Two more things found on the way, both of them reports that lied quietly:
 
   - **A note meant two different things**, and every report counted both as
     holes: "this could not be measured" (no number) and "here is why this

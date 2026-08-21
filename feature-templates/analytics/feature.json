@@ -3,17 +3,28 @@
   "version": "1.0.0",
   "description": "Privacy-friendly page analytics via the platform Umami — injects the tracking snippet; the deploy skill provisions the website and supplies the id.",
   "requires": [],
-  "provides": ["analytics"],
-  "stacks": ["react", "astro"],
+  "stacks": [
+    "react",
+    "astro"
+  ],
   "env": [
-    { "key": "PUBLIC_UMAMI_SRC", "required": false, "default": "https://analytics.brotea.dev/script.js", "build": true }
+    {
+      "key": "PUBLIC_UMAMI_SRC",
+      "required": false,
+      "default": "https://analytics.brotea.dev/script.js",
+      "build": true
+    }
   ],
   "services": [
     {
       "name": "umami",
       "resource": "website",
       "env": [
-        { "key": "PUBLIC_UMAMI_WEBSITE_ID", "from": "website_id", "build": true }
+        {
+          "key": "PUBLIC_UMAMI_WEBSITE_ID",
+          "from": "website_id",
+          "build": true
+        }
       ]
     }
   ],
@@ -22,7 +33,10 @@
       {
         "file": "index.html",
         "inserts": [
-          { "anchor": "<!-- brotea:head -->", "line": "    <script defer src=\"%PUBLIC_UMAMI_SRC%\" data-website-id=\"%PUBLIC_UMAMI_WEBSITE_ID%\"></script>" }
+          {
+            "anchor": "<!-- brotea:head -->",
+            "line": "    <script defer src=\"%PUBLIC_UMAMI_SRC%\" data-website-id=\"%PUBLIC_UMAMI_WEBSITE_ID%\"></script>"
+          }
         ]
       }
     ],
@@ -30,7 +44,10 @@
       {
         "file": "src/layouts/Layout.astro",
         "inserts": [
-          { "anchor": "<!-- brotea:head -->", "line": "    <script is:inline defer src={import.meta.env.PUBLIC_UMAMI_SRC} data-website-id={import.meta.env.PUBLIC_UMAMI_WEBSITE_ID}></script>" }
+          {
+            "anchor": "<!-- brotea:head -->",
+            "line": "    <script is:inline defer src={import.meta.env.PUBLIC_UMAMI_SRC} data-website-id={import.meta.env.PUBLIC_UMAMI_WEBSITE_ID}></script>"
+          }
         ]
       }
     ]

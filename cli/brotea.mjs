@@ -129,10 +129,27 @@ const listThemes = () =>
 // build:true — the key is inlined at build time and must reach the Dockerfile.
 // `services` declares platform services the deploy skill provisions per app:
 //   { name, resource, env: [{ key, from, build? }] }
+// Everything the composer actually reads. A key outside this set is refused
+// rather than ignored, because ignoring is how `provides` and `nav` survived:
+// every one of the ten bricks declared `provides` and nothing had ever read it,
+// and three declared a `nav` that duplicated links `wire` was already
+// inserting. A dead field is worse than a missing one — `db` declared
+// `provides: ["db", "auth"]`, so the day anyone resolved requirements through
+// it, `db` would have satisfied a requirement for `auth`.
+const MANIFEST_KEYS = new Set([
+  'name', 'version', 'description', 'requires', 'stacks', 'render', 'env', 'services', 'wire',
+]);
+
 function validateManifest(name, m) {
   const fail = (msg) => die(`invalid manifest '${name}': ${msg}`);
   for (const k of ['name', 'version', 'stacks']) if (!m[k]) fail(`missing '${k}'`);
   if (m.name !== name) fail(`name '${m.name}' != directory '${name}'`);
+  const unknown = Object.keys(m).filter((k) => !MANIFEST_KEYS.has(k));
+  if (unknown.length) {
+    fail(`unknown field(s) ${unknown.map((k) => `'${k}'`).join(', ')} — nothing reads them.`
+      + ` Declaring something the composer ignores reads as a contract and is not one.`
+      + ` Known fields: ${[...MANIFEST_KEYS].join(', ')}`);
+  }
   // `render: "server"` means the brick ships request handlers and cannot work
   // on a stack that builds a bundle and stops. Anything else is a typo, and a
   // typo here would silently mean "no requirement".

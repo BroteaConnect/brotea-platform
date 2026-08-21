@@ -3,15 +3,21 @@
   "version": "1.0.1",
   "description": "Browser error capture to the platform GlitchTip — a ~30-line dependency-free catcher posts window errors and unhandled rejections to the app's project DSN.",
   "requires": [],
-  "provides": ["error-tracking"],
-  "stacks": ["react", "astro"],
+  "stacks": [
+    "react",
+    "astro"
+  ],
   "env": [],
   "services": [
     {
       "name": "glitchtip",
       "resource": "project",
       "env": [
-        { "key": "PUBLIC_GLITCHTIP_DSN", "from": "dsn", "build": true }
+        {
+          "key": "PUBLIC_GLITCHTIP_DSN",
+          "from": "dsn",
+          "build": true
+        }
       ]
     }
   ],
@@ -20,7 +26,10 @@
       {
         "file": "index.html",
         "inserts": [
-          { "anchor": "<!-- brotea:head -->", "line": "    <script defer id=\"brotea-errors\" src=\"/brotea-errors.js\" data-dsn=\"%PUBLIC_GLITCHTIP_DSN%\"></script>" }
+          {
+            "anchor": "<!-- brotea:head -->",
+            "line": "    <script defer id=\"brotea-errors\" src=\"/brotea-errors.js\" data-dsn=\"%PUBLIC_GLITCHTIP_DSN%\"></script>"
+          }
         ]
       }
     ],
@@ -28,7 +37,10 @@
       {
         "file": "src/layouts/Layout.astro",
         "inserts": [
-          { "anchor": "<!-- brotea:head -->", "line": "    <script is:inline defer id=\"brotea-errors\" src=\"/brotea-errors.js\" data-dsn={import.meta.env.PUBLIC_GLITCHTIP_DSN}></script>" }
+          {
+            "anchor": "<!-- brotea:head -->",
+            "line": "    <script is:inline defer id=\"brotea-errors\" src=\"/brotea-errors.js\" data-dsn={import.meta.env.PUBLIC_GLITCHTIP_DSN}></script>"
+          }
         ]
       }
     ]

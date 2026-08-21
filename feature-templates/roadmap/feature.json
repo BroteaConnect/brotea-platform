@@ -3,20 +3,11 @@
   "version": "1.1.0",
   "description": "Public roadmap page — reads the project's roadmap from the central Brotea API (api.brotea.dev/roadmap).",
   "requires": [],
-  "provides": [
-    "roadmap"
-  ],
   "stacks": [
     "react",
     "astro"
   ],
   "env": [],
-  "nav": [
-    {
-      "labelKey": "roadmap.nav",
-      "href": "/roadmap"
-    }
-  ],
   "wire": {
     "react": [
       {
