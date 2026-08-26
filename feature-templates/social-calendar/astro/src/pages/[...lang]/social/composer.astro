@@ -2,7 +2,8 @@
 // Post editor + per-network variants. Reachable from a calendar card with
 // ?post=<id>, which the board renders into its edit links.
 import Layout from '../../../layouts/Layout.astro';
-import SocialAuth from '../../../components/social/SocialAuth.astro';
+import AuthGate from '../../../components/AuthGate.astro';
+import AuthStatus from '../../../components/AuthStatus.astro';
 import SocialCopy from '../../../components/social/SocialCopy.astro';
 import VariantComposer from '../../../components/social/VariantComposer.astro';
 import { localeOf, localePaths, t, unknownLocale } from '../../../lib/i18n';
@@ -16,6 +17,7 @@ const locale = localeOf(Astro);
   <h1>{t(locale, 'social.composer.title')}</h1>
   <p>{t(locale, 'social.composer.subtitle')}</p>
   <SocialCopy locale={locale} />
-  <SocialAuth locale={locale} />
+  <AuthGate locale={locale} />
+  <AuthStatus locale={locale} />
   <VariantComposer locale={locale} />
 </Layout>

@@ -28,7 +28,6 @@ data model.
 | `pb/schema.json` | the §4.1 data model: `brands`, `assets`, `posts`, `variants` |
 | `src/lib/social.ts` | the closed enumerations + all PocketBase access, dependency-free |
 | `src/components/social/SocialCopy.astro` | the copy island (see *Copy* below) |
-| `src/components/social/SocialAuth.astro` | operator sign-in; owns the global `.is-hidden` rule |
 | `src/components/social/CalendarBoard.astro` | the week planner |
 | `src/components/social/VariantComposer.astro` | post form + one editor per network |
 | `src/components/social/AssetLibrary.astro` | upload / list / delete assets |
@@ -118,9 +117,43 @@ displays them.
   `accent` scheduled/queued).
 - Rows rendered from PocketBase at runtime are matched with `:global(...)`; an
   Astro scoped selector never matches a node built by `document.createElement`.
-- Visibility is one class, `.is-hidden`, declared `:global` once in
-  `SocialAuth.astro`. The `hidden` attribute is not used: it loses to any author
-  `display` rule.
+- Visibility is one class, `.is-hidden`, and it is **scoped** to
+  `CalendarBoard.astro`, the only component that toggles it. It used to be a
+  `:global` rule declared by the sign-in panel and silently depended on from
+  here — one component publishing a global another required, with nothing
+  declaring the coupling. The `hidden` attribute is still not used: it loses to
+  any author `display` rule.
+
+## Access: there is one door
+
+This brick used to ship `SocialAuth.astro`, a password form that called
+PocketBase's `login()` directly, and its own pair of events (`social:auth`,
+`social:session-lost`) for the boards to listen to. It was written before the
+`auth` brick existed and outlived it by four months. Two doors into one app is
+not duplicated code, it is a duplicated **attack surface** — and the second one
+bypassed the identity plane entirely: no Supabase, no role from
+`app_metadata`, no MFA policy, no audit trail.
+
+It is gone. The pages render `AuthGate` and `AuthStatus` from `auth`, and the
+boards listen for the protocol that brick exports:
+
+```ts
+import { SIGNED_IN_EVENT, SIGNED_OUT_EVENT, signOutAndAnnounce } from '../../lib/auth';
+```
+
+Importing the names rather than typing the strings is the point. A protocol
+nobody can import is one the next brick reinvents, which is exactly how this
+brick ended up with a rival of every part of it.
+
+Unifying needed two things `auth` did not have, both of which it should have:
+
+- **A way out.** `signOut()` existed in the library and no component called it,
+  so an app could let you in and never let you leave. `AuthStatus.astro` is the
+  counterpart to the gate.
+- **A way back.** A token expires, the next request is a 401, and before this
+  the gate stayed closed over an app whose every request failed — a dead end,
+  and the original reason for the second panel. `AuthGate` now reopens on
+  `SIGNED_OUT_EVENT`, and `handleAuthError()` announces it.
 
 ## Verifying an installation
 
