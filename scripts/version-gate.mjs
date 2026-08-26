@@ -63,7 +63,16 @@ const offenders = unbumped({
 });
 
 if (!offenders.length) {
-  const units = new Set(changed.map((p) => KINDS.find((k) => p.startsWith(k.prefix)) && p.split('/').slice(0, 2).join('/')).filter(Boolean));
+  // Counted with the same rule `unbumped` uses, or the all-clear misreports what
+  // it looked at: `feature-templates/README.md` is not a brick, it is a file
+  // that happens to live one level above them.
+  const units = new Set();
+  for (const path of changed) {
+    const kind = KINDS.find((k) => path.startsWith(k.prefix));
+    if (!kind) continue;
+    const rest = path.slice(kind.prefix.length);
+    if (rest.includes('/')) units.add(`${kind.prefix}${rest.slice(0, rest.indexOf('/'))}`);
+  }
   console.log(units.size
     ? `✓ ${units.size} versioned unit(s) touched, each with a version to match`
     : '✓ nothing versioned was touched');
