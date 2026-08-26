@@ -478,6 +478,7 @@ silence can be lifted early.
 - **B1 — the template is the only unversioned surface.** There is no
   `templates/<stack>/template.json`; `brotea.json` records only the stack name,
   so a brick cannot say which template version it needs and cannot be refused.
+  **✅ CLOSED 2026-08-26** (#77) — see T8.
 - **B4 — dead fields, and four docs citing a command that was never written.
   ✅ CLOSED 2026-08-21** (#72, #73). `brotea audit` appeared in four docs and in
   `cli/brotea.mjs` not at all. It turned out not to be only a naming problem:
@@ -614,3 +615,36 @@ an app that does not gets neither.
 The general shape is worth keeping: **a check that reads declarations is only as
 honest as the declarations**, and a capability whose on-switch is a CLI flag has
 no declaration at all.
+
+## T8 — The last unversioned surface (2026-08-26)
+
+The theme, the i18n runtime, the composer and every brick carried a version and
+could be refused for being too old. The template carried none. `brotea.json`
+recorded the stack's NAME and nothing else, so a brick could not say "I wire
+into an anchor that arrived in 1.1.0" — the wire landed nowhere, or
+`insertAfterAnchor` failed hard at scaffold time and the message blamed the
+brick for the template's age.
+
+`templates/<stack>/stack.json` now declares `version`, `brotea new` records
+`"template": { "name", "version" }` beside `theme`, and a brick declares
+`"template": ">=1.1.0"`. Three decisions in the build worth keeping:
+
+- **`stack` was not converted into an object.** Twelve read sites and thirteen
+  lockfiles read `lock.stack` as a plain string. `template` sits beside it the
+  way `theme` does; `new` is the only writer of both, and CI asserts
+  `template.name === stack` so the redundancy cannot start lying.
+- **An unrecorded version is refused, not assumed.** Every app in the fleet
+  predates the field. Backfilling it with today's version would assert they were
+  scaffolded from today's template — the one claim nobody can check. A lockfile
+  that lies is worse than one missing a field, so the refusal names the fix and
+  a human writes the version they actually have. This is also why `template` is
+  the one lockfile field NOT re-stamped by `quality sync` and friends, which is
+  what makes `composer_behind` migratable by `fleet-sync` and this deliberately
+  not.
+- **A malformed range is refused by the catalog gate**, not at install time, so
+  `brotea list features` in CI catches `"latest"` or `"v1.2.0"` before any app
+  wants the brick. Same failure `render` had before #73: a value the composer
+  does not understand quietly becoming a no-op.
+
+Composer 0.5.0 → 0.6.0, so the fleet reads one behind until `fleet-sync` passes
+— which is the migration path `composer_behind` has always had.

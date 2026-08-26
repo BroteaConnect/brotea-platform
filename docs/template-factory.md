@@ -83,6 +83,23 @@ default language at `/`, the others at `/<code>/`, one page file per route
 reports progress, `sync` re-copies the runtime fleet-wide. Bricks bring their
 own copy. Full spec: `i18n-contract.md`. Verified 2026-07-31 (below).
 
+Since composer 0.6.0 the **template carries a version**, and it was the last
+surface of the chassis that did not. The theme, the i18n runtime, the composer
+and every brick were each versioned and refusable; a brick could not say which
+template it needs, so a wire into an anchor that arrived later landed nowhere or
+failed hard blaming the brick. `templates/<stack>/stack.json` declares
+`version`, `brotea new` records `"template": { "name", "version" }`, and a brick
+declares `"template": ">=1.1.0"`.
+
+One asymmetry worth knowing: `template` is written **only at scaffold time**.
+Every other lockfile field is re-stamped by `theme`, `i18n sync`, `quality sync`
+and `add` — which is what makes `composer_behind` migratable by `fleet-sync`.
+This one is not, on purpose: re-stamping it would assert that an app came from
+today's template, and that is precisely the claim nobody can check. An app
+scaffolded before 2026-08-26 therefore records no template version and is
+REFUSED by any brick that requires one, with a message saying to write the
+version it really has or re-scaffold. Full behaviour: `templates/README.md`.
+
 ## Verified
 
 `analytics` (2026-07-28) is the first **service-backed** feature through the
