@@ -308,6 +308,34 @@ export async function withFreshSession<T>(call: () => Promise<T>): Promise<T | n
   }
 }
 
+// -- the runtime protocol ------------------------------------------------------
+// A brick that wants to react to a session has to listen for something, and
+// until now that something was a string typed by hand in each component. The
+// social calendar grew its own pair (`social:auth`, `social:session-lost`) and
+// its own sign-in form beside this one, because nothing here was named, exported
+// or documented. Two doors into one app is not a duplication of code, it is a
+// duplication of the ATTACK SURFACE — and the second one bypassed the identity
+// plane entirely.
+//
+// So the protocol is exported. `brotea:signedin` carries the BroteaUser;
+// `brotea:signedout` carries nothing and means "there is no session any more",
+// whether a person pressed the button or a request came back 401.
+
+export const SIGNED_IN_EVENT = 'brotea:signedin';
+export const SIGNED_OUT_EVENT = 'brotea:signedout';
+
+/**
+ * Sign out and tell the page. Always use this rather than `signOut()` alone:
+ * without the event the gate stays closed over an app whose every request now
+ * fails, which is a dead end with no way back to the form.
+ */
+export function signOutAndAnnounce(): void {
+  signOut();
+  if (typeof document !== 'undefined') {
+    document.dispatchEvent(new CustomEvent(SIGNED_OUT_EVENT));
+  }
+}
+
 export function signOut(): void {
   const s = session();
   if (s?.access_token) {

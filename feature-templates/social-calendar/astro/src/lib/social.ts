@@ -8,7 +8,8 @@
 // the i18n runtime (that would inline every dictionary into the bundle). Copy
 // travels as data: the page renders `runtimeStrings()` into a JSON island and
 // the browser reads it back with `copy()`.
-import { create, list, logout, remove, update, type ListResult } from './pb';
+import { create, list, remove, update, type ListResult } from './pb';
+import { signOutAndAnnounce } from './auth';
 
 export const NETWORKS = ['youtube', 'facebook', 'instagram', 'tiktok', 'linkedin'] as const;
 /** Networks the gateway will publish to automatically (F2/F4). */
@@ -154,7 +155,12 @@ export const dayKey = (d: Date): string =>
 
 // -- data ---------------------------------------------------------------------
 
-const EMPTY = <T>(): ListResult<T> => ({ page: 1, perPage: 0, totalItems: 0, items: [] });
+// `totalPages` is not decoration: `ListResult` gained it in db@1.1.0 (#42, "read
+// whole collections, not first pages") and this literal was never updated, so
+// this brick has not type-checked against its own dependency since. Nothing
+// noticed because no app installs it and CI composes the canary without ever
+// building it.
+const EMPTY = <T>(): ListResult<T> => ({ page: 1, perPage: 0, totalPages: 0, totalItems: 0, items: [] });
 
 // KNOWN LIMIT (not fixed here): every list below asks for a single page —
 // listPosts caps at 200 rows and listVariantsOf at 500, with no pagination. It
@@ -244,23 +250,26 @@ export async function fanOut(postId: string): Promise<Variant[]> {
 
 /**
  * pb.ts's `isLoggedIn()` only checks that a token STRING exists and nothing ever
- * clears a rejected one, so an expired session shows the signed-in panel while
- * every board 401s into a generic error — a dead end with no way back to the
- * form. pb.ts belongs to the `db` brick and is shared fleet-wide, so the repair
- * lives here: each board calls this from its catch. A 401/403 drops the stale
- * token and announces the loss, which brings the sign-in form back.
+ * clears a rejected one, so an expired session leaves the page looking signed in
+ * while every board 401s into a generic error — a dead end with no way back to
+ * the form. pb.ts belongs to the `db` brick and is shared fleet-wide, so the
+ * repair lives here: each board calls this from its catch.
+ *
+ * What it announces is the AUTH brick's event, not one of ours. This brick used
+ * to publish `social:session-lost` and its own sign-in panel to listen for it —
+ * a second door into the app that went straight to PocketBase and never touched
+ * the identity plane. `AuthGate` reopens on `SIGNED_OUT_EVENT`, so the way back
+ * to the form is now the same one every app in the fleet has.
  */
-export const SESSION_LOST_EVENT = 'social:session-lost';
-
 export const isAuthError = (e: unknown): boolean =>
   /\bpb (401|403)\b/.test(e instanceof Error ? e.message : String(e));
 
 export function handleAuthError(e: unknown): boolean {
   if (!isAuthError(e)) return false;
-  logout();
-  if (typeof document !== 'undefined') {
-    document.dispatchEvent(new CustomEvent(SESSION_LOST_EVENT));
-  }
+  // Clears BOTH sessions — the Supabase one and the PocketBase token — and
+  // announces the loss. `logout()` alone would leave the identity plane
+  // believing in a session the app can no longer use.
+  signOutAndAnnounce();
   return true;
 }
 
@@ -283,9 +292,7 @@ export const RUNTIME_KEYS: string[] = [
   'social.assets.loading',
   'social.assets.uploaded',
   'social.assets.uploading',
-  'social.auth.error',
   'social.auth.required',
-  'social.auth.signedin',
   'social.calendar.edit',
   'social.calendar.emptyday',
   'social.calendar.error',

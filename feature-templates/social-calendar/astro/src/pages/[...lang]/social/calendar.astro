@@ -4,7 +4,8 @@
 // locale (docs/i18n-contract.md).
 import Layout from '../../../layouts/Layout.astro';
 import CalendarBoard from '../../../components/social/CalendarBoard.astro';
-import SocialAuth from '../../../components/social/SocialAuth.astro';
+import AuthGate from '../../../components/AuthGate.astro';
+import AuthStatus from '../../../components/AuthStatus.astro';
 import SocialCopy from '../../../components/social/SocialCopy.astro';
 import { localeOf, localePaths, t, unknownLocale } from '../../../lib/i18n';
 
@@ -17,6 +18,7 @@ const locale = localeOf(Astro);
   <h1>{t(locale, 'social.calendar.title')}</h1>
   <p>{t(locale, 'social.calendar.subtitle')}</p>
   <SocialCopy locale={locale} />
-  <SocialAuth locale={locale} />
+  <AuthGate locale={locale} />
+  <AuthStatus locale={locale} />
   <CalendarBoard locale={locale} />
 </Layout>

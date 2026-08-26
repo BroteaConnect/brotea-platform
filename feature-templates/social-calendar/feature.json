@@ -1,9 +1,10 @@
 {
   "name": "social-calendar",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Editorial social calendar on the app's own PocketBase — week planner, per-network variant composer (one row per network, LinkedIn as human handoff) and asset library. F0 of the social publishing plan: no platform APIs, no gateway.",
   "requires": [
-    "db@>=1.3.0"
+    "db@>=1.3.0",
+    "auth@>=1.5.0"
   ],
   "stacks": [
     "astro"

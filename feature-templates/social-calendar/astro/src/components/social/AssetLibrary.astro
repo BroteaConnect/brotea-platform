@@ -48,6 +48,7 @@ const { locale } = Astro.props;
     type Asset, type Brand,
   } from '../../lib/social';
   import { fileUrl, isLoggedIn } from '../../lib/pb';
+  import { SIGNED_IN_EVENT, SIGNED_OUT_EVENT } from '../../lib/auth';
 
   const c = copy();
   const form = document.getElementById('social-asset-form') as HTMLFormElement;
@@ -140,7 +141,11 @@ const { locale } = Astro.props;
     }
   });
 
-  document.addEventListener('social:auth', () => void load());
+  // The auth brick's protocol, imported rather than typed: this listened for
+  // `social:auth`, published by a sign-in panel this brick shipped beside the
+  // gate. One door now, and the board re-loads on the same event every app uses.
+  document.addEventListener(SIGNED_IN_EVENT, () => void load());
+  document.addEventListener(SIGNED_OUT_EVENT, () => void load());
   void load();
 </script>
 

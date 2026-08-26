@@ -31,6 +31,7 @@ const { locale } = Astro.props;
     type Post, type Variant,
   } from '../../lib/social';
   import { isLoggedIn } from '../../lib/pb';
+  import { SIGNED_IN_EVENT, SIGNED_OUT_EVENT } from '../../lib/auth';
 
   const c = copy();
   const root = document.getElementById('social-calendar') as HTMLElement;
@@ -114,7 +115,11 @@ const { locale } = Astro.props;
       void render();
     });
   }
-  document.addEventListener('social:auth', () => void render());
+  // The auth brick's protocol, imported rather than typed: this listened for
+  // `social:auth`, published by a sign-in panel this brick shipped beside the
+  // gate. One door now, and the board re-renders on the same event every app uses.
+  document.addEventListener(SIGNED_IN_EVENT, () => void render());
+  document.addEventListener(SIGNED_OUT_EVENT, () => void render());
   void render();
 </script>
 
@@ -143,6 +148,13 @@ const { locale } = Astro.props;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     gap: var(--space-3);
   }
+  /* The brick's only visibility toggle, and the last of its undeclared runtime
+     protocol. It was a `:global(.is-hidden)` declared inside the sign-in panel
+     and depended on from here — one component publishing a global rule another
+     silently required. It is scoped now, on the element that actually carries
+     it: `#social-cal-grid` is server-rendered so it has this component's scope
+     attribute, and `.grid.is-hidden` outranks `.grid` without `!important`. */
+  .grid.is-hidden { display: none; }
 
   /* Everything below is created by the script above, so it has no scope
      attribute and must be reached globally. */

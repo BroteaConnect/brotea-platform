@@ -56,11 +56,8 @@ install still reports success; `cpSync` silently overwrites, which is why
 brick's `pb/schema.json`. *First step:* make both fail hard, then compose every
 brick on both stacks to see what breaks.
 
-**B3 — Bricks couple through undeclared runtime protocols.** `auth` publishes
-`data-brotea-auth` + `brotea:signedin`; `social-calendar` publishes a rival
-`social:auth` + `social:session-lost` + a `:global(.is-hidden)` its boards
-depend on. Neither is declared anywhere. *First step:* make `social-calendar`
-require `auth` and delete its duplicate sign-in path.
+**B3 — Bricks couple through undeclared runtime protocols. ✅ CLOSED
+2026-08-26** (#81) — one door everywhere; see T12.
 
 **B4 — Dead manifest fields.** `provides` is never read (`requires` matches
 directory names) and `nav` is never applied (`wire` does the job twice).
@@ -769,3 +766,51 @@ materializes — and the template's copy has already drifted (it lacks `astro
 check`). A freshly scaffolded app therefore has a stale gate until the first
 `quality sync`. Now that templates carry a version (T8), this is a template
 change with a number, which is the first time it could be one.
+
+## T12 — One door (2026-08-26)
+
+Decided by the owner: unify on the standard `auth` across all projects.
+
+`social-calendar` shipped `SocialAuth.astro`, a password form calling
+PocketBase's `login()` directly, plus its own pair of events (`social:auth`,
+`social:session-lost`) and a `:global(.is-hidden)` rule the boards silently
+required. It was written before the `auth` brick existed and outlived it by four
+months. Two doors into one app is not duplicated code, it is a duplicated
+**attack surface**, and the second one bypassed the identity plane entirely: no
+Supabase, no role from `app_metadata`, no MFA policy, no audit trail.
+
+Unifying it exposed two things `auth` did not have and should have:
+
+- **A way out.** `signOut()` existed in the library and no component ever called
+  it. An app could let you in and never let you leave, which is a large part of
+  why the calendar wrote its own panel. `AuthStatus.astro` is the counterpart to
+  the gate.
+- **A way back.** A token expires, the next request is a 401, and the gate
+  stayed closed over an app whose every request failed — a dead end with no
+  route to the form. That is the *stated* reason the second panel existed, in a
+  comment in `social.ts`. `AuthGate` now reopens on `SIGNED_OUT_EVENT`.
+
+The protocol itself is exported now — `SIGNED_IN_EVENT`, `SIGNED_OUT_EVENT`,
+`signOutAndAnnounce` — and the boards import the names instead of typing the
+strings. **A protocol nobody can import is one the next brick reinvents**, which
+is precisely how this brick ended up with a rival of every part of it.
+
+`auth` 1.4.0 → 1.5.0, `social-calendar` 1.1.0 → 2.0.0 (a major: its access model
+changed).
+
+### Composing is not compiling
+
+Building the composed canary for real, which nothing had ever done, found that
+**`social-calendar` has not type-checked against `db` since #42** — four months.
+That PR added `totalPages` to `ListResult`; the calendar's `EMPTY` literal was
+never updated. It was invisible for the same reason everything else today was:
+no app installs the brick, and CI composed the canary without ever building it.
+
+So CI now composes every astro brick at once and runs the **fleet's own gate**
+over the result — `quality sync`, `npm install`, `npm test` — which is build
+stamp, both locale catalogs, the declared data model, `astro check` and a real
+build. It is the only place the cross-brick imports are ever resolved.
+
+Verified rather than assumed: the built page carries `brotea-auth-gate` and
+`brotea-auth-status` and no `social-signin`, and `npm test` is green on an app
+carrying `db`, `auth`, `list`, `admin-users` and `social-calendar` together.

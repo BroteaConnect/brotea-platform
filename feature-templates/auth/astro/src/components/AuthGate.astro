@@ -11,8 +11,11 @@
 //
 // The gate is OPEN by default: if JS never runs, protected content never
 // appears. On success it sets `data-brotea-auth="<role>"` on <html> and fires
-// `brotea:signedin`, so pages can start exactly like they do after any other
-// async unlock.
+// `SIGNED_IN_EVENT`, so pages can start exactly like they do after any other
+// async unlock — and it REOPENS on `SIGNED_OUT_EVENT`, so an expired token
+// brings the form back instead of leaving a page whose every request 401s.
+// Both names are exported from `lib/auth`: a protocol nobody can import is a
+// protocol the next brick will reinvent.
 import { t } from '../lib/i18n';
 
 interface Props { locale: string }
@@ -69,7 +72,10 @@ const { locale } = Astro.props;
 </div>
 
 <script>
-  import { restore, signInWithPassword, sendMagicLink, signInWithProvider, AuthError, isConfigured } from '../lib/auth';
+  import {
+    restore, signInWithPassword, sendMagicLink, signInWithProvider, AuthError, isConfigured,
+    SIGNED_IN_EVENT, SIGNED_OUT_EVENT,
+  } from '../lib/auth';
   import { login as pbLogin } from '../lib/pb';
 
   const gate = document.getElementById('brotea-auth-gate') as HTMLElement;
@@ -80,8 +86,18 @@ const { locale } = Astro.props;
   function open(user: { role: string }) {
     document.documentElement.setAttribute('data-brotea-auth', user.role);
     gate.dataset.state = 'closed';
-    document.dispatchEvent(new CustomEvent('brotea:signedin', { detail: user }));
+    document.dispatchEvent(new CustomEvent(SIGNED_IN_EVENT, { detail: user }));
   }
+
+  // A session can end without anybody pressing anything: a token expires and
+  // the next request comes back 401. Before this, the gate stayed closed over an
+  // app whose every request failed — a dead end with no way back to the form,
+  // and the reason the social calendar grew a second sign-in panel of its own.
+  document.addEventListener(SIGNED_OUT_EVENT, () => {
+    document.documentElement.removeAttribute('data-brotea-auth');
+    gate.dataset.state = 'open';
+    msg.textContent = '';
+  });
 
   /** 403 is "no access", never "wrong password" — saying it wrong sends people
    *  to reset a password that was fine. */
