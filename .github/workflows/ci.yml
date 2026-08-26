@@ -12,6 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        # The version gate below compares against the merge base, and a shallow
+        # clone has no common ancestor to find. It exits 2 rather than passing
+        # silently, so this is not optional.
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -42,6 +47,15 @@ jobs:
           find . -name '*.mjs' -o -name '*.js' | grep -v node_modules | \
             xargs -r -n1 node --check
           find . -name '*.sh' | xargs -r -n1 bash -n
+
+      # 2-bis. A version is a promise that two copies carrying the same number
+      #        are the same bytes, and it was broken by accident: #47 changed an
+      #        installed file in SIX bricks without bumping any of them. Two of
+      #        those files are why `f4-canary` cannot migrate today — and the
+      #        damage stayed invisible until an unrelated bump moved the
+      #        comparison point weeks later.
+      - name: Nothing installed changed without its version
+        run: node scripts/version-gate.mjs --base origin/${{ github.base_ref || 'main' }}
 
       # 2a. A tree in two languages makes every reader — human or agent — guess
       #     which half they are in. The rule and its three exceptions live in
