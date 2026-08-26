@@ -99,7 +99,10 @@ if (typeof routerAdd === 'function') {
       claims,
       user,
       role,
-      $os.getenv('BROTEA_REQUIRE_MFA_FOR_ADMIN') === 'true',
+      // A level: 'superadmin' | 'admin' | 'member'. The old boolean is still
+      // honoured so an instance carrying it keeps enforcing what it enforced.
+      $os.getenv('BROTEA_REQUIRE_MFA_FROM')
+        || ($os.getenv('BROTEA_REQUIRE_MFA_FOR_ADMIN') === 'true' ? 'admin' : ''),
     );
     if (mfaProblem) {
       console.log(`[brotea-auth] mfa refused for ${sub}: ${mfaProblem}`);

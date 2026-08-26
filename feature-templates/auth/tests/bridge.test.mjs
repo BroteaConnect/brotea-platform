@@ -115,9 +115,47 @@ test('a user with no factors field is treated as unenrolled, not as broken', () 
   }
 });
 
-test('the strict flag refuses an admin with no second factor at all', () => {
-  assert.match(String(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'admin', true)), /administrators/);
-  // …and leaves everybody else alone
+test('the obligation refuses an admin with no second factor at all', () => {
+  assert.match(String(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'admin', 'admin')), /second factor/);
+  // …and leaves everybody weaker alone
+  assert.equal(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'member', 'admin'), null);
+});
+
+test('THE REGRESSION: the strongest role must not skip the strictest check', () => {
+  // The obligation used to be a boolean tested as `role === 'admin'`, and since
+  // 1.3.0 a fleet superadmin resolves to 'superadmin'. So the one identity that
+  // can grant itself into every app in the fleet was the one exempted from
+  // carrying a second factor.
+  assert.match(String(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'superadmin', 'admin')), /second factor/);
+});
+
+test('the obligation is a level, so the team can be held to it before clients are', () => {
+  // superadmin is the credential that reaches every app there is and belongs to
+  // the team; an app admin is a client's own staff on a live system. A boolean
+  // cannot tell those two apart, which is why this is a role and not a switch.
+  const none = { factors: [] };
+  assert.match(String(mfaVerdict({ aal: 'aal1' }, none, 'superadmin', 'superadmin')), /second factor/);
+  assert.equal(mfaVerdict({ aal: 'aal1' }, none, 'admin', 'superadmin'), null, 'clients are not obliged yet');
+  assert.equal(mfaVerdict({ aal: 'aal1' }, none, 'member', 'superadmin'), null);
+
+  // …and 'member' obliges the whole app.
+  for (const role of ['superadmin', 'admin', 'member']) {
+    assert.match(String(mfaVerdict({ aal: 'aal1' }, none, role, 'member')), /second factor/, role);
+  }
+});
+
+test('an unset or unknown level obliges nobody', () => {
+  // A typo must mean "no requirement" loudly rather than "everyone", which
+  // would lock out an entire app on a misspelling.
+  for (const level of ['', undefined, null, false, 'ADMIN', 'owner', 'true']) {
+    assert.equal(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'superadmin', level), null, String(level));
+  }
+});
+
+test('the boolean it replaced still means what it meant', () => {
+  // An instance may still carry BROTEA_REQUIRE_MFA_FOR_ADMIN=true. Silently
+  // ceasing to enforce would be the worst possible way to ship this.
+  assert.match(String(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'admin', true)), /second factor/);
   assert.equal(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'member', true), null);
 });
 
@@ -126,8 +164,8 @@ test('a missing aal claim is read as aal1, never as satisfied', () => {
   assert.equal(mfaVerdict(null, withFactor, 'admin', false), 'second factor not completed');
 });
 
-test('the strict flag still applies to a user with an empty factor list', () => {
-  assert.match(String(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'admin', true)), /administrators/);
+test('the obligation still applies to a user with an empty factor list', () => {
+  assert.match(String(mfaVerdict({ aal: 'aal1' }, { factors: [] }, 'admin', 'admin')), /second factor/);
 });
 
 // -- superadmin ------------------------------------------------------------------

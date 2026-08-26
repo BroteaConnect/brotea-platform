@@ -193,10 +193,33 @@ The bridge reads the token's own `aal` claim (unverified parsing is sound here:
 Supabase already vouched for this exact token) and refuses `aal1` for any
 identity with a **verified** factor enrolled. Enrolment cannot be bypassed.
 
-`BROTEA_REQUIRE_MFA_FOR_ADMIN=true` on the pb-<slug> app goes further: an
-`admin` with no factor at all is refused. Off by default because there is no
-enrolment UI in the brick yet, and flipping it blind would lock out every
-administrator of an app whose operators have not enrolled.
+`BROTEA_REQUIRE_MFA_FROM` on the pb-<slug> app goes further: an identity at
+that level or above with **no factor at all** is refused. It is a level, not a
+switch —
+
+```sh
+node scripts/auth-provision.mjs <slug> --require-mfa-from superadmin
+```
+
+— because the populations are different decisions. `superadmin` is the
+credential that reaches every app in the fleet and belongs to the team;
+`admin` is a client's own staff on a live system; `member` is everyone. A
+boolean cannot tell them apart, and the boolean this replaces read
+`role === 'admin'`, which **exempted `superadmin`** — the strongest role
+skipping the strictest check. `BROTEA_REQUIRE_MFA_FOR_ADMIN=true` is still
+honoured and still means `admin`, so an instance carrying it does not quietly
+stop enforcing.
+
+**Enrol before you oblige.** The screen is `/auth/security` (auth@>=1.6.0),
+linked from `AuthStatus`; it enrols a TOTP factor, shows the QR and the secret,
+and removes one. Setting the level before the people it names have enrolled
+locks them out of every app that instance serves, and it is not something they
+can undo themselves.
+
+Note the order this brick had to be built in. `AuthGate` gained the code step
+**before** the enrolment screen existed, because the bridge refuses an `aal1`
+session from an identity with a verified factor: shipping enrolment on its own
+would have made the first person to use it the first person locked out.
 
 `scripts/auth-e2e.mjs` enrols a real TOTP factor and tries the bypass on every
 run, so this cannot quietly regress.
