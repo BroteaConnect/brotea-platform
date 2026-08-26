@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
 import { renderModel } from '../scripts/lib/model.mjs';
+import { templateVerdict } from '../scripts/lib/template-range.mjs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -24,7 +25,7 @@ const THEMES = join(ROOT, 'themes');
 const FACTORIES = join(ROOT, 'factory-templates');
 const I18N = join(ROOT, 'i18n');
 const QUALITY = join(ROOT, 'quality');
-const VERSION = '0.5.0'; // composer version, recorded in every brotea.json
+const VERSION = '0.6.0'; // composer version, recorded in every brotea.json
 const DEFAULT_THEME = 'brotea';
 
 const die = (m) => { console.error(`✖ ${m}`); process.exit(1); };
@@ -59,12 +60,24 @@ const listStacks = () =>
 //            A brick that needs a request handler declares `"render": "server"`
 //            and is refused on a static stack, instead of installing happily
 //            and shipping a route nobody will ever execute.
+//   version — what a brick may depend on: the anchors it wires into, the
+//            runtime files it expects, the render contract. It was the last
+//            surface of the chassis carrying none, so a brick could not say
+//            which template it needs and nothing could refuse it. Bump it when
+//            one of those promises changes, not when a colour does.
+const STACK_KEYS = new Set(['name', 'version', 'family', 'render', 'description', 'runtime']);
 const stackMeta = (stack) => {
   const p = join(TEMPLATES, stack, 'stack.json');
   if (!existsSync(p)) die(`template '${stack}' has no stack.json — a stack must say its family and render mode`);
   const m = readJson(p);
-  for (const k of ['name', 'family', 'render', 'runtime']) if (!m[k]) die(`${p}: missing '${k}'`);
+  for (const k of ['name', 'version', 'family', 'render', 'runtime']) if (!m[k]) die(`${p}: missing '${k}'`);
+  const unknown = Object.keys(m).filter((k) => !STACK_KEYS.has(k));
+  if (unknown.length) {
+    die(`${p}: unknown field(s) ${unknown.map((k) => `'${k}'`).join(', ')} — nothing reads them.`
+      + ` Known fields: ${[...STACK_KEYS].join(', ')}`);
+  }
   if (!['static', 'server'].includes(m.render)) die(`${p}: render must be 'static' or 'server'`);
+  if (!/^\d+\.\d+\.\d+$/.test(String(m.version))) die(`${p}: version must be x.y.z (got '${m.version}')`);
   if (!m.runtime.port || !m.runtime.health) die(`${p}: runtime needs 'port' and 'health'`);
   return m;
 };
@@ -137,7 +150,7 @@ const listThemes = () =>
 // `provides: ["db", "auth"]`, so the day anyone resolved requirements through
 // it, `db` would have satisfied a requirement for `auth`.
 const MANIFEST_KEYS = new Set([
-  'name', 'version', 'description', 'requires', 'stacks', 'render', 'env', 'services', 'wire',
+  'name', 'version', 'description', 'requires', 'stacks', 'render', 'template', 'env', 'services', 'wire',
 ]);
 
 function validateManifest(name, m) {
@@ -155,6 +168,12 @@ function validateManifest(name, m) {
   // typo here would silently mean "no requirement".
   if (m.render !== undefined && m.render !== 'server') {
     fail(`render must be 'server' if present (got '${m.render}')`);
+  }
+  // Checked here as well as at install time so a typo is caught by `list
+  // features` in CI, rather than by the first app unlucky enough to want it.
+  if (m.template !== undefined) {
+    const v = templateVerdict({ need: m.template, have: '999.0.0' });
+    if (v.code === 'malformed') fail(v.reason);
   }
   for (const e of (m.env || [])) if (!e.key) fail(`env entry without 'key'`);
   for (const s of (m.services || [])) {
@@ -332,6 +351,10 @@ function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
   if (!supportsStack(m, stack)) {
     die(`feature '${name}' does not support stack '${stack}' (it declares: ${m.stacks.join(', ')})`);
   }
+  const onTemplate = templateVerdict({
+    need: m.template, have: brotea.template?.version, stack,
+  });
+  if (!onTemplate.ok) die(`feature '${name}': ${onTemplate.reason}`);
   if (m.render === 'server' && stackMeta(stack).render !== 'server') {
     die(`feature '${name}' needs a server: it ships request handlers, and '${stack}' builds a static bundle.\n`
       + `    Scaffold with --stack astro-ssr, or drop the feature.`);
@@ -1030,8 +1053,19 @@ function cmdNew({ pos, opts }) {
       ? opts.description
       : (opts.name && opts.name !== 'true' ? opts.name : nameFromSlug(slug)),
   };
+  // `stack` stays the plain name every tool already reads; `template` carries
+  // its provenance the way `theme` does. Two fields rather than one object so
+  // this lands without rewriting thirteen lockfiles and twelve read sites — and
+  // `new` is the only writer, so they cannot drift.
+  const meta = stackMeta(stack);
   const brotea = {
-    schema: 2, composer: VERSION, stack, project, runtime: stackMeta(stack).runtime, features: {},
+    schema: 2,
+    composer: VERSION,
+    stack,
+    template: { name: meta.name, version: meta.version },
+    project,
+    runtime: meta.runtime,
+    features: {},
   };
   writeJson(join(appDir, 'brotea.json'), brotea);
   log(`✓ created ${slug} (${stack}) at ${appDir}`);
@@ -1138,7 +1172,7 @@ function cmdList({ pos }) {
     log('stacks:');
     for (const s of listStacks()) {
       const m = stackMeta(s);
-      log(`  - ${s}  [${m.family} · ${m.render}]  — ${m.description || ''}`);
+      log(`  - ${s}@${m.version}  [${m.family} · ${m.render}]  — ${m.description || ''}`);
     }
     return;
   }

@@ -101,7 +101,11 @@ jobs:
           done
           node -e '
             const l = require("/tmp/ci-canary/brotea.json");
+            // `template` is the provenance a brick is refused against. An app
+            // that does not record it can never satisfy a template range, so a
+            // composer that forgets to write it disarms the check silently.
             const ok = l.theme?.name && l.i18n?.locales?.length >= 2
+              && l.template?.name === l.stack && /^\d+\.\d+\.\d+$/.test(l.template?.version ?? "")
               && l.features?.analytics && l.features?.["error-tracking"]
               && l.features?.db && l.features?.["social-calendar"];
             if (!ok) { console.error("lockfile incompleto:", JSON.stringify(l)); process.exit(1); }

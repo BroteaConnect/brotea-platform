@@ -80,6 +80,7 @@ lands both.
 | `requires` | features installed first (topological DAG), by directory name and optionally a version range |
 | `stacks` | which stacks this brick supports — a FAMILY name (`astro`) covers every stack in it, a stack name covers only that one |
 | `render` | `"server"` if the brick ships request handlers; it is then refused on a static stack instead of shipping a route that never runs |
+| `template` | the minimum template version this brick needs, e.g. `">=1.1.0"` — for the anchors it wires into and the runtime files it expects. An app scaffolded from an older one is refused rather than half-installed |
 | `env` | keys appended to the app's `.env.example` |
 | `services` | platform services the deploy skill provisions per app |
 | `wire` | per-stack idempotent inserts at base anchors — including nav links |
