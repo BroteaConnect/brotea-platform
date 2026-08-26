@@ -19,8 +19,16 @@ node scripts/fleet-sync.mjs --dry-run     what would change, nothing written
 node scripts/fleet-sync.mjs               one PR per project, merged on green CI
 node scripts/fleet-sync.mjs --slug toby   just that one
 node scripts/fleet-sync.mjs --i18n        also re-copy the i18n runtime
+node scripts/fleet-sync.mjs --theme       also re-generate the theme
 node scripts/fleet-sync.mjs --no-merge    leave the PRs open for review
 ```
+
+`--theme` re-generates `src/styles/theme.css` from the theme the app **already
+has**, at the catalog's current version. A version migration, never a rebrand:
+an app on `brotea-news` gets `brotea-news` back. It was the last catalog with a
+metric (`theme_behind`) and nothing to act on it — nine apps sat on
+`brotea@2.0.0` against a catalog at 2.1.0, and moving them one at a time by hand
+is exactly how the quality gate once ended up on five versions at once.
 
 It refuses to touch a repo with uncommitted work or on a branch, never pushes to
 the trunk, never merges on red or missing CI, and refreshes `package-lock.json`
