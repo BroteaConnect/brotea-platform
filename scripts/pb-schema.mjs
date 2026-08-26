@@ -20,6 +20,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { compileAccess, withImmutable } from './lib/access.mjs';
 import { compileFields } from './lib/fields.mjs';
+import { superuserToken, authFailure } from './lib/pb-auth.mjs';
 
 const [slug, schemaPath] = process.argv.slice(2);
 if (!slug || !schemaPath) { console.error('usage: pb-schema.mjs <slug> <schema.json>'); process.exit(64); }
@@ -28,11 +29,14 @@ const creds = readFileSync(join(homedir(), '.config', 'brotea', `pb-${slug}.env`
 const pick = (k) => (creds.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1];
 const PB = pick('PB_URL');
 
-const auth = await fetch(`${PB}/api/collections/_superusers/auth-with-password`, {
-  method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ identity: pick('PB_ADMIN_EMAIL'), password: pick('PB_ADMIN_PASS') }),
-}).then((r) => r.json());
-if (!auth.token) { console.error('✖ superuser auth failed'); process.exit(1); }
+// Applying the same schema twice in a row is the normal way to prove it is
+// idempotent, and two logins in a burst are exactly what `*:auth` refuses —
+// see scripts/lib/pb-auth.mjs.
+const auth = await superuserToken(
+  { url: PB, email: pick('PB_ADMIN_EMAIL'), password: pick('PB_ADMIN_PASS') },
+  { log: (m) => console.error(`· ${m}`) },
+);
+if (!auth.token) { console.error(`✖ ${authFailure(auth.status)}`); process.exit(1); }
 const H = { 'Content-Type': 'application/json', Authorization: auth.token };
 
 const api = async (method, path, body) => {
