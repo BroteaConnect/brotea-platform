@@ -648,3 +648,49 @@ brick for the template's age.
 
 Composer 0.5.0 → 0.6.0, so the fleet reads one behind until `fleet-sync` passes
 — which is the migration path `composer_behind` has always had.
+
+## T9 — The promise a version makes (2026-08-26)
+
+Bumping `auth` to 1.4.0 in T7 blocked a SECOND file on `f4-canary` within
+minutes: `auth`'s `callback.astro`, next to `admin-users`' `users.astro`, which
+had been blocked since the migration path was built. Neither is a hand edit and
+neither is new. Both files got the SSR locale fix — `localeOf(Astro)` and
+`unknownLocale(Astro)` instead of `Astro.props` — **inside their existing
+version**, in #47.
+
+Running the gate over that commit shows it was not two files but six bricks:
+
+```
+$ node scripts/version-gate.mjs --base f1a6323^ --head f1a6323
+✖ brick 'admin-users' still says 1.0.0 …/admin/users.astro
+✖ brick 'auth' still says 1.3.0 …/auth/callback.astro
+✖ brick 'landing' still says 1.0.0 …/index.astro
+✖ brick 'newsletter' still says 1.2.0 …/newsletter.astro
+✖ brick 'roadmap' still says 1.1.0 …/roadmap.astro
+✖ brick 'social-calendar' still says 1.0.0 …/social/{assets,calendar,composer}.astro
+```
+
+Only the first two have bitten, because no app in the fleet carries the other
+four at those versions. The mechanism is what matters: **a version is a promise
+that two copies carrying the same number are the same bytes**, and `brick-sync`
+is built entirely on it — it decides whether overwriting an app's file is safe
+by comparing against what the brick shipped at the recorded version.
+
+What makes it worth a CI gate rather than a note is the delay. While a brick
+sits at the head version there is nothing to migrate and nothing ever compares,
+so a broken promise is invisible. It surfaces the day the brick is bumped for an
+unrelated reason, weeks later, as a block on an app whose owner changed nothing.
+
+`scripts/version-gate.mjs` runs on every pull request over bricks, templates and
+themes. Two design points:
+
+- **It exits 2 on a shallow clone instead of passing.** A gate that reports
+  green because it could not look is worse than no gate, since both look the
+  same from the outside. `actions/checkout` therefore takes `fetch-depth: 0`.
+- **Files projects never install owe nothing** — `README.md`, `wire.md`,
+  `tests/`. Forcing a bump for a README is how people learn to bump
+  meaninglessly, and then the number stops meaning anything at all.
+
+Still open: `f4-canary`'s two files. The gate stops new cases; it does not
+decide what to do about the ones already installed, and overwriting an app's
+file is exactly the decision `brick-sync` refuses to take on its own.

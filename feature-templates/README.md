@@ -93,6 +93,22 @@ and is not one — `db` declared `provides: ["db", "auth"]`, so the day anyone
 resolved requirements through it, `db` would have satisfied a requirement for
 `auth`. Both were deleted on 2026-08-21. Navigation goes in `wire`.
 
+## Bumping
+
+Change a file a project installs — anything under `shared/`, a stack directory,
+`i18n/` or `pb/` — and the version must move in the same commit. CI refuses the
+pull request otherwise (`scripts/version-gate.mjs`).
+
+This is not bureaucracy: `brick-sync` decides whether overwriting an app's file
+is safe by comparing it to what the brick shipped **at the version the lockfile
+records**. Two different files under one number make that comparison lie. #47
+changed an installed page in six bricks and bumped none of them; two of those
+files are why `f4-canary` cannot migrate today, and nobody found out for weeks
+because the damage only becomes visible when the version moves for some other
+reason.
+
+`README.md`, `wire.md` and `tests/` are not installed and owe nothing.
+
 ## Rules
 
 - A feature never imports another feature directly — only shared primitives

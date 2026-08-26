@@ -64,6 +64,33 @@ Both tools share `scripts/lib/ship-pr.mjs` — the push, the pull request, the C
 wait and the merge. Every wrong report this tooling has made came from reading
 checks wrong, so that code lives in one place and has its own tests.
 
+### The promise a version makes
+
+```
+node scripts/version-gate.mjs                        against origin/main
+node scripts/version-gate.mjs --base <a> --head <b>  any past range, no checkout
+```
+
+A version is a promise that two copies carrying the same number are the same
+bytes, and `brick-sync` is built entirely on it: it decides whether overwriting
+an app's file is safe by comparing against what the brick shipped **at the
+version the lockfile records**.
+
+That promise was broken by accident. #47 changed an installed file in **six**
+bricks and bumped none of them, so every app that had already installed those
+versions kept different bytes under the same number. What makes it worth a gate
+rather than a note is the delay: while a brick sits at the head version there is
+nothing to migrate and nothing ever compares, so the damage is invisible. It
+surfaces the day the brick is bumped for an unrelated reason — both of
+`f4-canary`'s blocks appeared minutes apart, from a bump that touched neither
+file.
+
+The gate runs on every pull request and needs `fetch-depth: 0`; with a shallow
+clone it exits 2 rather than passing, because a gate that reports green when it
+could not look is worse than no gate at all. Files projects never install —
+`README.md`, `wire.md`, `tests/` — do not owe a bump: forcing one for a README
+is how people learn to bump meaninglessly, and then the number means nothing.
+
 ### The server half
 
 Neither of those sees the code that decides who gets in. A brick's client half
