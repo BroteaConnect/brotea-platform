@@ -50,6 +50,15 @@ the app's PocketBase at deploy, and the instance keeps a manifest naming the
 brick, its version and a hash per file. `node scripts/pb-hooks.mjs <slug>
 --check` hashes what is actually running and compares it to the catalog, so
 "which code is answering requests" stops being a question nobody can answer.
+`<slug>` may name the project or the instance — they are the same string until
+an app uses `service_slugs`, and treating them as one hid a real drift for
+twelve days. `--all --check` sweeps the fleet and runs nightly as
+`jobs/hook-audit.mjs`.
+
+The version in that manifest is the **catalog's**, not the app's lockfile entry.
+Installing copies today's files, so labelling them with the recorded brick
+version writes a manifest that lies — and a stale hook that reads as a migration
+backlog is one nobody treats as the live exposure it is.
 
 Two things to know before writing one. A PocketBase route handler runs in an
 isolated VM: it cannot see the top level of its own file, and it cannot see
