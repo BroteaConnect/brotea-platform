@@ -63,3 +63,34 @@ them is a fact.
 Both tools share `scripts/lib/ship-pr.mjs` — the push, the pull request, the CI
 wait and the merge. Every wrong report this tooling has made came from reading
 checks wrong, so that code lives in one place and has its own tests.
+
+### The server half
+
+Neither of those sees the code that decides who gets in. A brick's client half
+is materialized in the app's repo, where CI reads it and `features_behind`
+counts it; its `pb/hooks/*.js` are copied into a running container, where
+nothing reads them at all.
+
+```
+node scripts/pb-hooks.mjs <slug>                install what the instance should run
+node scripts/pb-hooks.mjs <slug> --check        is the running code the catalog's?
+node scripts/pb-hooks.mjs --all --check [--json]  the whole fleet, read-only
+```
+
+`<slug>` may name a **project** or an **instance**. They are the same string
+until an app uses `service_slugs` to sit on another app's PocketBase, and
+conflating them broke this tool in both directions at once: provisioning
+installed nothing, because it addressed a `pb-inmobiliaria-crm` that has never
+existed, and checking answered `no brick ships hooks` with exit 0, because it
+read the storefront's lockfile. That green all-clear covered a live drift for
+twelve days.
+
+An instance is therefore measured against the **union of every lockfile that
+targets it**, which is also what lets "nothing accounts for this file" fail the
+check instead of being softened to a log line. An instance with credentials and
+no lockfile is reported as a hole on every run and does not fail: a hole you can
+see beats a green tick you cannot trust.
+
+`--all` refuses to install — that would restart every PocketBase in the fleet,
+which is a deploy, not a flag. `jobs/hook-audit.mjs` runs the sweep nightly at
+05:45 and alerts with the command that fixes it.

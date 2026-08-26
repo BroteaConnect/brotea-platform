@@ -69,12 +69,12 @@ exist, and four docs cite a `brotea audit` command that was never written.
 *First step:* delete them, before the next brick author fills them in and
 expects them to work.
 
-**B5 — The auth brick's server half is invisible to provenance.** The composer
-copies `shared/` and `<stack>/`; the hook in `pb/hooks/` is `docker cp`-ed from
-the factory tree at provision time. `inmobiliaria-crm` pins `auth@1.1.0` while
-the catalog is at 1.2.0 and the running hook is whatever was last copied.
-*First step:* record the hook's version in the lockfile and assert it in
-`--check`.
+**B5 — The auth brick's server half is invisible to provenance. ✅ CLOSED
+2026-08-26** (#75). The composer copies `shared/` and `<stack>/`; the hook in
+`pb/hooks/` reaches its instance by `docker cp`. `pb-hooks.mjs` was written to
+close this and did — for every app whose PocketBase carries its own name. See
+T7: the check was addressed by the wrong identifier and answered "nothing to
+check" on the one instance in the fleet that had drifted.
 
 **B6 — Nothing reads `role` except `authRule`.** Authorization is binary today:
 "has an account". `projects/inmobiliaria/pb/schema.json` hand-types
@@ -532,3 +532,64 @@ silence can be lifted early.
   cleanup.
 - **B3 and B5 were not re-verified** in this pass and are still recorded as
   open.
+
+## T7 — The check that answered "nothing to check" (2026-08-26)
+
+`features_behind` reported `inmobiliaria-crm` on `auth@1.1.0` against a catalog
+at 1.3.0, and that reading was repeated as "missing a whole round of security
+fixes". **The brick version does not support that claim**: `#27`, the round in
+question, touched `pb/hooks/` and factory scripts and not one file the composer
+copies. The client-side diff between those two versions is roles, nothing more.
+
+Looking at the instance instead of the lockfile found something worse than the
+version suggested. `pb-inmobiliaria` was running `brotea-roles.js` at 3837 bytes
+against the catalog's 6001 — no `ALLOWED_ROLES`, no `GRANTABLE_PER_APP`, no
+`roleReaches()`, no superadmin handling — and returning
+`apps[slug]` unvalidated where the catalog restricts it to `admin|member`. Two
+admin hooks were absent entirely. Writing `app_metadata` needs the service key,
+so this was a **missing defence-in-depth guard, not an open door**; it had been
+that way since 2026-08-14.
+
+The tool that finds exactly this shipped on 2026-08-14 and never found it, and
+the reason is the whole lesson. Two identifiers were being treated as one:
+
+- the **project** slug — a repo under `projects/`, which declares bricks;
+- the **instance** slug — a PocketBase, which runs hooks.
+
+They are the same string until an app uses `service_slugs` to sit on another
+app's PocketBase, and then they are not. `inmobiliaria-crm` declares `auth`; its
+hooks belong on `pb-inmobiliaria`. Conflating them broke the tooling in both
+directions at once:
+
+- `provision-services.mjs` called the installer with the **project** slug, so it
+  went looking for a `pb-inmobiliaria-crm` that has never existed — the CRM's
+  hooks were never installed by the path that was supposed to install them;
+- checking called it with the **instance** slug, so it read the storefront's
+  lockfile, found no brick shipping hooks, and printed `no brick ships hooks`
+  with **exit 0**. A green all-clear on the one drifting instance in the fleet.
+
+So the resolution happens once, in `scripts/lib/hook-drift.mjs`, and the unit of
+truth is the INSTANCE measured against the **union of every lockfile that
+targets it**. The union is what makes "nothing accounts for this file" mean
+anything on a shared PocketBase, where one app's lockfile is never the whole
+story — before it, "unaccounted" had to be softened to a log line, because
+removing a hook the neighbour owned would have deleted a live client's sign-in
+bridge.
+
+Three more things the rewrite had to fix, each of them a quiet lie:
+
+- **The manifest recorded the wrong version.** `wanted` took `version` from the
+  app's lockfile and `sha` from the catalog's files — so installing on
+  `inmobiliaria-crm` would have written `auth@1.1.0` over 1.3.0's bytes. The
+  version is the catalog's now, because the catalog is what gets copied. That
+  mislabelling is precisely what made a live exposure read as a migration
+  backlog.
+- **An unchecked instance read as a clean one.** `pb-social-canary` has
+  credentials and no lockfile targeting it. It is reported as a hole, named on
+  every run, and does not fail the check — the same rule the metrics work
+  arrived at: a hole is never a zero.
+- **Nothing ran the check.** `jobs/hook-audit.mjs` runs nightly at 05:45, after
+  `rule-audit` rather than inside it: both ask whether an instance is what we
+  declared, but they fail independently, are muted independently and are fixed
+  by different commands. One job answering two questions loses the second
+  answer the day the first one throws.
