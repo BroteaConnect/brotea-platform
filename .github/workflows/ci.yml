@@ -146,6 +146,19 @@ jobs:
           npm install --no-audit --no-fund --silent
           npm test
 
+      # 5a-ante-bis. And the same for react, which is not a formality: `auth`
+      #              is the one brick with two real halves, and the fleet's only
+      #              react app carrying it is a client's CRM. The astro leg
+      #              above cannot see a broken `AuthGate.tsx`.
+      - name: A composed react app passes its own gate
+        run: |
+          node cli/brotea.mjs new react-canary --stack react \
+            --features auth,list --dir /tmp/react-canary
+          node cli/brotea.mjs quality sync --app /tmp/react-canary
+          cd /tmp/react-canary
+          npm install --no-audit --no-fund --silent
+          npm test
+
       # 5a-bis. The rule compiler is where a typo becomes an open door, so its
       #         unit tests run with the rest — and `audit-rules.mjs` cannot run
       #         in CI (it needs the fleet's credentials), which is why it runs
