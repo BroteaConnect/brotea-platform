@@ -33,6 +33,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { superuserToken, authFailure } from '../lib/pb-auth.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BRICK = join(ROOT, 'feature-templates', 'social-calendar');
@@ -138,20 +139,18 @@ function credentials(gate) {
   return { url: url.replace(/\/+$/, ''), email, password: secret };
 }
 
+// G2 logs in, then shells out to pb-schema.mjs TWICE, then G3 logs in again:
+// four superuser logins in about a second, against a window that allows two
+// every three. The gate was failing itself. Waiting the window out is the
+// whole fix — see scripts/lib/pb-auth.mjs.
 async function superuser(gate, creds) {
   try {
-    const res = await fetch(`${creds.url}/api/collections/_superusers/auth-with-password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identity: creds.email, password: creds.password }),
-      signal: AbortSignal.timeout(20000),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!data.token) {
-      fail(gate, `superuser auth against the '${SLUG}' PocketBase failed (HTTP ${res.status})`);
+    const { token, status } = await superuserToken(creds);
+    if (!token) {
+      fail(gate, `${authFailure(status)} against the '${SLUG}' PocketBase`);
       return null;
     }
-    return data.token;
+    return token;
   } catch (e) {
     fail(gate, `the '${SLUG}' PocketBase is unreachable (${e.name}: ${clip(e.cause?.message ?? e.message, 80)})`);
     return null;
