@@ -255,17 +255,28 @@ else's account. Both directions are assertions in `auth-e2e.mjs`.
 identities, grants and revokes per app, and invites. It requires the `auth`
 brick and a **superadmin** session.
 
-Enable the routes on the instance that will administer — and only that one:
+The routes are the **`admin-users` brick's** server half, not this one's, and
+that placement is the whole access decision. An app that installs the screen
+gets the routes; an app that does not gets neither; and the record of which is
+which is a line in a lockfile rather than a flag somebody remembered to pass.
+They used to live here and be enabled with `auth-provision.mjs --admin`, which
+meant `pb-hooks.mjs` believed every app with `auth` should be running them —
+including a client's storefront that has no panel and no business holding the
+key.
 
 ```sh
-node scripts/auth-provision.mjs <slug> --admin      # adds the routes + audit trail
-node scripts/auth-provision.mjs <slug> --no-admin   # removes them
+node cli/brotea.mjs add admin-users --app projects/<slug>   # screen + routes
+node scripts/pb-hooks.mjs <slug>                            # onto the instance
 ```
 
-`--admin` puts Supabase's **service key** on that PocketBase. That key can make
-anyone an administrator of every app in the fleet, which is exactly why the
+Those routes put Supabase's **service key** on that PocketBase. That key can
+make anyone an administrator of every app in the fleet, which is exactly why the
 panel cannot hold it: the browser talks to PocketBase, PocketBase talks to
 Supabase. Give it to one app, not to every app that happens to want a user list.
+
+`auth-provision.mjs --admin` still exists for an instance with **no lockfile** —
+a canary, or a PocketBase whose app lives elsewhere — where nothing can decide
+on its behalf.
 
 Roles: `superadmin > admin > member`, closed and ordered.
 

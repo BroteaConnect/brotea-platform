@@ -593,3 +593,24 @@ Three more things the rewrite had to fix, each of them a quiet lie:
   declared, but they fail independently, are muted independently and are fixed
   by different commands. One job answering two questions loses the second
   answer the day the first one throws.
+
+Then the fixed check reported something the broken one never could, and it was
+not drift (#76). Two of the three findings on `inmobiliaria` were
+`brotea-admin.pb.js` and `brotea-admin-lib.js` "missing" — the admin routes,
+which shipped inside the `auth` brick. `inmobiliaria-crm` has no admin panel,
+and those routes are what put Supabase's **service key** on a PocketBase: the
+key that can make anyone an administrator of every app in the fleet. Installing
+them to satisfy the check would have handed a client's storefront instance the
+one credential `auth/wire.md` says must live in exactly one app.
+
+The routes were opt-in through `auth-provision.mjs --admin`, so the decision
+existed only as a flag somebody remembered to pass — invisible to the lockfile,
+and therefore invisible to a checker that reads lockfiles. They belong to
+`admin-users`, the brick that has the screen, and that is where they are now
+(`auth` 1.3.0 → 1.4.0, `admin-users` 1.1.0 → 1.2.0). The finding went from three
+lines to one true one, and an app that installs the panel gets the routes while
+an app that does not gets neither.
+
+The general shape is worth keeping: **a check that reads declarations is only as
+honest as the declarations**, and a capability whose on-switch is a CLI flag has
+no declaration at all.
