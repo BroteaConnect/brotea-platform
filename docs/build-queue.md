@@ -89,10 +89,9 @@ into `scripts/lib/` and call it from a new `checks` entry.
 against did not exist for the collection that matters (T10), and then the gate
 itself was written (T11).
 
-**B8 — MFA is available and enforced nowhere.** `BROTEA_REQUIRE_MFA_FOR_ADMIN`
-is never set by any provisioner, and there is no enrolment UI. Until both exist,
-the mitigation is policy, not code: grant per-app roles instead of `staff: true`,
-because one guessed staff password is admin in every app of the fleet.
+**B8 — MFA is available and enforced nowhere. ✅ CLOSED 2026-08-26** (#82) —
+the enrolment screen exists and the obligation is a level, not a switch. It is
+NOT turned on anywhere yet, on purpose; see T13.
 
 **B9 — Mail is broken upstream. ✅ RESOLVED 2026-08-15.** Supabase could not
 send: Brevo answered `525 5.7.1 Unauthorized IP address`, so magic links,
@@ -814,3 +813,64 @@ build. It is the only place the cross-brick imports are ever resolved.
 Verified rather than assumed: the built page carries `brotea-auth-gate` and
 `brotea-auth-status` and no `social-signin`, and `npm test` is green on an app
 carrying `db`, `auth`, `list`, `admin-users` and `social-calendar` together.
+
+## T13 — Enrol before you oblige (2026-08-26)
+
+Two decisions from the owner: the enrolment screen lives in the `auth` brick,
+and the team is obliged before any client is.
+
+Reading the code first changed the shape of the task. The backlog said "MFA is
+available and enforced nowhere", and half of that was wrong: `mfaVerdict`'s
+FIRST rule has no flag at all —
+
+```js
+if (verified.length && aal !== 'aal2') return 'second factor not completed';
+```
+
+— so anyone who enrols is already protected against the downgrade that makes
+project-level MFA decorative. The flag only ever added the second rule: *an
+identity with no factor at all is refused.* The question was never "do we turn
+MFA on", it was **"whom do we oblige, and how do they comply".**
+
+Three things the reading turned up:
+
+- **The strongest role skipped the strictest check.** The condition was
+  `role === 'admin'`, and since auth@1.3.0 a fleet superadmin resolves to
+  `'superadmin'`. The one identity that can grant itself into every app in the
+  fleet was the one exempted. `roleReaches` is the fix, and it is now the
+  loudest test in `bridge.test.mjs`.
+- **There was no way to comply.** `auth.ts` had no MFA calls whatsoever — no
+  enrol, no challenge, no verify. Only `scripts/auth-e2e.mjs` did, server-side.
+- **And so enrolment could only ever be a trap.** The bridge refuses an `aal1`
+  session from an identity with a verified factor, and `AuthGate` had no code
+  step. Shipping the enrolment screen alone would have made the first person to
+  use it the first person locked out of every app in the fleet. The gate got its
+  second-factor step BEFORE the screen existed, which is the whole reason the
+  order of this work is worth writing down.
+
+### The obligation is a level
+
+`BROTEA_REQUIRE_MFA_FROM=superadmin|admin|member` replaces the boolean, because
+the populations are different decisions: superadmin is the credential that
+reaches every app there is and belongs to the team, `admin` is a client's own
+staff on a live system. `BROTEA_REQUIRE_MFA_FOR_ADMIN=true` is still honoured
+and still means `admin` — an instance carrying it does not silently stop
+enforcing — and an unknown level obliges nobody, loudly, because a typo that
+meant "everyone" would lock out an entire app.
+
+`auth-provision.mjs --require-mfa-from <role>` writes it, which makes the
+obligation a recorded provisioning decision instead of an env var somebody typed
+into Coolify. That is the same lesson as #76 and #79, for the third time today:
+**a capability whose on-switch is a flag has no declaration at all.**
+
+### Nothing is turned on
+
+Deliberately. The order is enrol, then oblige, and the people to enrol first are
+the ones holding superadmin. Turning the level on before that locks them out of
+every app the instance serves, and it is not something they can undo
+themselves — the enrolment screen is behind the gate that would be refusing
+them.
+
+`auth` 1.5.0 → 1.6.0. Verified on a composed app carrying every astro brick:
+0 type errors, 14 pages built, `/auth/security` and `/en/auth/security` both
+render their own language, and `brotea-auth-totp` reaches every gated page.

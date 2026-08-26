@@ -88,17 +88,29 @@ function displayName(user) {
  *  1. If the identity has a VERIFIED factor enrolled, the session must be
  *     `aal2`. Enrolling MFA and then bypassing it must be impossible; anything
  *     else makes enrolment decorative.
- *  2. Optionally (BROTEA_REQUIRE_MFA_FOR_ADMIN=true), an `admin` with no factor
- *     at all is refused. Off by default on purpose: an app whose operators have
- *     not enrolled yet would lock out every administrator the moment the flag
- *     shipped, and there is no enrolment UI in the brick yet. Flip it per app
- *     once there is.
+ *  2. Optionally, an identity strong enough to be OBLIGED and carrying no
+ *     factor at all is refused. The obligation is a LEVEL, not a boolean:
+ *     `BROTEA_REQUIRE_MFA_FROM=superadmin` obliges only the role that can hand
+ *     out access across the whole fleet, `=admin` obliges administrators too,
+ *     `=member` obliges everyone. Unset obliges nobody.
+ *
+ *     A level rather than a switch because the population matters. Superadmin
+ *     is the credential that reaches every app there is, and it belongs to the
+ *     team; an app admin is a client's own staff on a live system. Those two
+ *     are not the same decision and a boolean cannot tell them apart.
+ *
+ *     The boolean it replaces read `role === 'admin'`, which exempted
+ *     `superadmin` — the strongest role skipping the strictest check, and the
+ *     one identity that can grant itself into every app in the fleet.
+ *     `roleReaches` is the whole fix.
  *
  * @param claims  the token's own claims (already proven live upstream)
  * @param user    the Supabase user object, whose `factors` say what is enrolled
+ * @param role    the role this identity holds in THIS app
+ * @param requireFrom  the weakest role obliged to carry a factor, or '' for none
  * @returns null when the sign-in may proceed, or a reason string
  */
-function mfaVerdict(claims, user, role, requireForAdmin) {
+function mfaVerdict(claims, user, role, requireFrom) {
   const aal = String((claims && claims.aal) || 'aal1');
   // A missing `factors` means NO factors, not a broken response: Supabase omits
   // the field entirely when the user has none, and only includes it once one is
@@ -112,8 +124,13 @@ function mfaVerdict(claims, user, role, requireForAdmin) {
   const verified = factors.filter((f) => f && f.status === 'verified');
 
   if (verified.length && aal !== 'aal2') return 'second factor not completed';
-  if (requireForAdmin === true && role === 'admin' && !verified.length) {
-    return 'this application requires a second factor for administrators';
+
+  // `true` is the boolean this argument used to be, kept meaning what it meant
+  // — obliging administrators — so an instance that still carries
+  // BROTEA_REQUIRE_MFA_FOR_ADMIN=true does not silently stop enforcing.
+  const from = requireFrom === true ? 'admin' : String(requireFrom || '');
+  if (from && ALLOWED_ROLES.includes(from) && roleReaches(role, from) && !verified.length) {
+    return 'this application requires a second factor for your role';
   }
   return null;
 }

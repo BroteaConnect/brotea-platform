@@ -3,6 +3,12 @@
 // supabase-auth/app-client). Idempotent: run it as many times as you like.
 //
 //   node scripts/auth-provision.mjs <slug> [--check]
+//   node scripts/auth-provision.mjs <slug> --require-mfa-from superadmin
+//
+// `--require-mfa-from` obliges a role and everything above it to carry a second
+// factor. Enrolment (/auth/security, auth@>=1.6.0) has to exist and be USED
+// first: this refuses anyone at that level who has no factor, and it refuses
+// them everywhere the instance serves.
 //
 // What it does, in order:
 //   1. refuses if the Supabase project still allows public sign-up (an open
@@ -40,7 +46,11 @@ const redirectOrigin = (redirectIdx === -1 ? '' : args[redirectIdx + 1] || '').r
 // when that name should not be the instance's.
 const appSlugIdx = args.indexOf('--app-slug');
 const appSlug = appSlugIdx === -1 ? null : args[appSlugIdx + 1] || null;
-if (!slug) { console.error('usage: auth-provision.mjs <slug> [--redirect <origin>] [--check]'); process.exit(64); }
+if (!slug) {
+  console.error('usage: auth-provision.mjs <slug> [--redirect <origin>] [--check]');
+  console.error('                          [--admin|--no-admin] [--require-mfa-from superadmin|admin|member]');
+  process.exit(64);
+}
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 // `projects/` is a working directory, not repository content, so it lives only
@@ -67,6 +77,29 @@ const ADMIN_HOOKS_DIR = join(ROOT, 'feature-templates', 'admin-users', 'pb', 'ho
 const ADMIN_HOOKS = ['brotea-admin.pb.js', 'brotea-admin-lib.js'];
 const enableAdmin = args.includes('--admin');
 const disableAdmin = args.includes('--no-admin');
+// Who must carry a second factor on this instance: 'superadmin' | 'admin' |
+// 'member', or absent for nobody. A LEVEL rather than a switch because the
+// populations are different decisions: superadmin is the credential that
+// reaches every app in the fleet and belongs to the team, while an app admin is
+// a client's own staff on a live system.
+//
+// ORDER MATTERS AND IT IS NOT REVERSIBLE FROM A PHONE. Setting this refuses
+// anyone at that level who has no factor enrolled, so enrolment comes first:
+// the screen is at /auth/security in any app carrying auth@>=1.6.0. Turning it
+// on before the people it names have enrolled locks them out of every app the
+// instance serves.
+const MFA_LEVELS = ['superadmin', 'admin', 'member'];
+const requireMfaFrom = (() => {
+  const i = args.indexOf('--require-mfa-from');
+  if (i < 0) return null;
+  const level = args[i + 1];
+  if (!MFA_LEVELS.includes(level)) {
+    console.error(`✖ --require-mfa-from takes one of: ${MFA_LEVELS.join(', ')} (got '${level ?? ''}')`);
+    console.error('  A typo here would silently mean "nobody is obliged", which is the answer that hides the problem.');
+    process.exit(64);
+  }
+  return level;
+})();
 const log = (m) => console.log(`[auth:${slug}] ${m}`);
 const die = (m) => { console.error(`✖ ${m}`); process.exit(1); };
 const sh = (cmd) => (execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) || '').trim();
@@ -178,6 +211,11 @@ const wanted = {
   BROTEA_SUPABASE_ANON_KEY: ANON_KEY,
   BROTEA_APP_SLUG: appSlug || slug,
 };
+if (requireMfaFrom) {
+  wanted.BROTEA_REQUIRE_MFA_FROM = requireMfaFrom;
+  log(`! ${requireMfaFrom} and above must carry a second factor on this instance`);
+  log('  anyone at that level with no factor enrolled is refused from now on');
+}
 if (enableAdmin) {
   const service = pick('SUPABASE_SERVICE_KEY');
   if (!service) die('supabase.env has no SUPABASE_SERVICE_KEY — cannot enable the admin routes');
