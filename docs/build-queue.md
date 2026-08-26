@@ -88,6 +88,9 @@ and the promise in `docs/auth-architecture.md` §7 to promote `f0.mjs`'s rule
 snapshot fleet-wide is unkept. Three instances sat open for weeks; the gate that
 would have caught it is still social-only. *First step:* extract `snapshot()`
 into `scripts/lib/` and call it from a new `checks` entry.
+**Half done 2026-08-26** (#79) — the declaration the gate would compare against
+did not exist for the collection that matters; see T10. The `checks` entry is
+still owed.
 
 **B8 — MFA is available and enforced nowhere.** `BROTEA_REQUIRE_MFA_FOR_ADMIN`
 is never set by any provisioner, and there is no enrolment UI. Until both exist,
@@ -694,3 +697,40 @@ themes. Two design points:
 Still open: `f4-canary`'s two files. The gate stops new cases; it does not
 decide what to do about the ones already installed, and overwriting an app's
 file is exactly the decision `brick-sync` refuses to take on its own.
+
+## T10 — The collection nobody declared (2026-08-26)
+
+The nightly audit reports `✓ inmobiliaria: 6 collection(s), nothing open that
+was not declared`, and it is telling the truth about six business collections.
+It says nothing about `users`, because **no brick declared it**.
+
+`node scripts/pb-schema.mjs` only touches collections the app's
+`pb/schema.json` names. Every fleet app's `users` collection was therefore
+whatever PocketBase created plus whatever `auth-provision.mjs` had hardened at
+some point — a state recorded nowhere, re-applied by nothing, and invisible to
+the composer. `f4-canary` has `db`, `auth` and `admin-users` and **no `pb/`
+directory at all**. That is the same shape as §0's original hole: three
+instances accepting public registration for weeks because the default stood and
+nothing said otherwise.
+
+The declaration did exist, in exactly one place: `social-calendar`, a brick
+about editorial calendars. Its `$comment` is one of the best things written in
+this repo — it explains that PocketBase's default `createRule = ""` lets anyone
+register, that its default `id = @request.auth.id` update rule let a member
+promote themselves to admin on a canary on 2026-08-14, and why `fields: []` is
+deliberate. All of that was reachable only by installing a social calendar.
+
+It moves to `db`, the brick that brings the PocketBase (`db` 1.2.0 → 1.3.0,
+`social-calendar` 1.0.0 → 1.1.0, which now requires `db@>=1.3.0`). The rule is
+the same one #76 applied to the admin routes: **a capability belongs to the
+brick whose presence implies it.** An app has a users table the moment it has a
+database, not the moment it gets a calendar.
+
+Two things this does not do, said plainly:
+
+- It changes nothing on a live instance today. The declaration reaches an app
+  through `brick-sync` and reaches an instance at the next schema apply, which
+  is a deploy.
+- It is not the `checks` entry B7 asks for. But that entry would have compared
+  against a declaration that did not exist, which is the more common way a
+  security gate ends up green: not by being wrong, by having nothing to read.

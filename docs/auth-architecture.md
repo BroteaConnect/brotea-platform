@@ -244,6 +244,7 @@ credential in the whole design (the Supabase service key) never leaves
 | `shared/src/lib/auth.ts` | `signInWithPassword`, `sendMagicLink`, `signInWithProvider` (PKCE), `completeCallback`, `restore`, `signOut`, `isAdmin` — dependency-free, like `pb.ts` |
 | `pb/hooks/brotea-auth.pb.js` | the bridge: verify upstream → resolve role → find-or-create the local record → mint a PocketBase token |
 | `pb/hooks/brotea-roles.js` | the authorization decision, alone in a file so `node --test` can require the same bytes the instance runs |
+| `db`'s `pb/schema.json` | the `users` collection itself: `create: null` (no self-registration), `update`/`delete` null, `list`/`view` self-only. Declared by the brick that brings the PocketBase, so an app has it the moment it has a database |
 | `astro/src/components/AuthGate.astro` | full-page gate; open by default so protected content never flashes, closed by an attribute pair so it depends on no global `[hidden]` rule |
 | `astro/src/pages/[...lang]/auth/callback.astro` · `react/src/features/auth/route.tsx` | the redirect landing page, one per stack (registered `hidden: true` so it never appears in the nav) |
 | `react/src/features/auth/AuthGate.tsx` | `<AuthGate role="admin">…</AuthGate>` |

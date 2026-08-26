@@ -76,7 +76,11 @@ Notes that are load-bearing:
 
 - Collection order is significant: relation targets resolve **by name** against
   what already exists or was created earlier in the same run
-  (`brands` → `assets` → `posts` → `variants`; `users` ships with PocketBase).
+  (`brands` → `assets` → `posts` → `variants`). `users` is declared by the `db`
+  brick and the composer sorts it first, so `posts.approved_by` resolves on pass
+  one. This brick used to declare it, which was wrong in the way that matters:
+  an app has a users table the moment it has a database, not the moment it gets
+  a calendar.
 - Every `select` carries its `values`; a select without values accepts nothing.
 - Every `relation` carries `maxSelect: 1`; without it the field is multi-value.
 - `created` / `updated` are declared explicitly as `autodate`. PocketBase ≥ 0.23
