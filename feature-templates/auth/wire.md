@@ -221,6 +221,15 @@ Note the order this brick had to be built in. `AuthGate` gained the code step
 session from an identity with a verified factor: shipping enrolment on its own
 would have made the first person to use it the first person locked out.
 
+**Both stacks, and that is not symmetry for its own sake.** The identity is
+fleet-wide, so enrolling in an astro app is enough to be refused by a react one:
+`signInWithPassword` throws `MfaRequiredError` and a gate that does not know the
+type shows it as a credential error. The react gate has the same code step, and
+`/auth/security` is registered as a route (`authSecurity`) rather than added to
+the existing `auth` export — the registry wire inserts one line per symbol, so a
+widened `import { auth, … }` would land BESIDE the line an installed app already
+has and bind `auth` twice.
+
 `scripts/auth-e2e.mjs` enrols a real TOTP factor and tries the bypass on every
 run, so this cannot quietly regress.
 
