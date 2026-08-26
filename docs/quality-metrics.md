@@ -136,6 +136,37 @@ On top of what was already there, it adds two things that were missing:
 `brotea quality check` compares the generated files against the catalog **by
 hash**: hand-editing a repo's CI gets detected instead of discovered.
 
+### The declared data model (gate 1.5.0)
+
+The gate had no security check at all until 2026-08-26, and the reason is worth
+more than the fix. The obvious one — "does this app's PocketBase serve open
+rules?" — cannot run in a project's CI: it has no credentials and no instance.
+That question belongs to the nightly `rule-audit`, which compares what an
+instance SERVES against what its app DECLARES.
+
+What a repository owns is the other half: the declaration. So the gate checks
+that, in `scripts/schema-gate.{mjs,test.mjs}`, with no dependencies and no
+network. Four rules, one incident each:
+
+1. **An app with `db@>=1.3.0` must declare its `users` collection.** Undeclared
+   means PocketBase's defaults stand and nothing re-applies anything — the state
+   three instances were in for weeks. Keying on the version that introduced the
+   declaration is what lets this be synced before `brick-sync` has run without
+   turning a single repo red.
+2. **`users.create` must be `null`.** Anything else lets accounts be created
+   without a superuser; `""` is how every instance in the fleet shipped.
+3. **`users.update` and `users.delete` must be `null`.** PocketBase rules are
+   per RECORD, not per FIELD, so its default `id = @request.auth.id` grants the
+   role column of your own row. A member promoted himself to admin with one
+   request on a canary.
+4. **No raw `""` in a `rules` block.** If open access is a decision it has a
+   name — `"access": { "create": "public" }` — and the nightly audit reads a
+   named decision as a decision instead of reporting drift.
+
+The check is folded into `npm test` rather than given its own CI job: it needs
+no services, costs milliseconds, and a separate job would only make it possible
+to have a green build with a red model.
+
 ### The service contract (gate 1.2.0)
 
 That job checked `test -f /usr/share/nginx/html/index.html`. Two problems: that

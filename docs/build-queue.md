@@ -88,9 +88,9 @@ and the promise in `docs/auth-architecture.md` §7 to promote `f0.mjs`'s rule
 snapshot fleet-wide is unkept. Three instances sat open for weeks; the gate that
 would have caught it is still social-only. *First step:* extract `snapshot()`
 into `scripts/lib/` and call it from a new `checks` entry.
-**Half done 2026-08-26** (#79) — the declaration the gate would compare against
-did not exist for the collection that matters; see T10. The `checks` entry is
-still owed.
+**✅ CLOSED 2026-08-26** (#79, #80) — the declaration the gate would compare
+against did not exist for the collection that matters (T10), and then the gate
+itself was written (T11).
 
 **B8 — MFA is available and enforced nowhere.** `BROTEA_REQUIRE_MFA_FOR_ADMIN`
 is never set by any provisioner, and there is no enrolment UI. Until both exist,
@@ -734,3 +734,38 @@ Two things this does not do, said plainly:
 - It is not the `checks` entry B7 asks for. But that entry would have compared
   against a declaration that did not exist, which is the more common way a
   security gate ends up green: not by being wrong, by having nothing to read.
+
+## T11 — A gate for the half a repository owns (2026-08-26)
+
+`quality/gate.json` had no security check at all, and the reason it never got
+one is more useful than the omission. The obvious check — "does this app's
+PocketBase serve open rules?" — **cannot run in a project's CI**: no
+credentials, no instance. That question belongs to the nightly `rule-audit`,
+which compares what an instance SERVES against what its app DECLARES.
+
+What a repository owns is the other half. `scripts/schema-gate.{mjs,test.mjs}`
+are materialized into every app and run inside `npm test` with no dependencies
+and no network. Four rules, one incident each: the `users` collection must be
+declared at all, `create` must be `null`, `update`/`delete` must be `null`
+(rules are per record, so "edit yourself" includes "edit your role"), and a raw
+`""` must be spelled `"access": { "create": "public" }` so the audit can tell a
+decision from a default.
+
+Two decisions:
+
+- **The first rule keys on `db@>=1.3.0`**, the version that started shipping the
+  declaration. Sequencing rather than leniency: without it, syncing the gate
+  before `brick-sync` has run would turn `f4-canary` and `inmobiliaria-crm` red
+  for missing something their brick does not ship yet. Run against all twelve
+  apps today, the gate is green everywhere, and it grows teeth as the fleet
+  migrates.
+- **It is folded into `npm test`, not given its own CI job.** B7 asked for a new
+  `checks` entry; a separate job costing milliseconds would only make it
+  possible to have a green build with a red model.
+
+Found on the way and NOT fixed: `templates/astro/` ships its own copy of
+`scripts/build-stamp.mjs` and a `test` script, both of which the gate also
+materializes — and the template's copy has already drifted (it lacks `astro
+check`). A freshly scaffolded app therefore has a stale gate until the first
+`quality sync`. Now that templates carry a version (T8), this is a template
+change with a number, which is the first time it could be one.

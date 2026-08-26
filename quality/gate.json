@@ -1,12 +1,22 @@
 {
   "name": "quality-gate",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "The gate every app of the factory carries inside. It is materialized with `brotea quality sync` and its version is recorded in brotea.json, so the fleet migrates with the same machinery as the theme and the languages.",
   "principle": "The gate has to run in the project's CI, where the factory does NOT exist: that is why it is materialized inside the repo instead of being invoked from outside. The same lesson we learned with the i18n gate.",
   "materializes": [
     {
       "from": "build-stamp.mjs",
       "to": "scripts/build-stamp.mjs",
+      "generated": true
+    },
+    {
+      "from": "schema-gate.mjs",
+      "to": "scripts/schema-gate.mjs",
+      "generated": true
+    },
+    {
+      "from": "schema-gate.test.mjs",
+      "to": "scripts/schema-gate.test.mjs",
       "generated": true
     },
     {
@@ -28,7 +38,7 @@
     {
       "id": "tests",
       "cmd": "npm test",
-      "why": "build stamp + the app's tests + type checking + build"
+      "why": "build stamp + the app's tests + the declared data model (scripts/schema-gate.test.mjs: no open self-registration, no per-record rule that grants the role field, and a users collection that is actually declared) + type checking + build"
     },
     {
       "id": "docker",
@@ -52,8 +62,8 @@
     "written_by": "the composer, from the stack's stack.json — an app on a server stack answers on 4321 at /healthz, and a gate that assumed 80 and / would fail a generated file the repo is forbidden to edit"
   },
   "test_script": {
-    "astro": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs && astro check && astro build",
-    "react": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs && tsc --noEmit && vite build"
+    "astro": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs scripts/*.test.mjs && astro check && astro build",
+    "react": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs scripts/*.test.mjs && tsc --noEmit && vite build"
   },
   "dev_dependencies": {
     "astro": {
