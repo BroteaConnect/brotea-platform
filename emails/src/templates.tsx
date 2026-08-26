@@ -38,7 +38,7 @@ function Action({ name, href, vars = {} }: {
 export const Confirmation = () => <Action name="confirmation" href={URL_} />;
 
 /** The admin panel's way in. Today it sends a magic link rather than a true
- *  invite (feature-templates/auth/pb/hooks/brotea-admin.pb.js), so both this
+ *  invite (feature-templates/admin-users/pb/hooks/brotea-admin.pb.js), so both this
  *  and MagicLink have to read well to somebody who has never seen Brotea. */
 export const Invite = () => <Action name="invite" href={URL_} />;
 

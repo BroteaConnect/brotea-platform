@@ -57,6 +57,13 @@ const HOOK_FILES = ['brotea-auth.pb.js', 'brotea-roles.js'];
 // Supabase's SERVICE key on that PocketBase — the key that can make anyone an
 // administrator of every app in the fleet. It belongs in the one app that
 // administers, and nowhere else.
+//
+// Which is why they ship with `admin-users` and not with `auth`: an app that
+// has the screen has the routes, an app that does not have neither, and the
+// decision is a line in a lockfile instead of a flag somebody remembered to
+// pass. `--admin` below only still exists for an instance with no lockfile at
+// all, where nothing can decide on its behalf.
+const ADMIN_HOOKS_DIR = join(ROOT, 'feature-templates', 'admin-users', 'pb', 'hooks');
 const ADMIN_HOOKS = ['brotea-admin.pb.js', 'brotea-admin-lib.js'];
 const enableAdmin = args.includes('--admin');
 const disableAdmin = args.includes('--no-admin');
@@ -220,7 +227,8 @@ if (existsSync(join(appRepo, 'brotea.json'))) {
   // app lives elsewhere) still needs the bridge, so fall back to copying the
   // auth brick's own hooks directly.
   const files = enableAdmin ? [...HOOK_FILES, ...ADMIN_HOOKS] : HOOK_FILES;
-  for (const f of files) sh(`docker cp ${join(HOOKS_DIR, f)} ${container}:/pb_hooks/${f}`);
+  const dirFor = (f) => (ADMIN_HOOKS.includes(f) ? ADMIN_HOOKS_DIR : HOOKS_DIR);
+  for (const f of files) sh(`docker cp ${join(dirFor(f), f)} ${container}:/pb_hooks/${f}`);
   if (!enableAdmin) {
     // Removing the file is the only way to be sure the routes are gone: a hook
     // left behind keeps answering, and "we stopped provisioning it" is not the

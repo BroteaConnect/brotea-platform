@@ -1,6 +1,6 @@
 {
   "name": "auth",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Sign in with a Brotea account (Supabase Auth) and become an authorized user of the app's PocketBase. One identity for the whole fleet; no client secret ever reaches the bundle.",
   "requires": [
     "db@>=1.1.0"
