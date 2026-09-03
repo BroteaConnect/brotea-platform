@@ -36,9 +36,11 @@ img, video {
   max-width: 100%;
   height: auto;
 }
-/* A neutral hairline inset on every image: consistent depth next to the
- * bordered surfaces, and never a tinted colour that reads as dirt. */
-img {
+/* A neutral hairline inset on a PICTURE: consistent depth next to the bordered
+ * surfaces, and never a tinted colour that reads as dirt. Only on images
+ * presented as figures or marked `.photo`: a transparent logo or an icon in
+ * an <img> would otherwise show the rectangle around nothing. */
+figure > img, img.photo {
   outline: 1px solid var(--outline-image);
   outline-offset: -1px;
 }

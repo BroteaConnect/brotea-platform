@@ -52,3 +52,30 @@ export function describe({ brick, have, want, lost }) {
     ? `${brick} ${have} → ${want} blocked: ${lost.join(', ')} differ(s) from the recorded version`
     : `${brick} ${have} → ${want}`;
 }
+
+/**
+ * Which template version an app with NO recorded provenance came from, judged
+ * by its owned files alone. `byVersion` is `{ version: {identical, differs,
+ * absent} }` from classifyFiles, one entry per version in the factory's
+ * history, oldest first.
+ *
+ * Three answers, and only the first writes anything:
+ *   adopt   — at least one version matches every owned file the app has, and
+ *             the app has at least one. The OLDEST match is the claim: "it is
+ *             at least this", which is the conservative thing to record when
+ *             two versions shipped the same bytes.
+ *   absent  — the app carries none of the owned files: it was not scaffolded
+ *             from this template (the landing-astro era), and writing the files
+ *             would add a stylesheet nothing imports. Left alone, on purpose.
+ *   differs — the app has the files and no version ever shipped those bytes.
+ *             A hand edit, most likely; either way not ours to overwrite.
+ */
+export function provenance(byVersion) {
+  const versions = Object.keys(byVersion);
+  if (!versions.length) return { verdict: 'absent', version: null };
+  const first = byVersion[versions[0]];
+  const present = first.identical.length + first.differs.length;
+  if (present === 0) return { verdict: 'absent', version: null };
+  const match = versions.find((v) => byVersion[v].differs.length === 0 && byVersion[v].identical.length > 0);
+  return match ? { verdict: 'adopt', version: match } : { verdict: 'differs', version: null };
+}

@@ -83,6 +83,10 @@
     "copy_dashes": {
       "max": 18,
       "severity": "low"
+    },
+    "template_behind": {
+      "max": 0,
+      "severity": "medium"
     }
   },
   "repos": {},

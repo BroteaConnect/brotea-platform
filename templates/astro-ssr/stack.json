@@ -1,11 +1,14 @@
 {
   "name": "astro-ssr",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "family": "astro",
   "render": "server",
   "description": "Astro rendered per request (node adapter) — sessions, API routes, drafts",
   "runtime": {
     "port": 4321,
     "health": "/healthz"
-  }
+  },
+  "owned": [
+    "src/styles/base.css"
+  ]
 }

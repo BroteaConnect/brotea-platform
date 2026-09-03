@@ -904,12 +904,14 @@ this is them, in the chassis's own terms (docs/design-engineering.md).
 > curves in each of the estate agency's two apps, one app (`cerradurainteligente`)
 > with motion and no reduced-motion path, 18 dashes in `arbol-madre`'s copy.
 
-**Still open, in order:**
-- `brotea template sync`. Templates have a version since T8 and no verb to
-  carry a change to an app already scaffolded, so `base.css` 1.1.0 reaches
-  new apps only. The same gap T11 found for the drifted `build-stamp.mjs`.
-  Until it exists, `motion_unreduced` names a breach whose fix is by hand.
-- The rollout: `node scripts/fleet-sync.mjs --theme` carries the motion
-  tokens to the deployed apps; `brick-sync` carries `landing` 2.0.0 to the
-  landings. Both are production changes on every app at once, and the second
-  one is visible: a decision for the owner, not a side effect of this task.
+> **Progress 2026-09-03, later:** the owner decided both. `brotea template
+> sync` exists (templates 1.2.0, `owned` in stack.json, `template.owned` in
+> the lockfile, `fleet-sync --template` proving safety from the factory's
+> history and adopting provenance for the twelve unrecorded lockfiles where
+> the bytes prove it). The rollout ran: see the sync report below.
+
+**What the rollout cannot reach, on purpose:** the six landing-astro-era apps
+carry no `base.css` at all and never came from a template (`template-absent`);
+`rafael-news` edited its `base.css` by hand (`template-blocked`); the landings
+of that era are not the `landing` brick and keep their look. `landing` 2.0.0
+reaches the one app that installed the brick.

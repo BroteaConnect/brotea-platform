@@ -91,9 +91,18 @@ test('conformance compares the lockfile with the catalog, and the gate with what
     { scripts: { test: 'tsc --noEmit && node --test src/locales/*.test.mjs && astro build' } },
   );
   assert.deepEqual(upToDate, {
-    theme_missing: 0, theme_behind: 0, i18n_runtime_behind: 0, composer_behind: 0,
+    theme_missing: 0, theme_behind: 0, template_behind: 0, i18n_runtime_behind: 0, composer_behind: 0,
     features_behind: 0, gate_missing_typecheck: 0, gate_missing_locales: 0,
   });
+
+  // The template's owned files: `owned` when the lockfile has it, provenance
+  // as the stand-in before the split, and no count at all for an app that
+  // records no template (it never came from one).
+  const tcat = { ...cat, templates: { astro: '1.2.0' } };
+  assert.equal(conformance({ stack: 'astro', template: { version: '1.0.0', owned: '1.2.0' } }, tcat, {}).template_behind, 0);
+  assert.equal(conformance({ stack: 'astro', template: { version: '1.0.0', owned: '1.0.0' } }, tcat, {}).template_behind, 1);
+  assert.equal(conformance({ stack: 'astro', template: { version: '1.1.0' } }, tcat, {}).template_behind, 1);
+  assert.equal(conformance({ stack: 'astro' }, tcat, {}).template_behind, 0);
 
   // the real sam-self-cleaning-bottle case: lockfile with no theme entry
   const sam = conformance({ composer: '0.5.0', i18n: { runtime: '1.0.0' } }, cat,
