@@ -9,9 +9,9 @@ fields from it:
 
 | stack | version | family | render | what it is |
 |---|---|---|---|---|
-| `astro` | 1.0.0 | astro | static | Astro built to a bundle, served by nginx. The default. |
-| `astro-ssr` | 1.0.0 | astro | server | Astro rendered per request (node adapter): sessions, API routes, drafts. |
-| `react` | 1.0.0 | react | static | React SPA, static bundle. |
+| `astro` | 1.1.0 | astro | static | Astro built to a bundle, served by nginx. The default. |
+| `astro-ssr` | 1.1.0 | astro | server | Astro rendered per request (node adapter): sessions, API routes, drafts. |
+| `react` | 1.1.0 | react | static | React SPA, static bundle. |
 
 There was a fourth, `landing-astro`, whose only difference from `astro` was
 that it shipped a landing page. It is gone: a landing is `--stack astro
@@ -39,7 +39,11 @@ declares `"template": ">=1.1.0"`, `brotea new` records
 refuses an app scaffolded from something older.
 
 Bump it when you change a promise a brick can depend on — an anchor, the path of
-a runtime file, the render contract — and not when you change a colour. Three
+a runtime file, the render contract — and not when you change a colour. 1.1.0
+(2026-09-03) is `base.css` growing the rendering details every interface gets
+for free — font smoothing, `text-wrap`, tabular digits, a visible keyboard
+focus, a press that scales, a `.button` primitive and a reduced-motion
+collapse — which a brick may now rely on instead of drawing its own. Three
 answers the composer can give, and only one of them is a yes:
 
 - **behind** — the app records an older version. Refused, naming both.

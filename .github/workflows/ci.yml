@@ -125,6 +125,13 @@ jobs:
             if (!ok) { console.error("lockfile incompleto:", JSON.stringify(l)); process.exit(1); }
             console.log("lockfile:", JSON.stringify(l.i18n), l.theme.name + "@" + l.theme.version);
           '
+          # The motion vocabulary is defaulted by the composer, not written by
+          # any theme: if the generator drops it, no catalog validation notices
+          # and every `var(--duration-press)` in the fleet resolves to nothing.
+          for v in ease-out duration-press duration-enter press-scale outline-image; do
+            grep -q -- "--$v:" /tmp/ci-canary/src/styles/theme.css \
+              || { echo "::error::theme.css lost --$v"; exit 1; }
+          done
 
       # 5a-ante. Composing is not compiling. `social-calendar` stopped
       #          type-checking against `db` in #42 — its `ListResult` literal

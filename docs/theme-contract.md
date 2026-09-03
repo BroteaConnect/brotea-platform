@@ -20,6 +20,7 @@ inherit the pattern by writing a different generator for the same JSON.
 | fonts | `font-sans` `font-display` |
 | shape | `radius` `radius-lg` `shadow` |
 | rhythm | `space-1`…`space-6`, `container` |
+| motion | `ease-out` `ease-in-out` `duration-press` `duration-fast` `duration-enter` `duration-exit` `stagger` `press-scale` (all defaulted, see below) |
 
 Rules:
 - A theme MUST define every color token for light mode; `dark` is an optional
@@ -76,6 +77,38 @@ always the opposite of its surroundings, never a second dark-on-dark. The sets
 emitted are complete (a partial `dark` is completed over `light`): mixing half
 of each palette inside the band would be unreadable.
 
+### Motion tokens (2026-09-03)
+
+Motion is a theme decision exactly like a radius: a playful brand bounces, a
+professional one is crisp. A brick that writes `cubic-bezier(…)` or `300ms` by
+hand has hardcoded the equivalent of a hex, so the vocabulary names the curves
+and the durations, and every one of them has a default — a theme MAY override
+any subset under `"motion": { … }` and is obliged to say nothing.
+
+| Token | Default | What it is for |
+|---|---|---|
+| `ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | anything entering or answering a press; the built-in CSS curves are too weak to read as intentional |
+| `ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | something already on screen moving or morphing |
+| `duration-press` | `150ms` | button feedback |
+| `duration-fast` | `200ms` | tooltips, menus, small popovers |
+| `duration-enter` | `300ms` | an element appearing; UI stays under 300ms |
+| `duration-exit` | `150ms` | an element leaving — exits are faster than entrances |
+| `stagger` | `60ms` | the delay between siblings of a staged entrance |
+| `press-scale` | `0.96` | how far a pressed control shrinks; never below 0.95 |
+
+Three rules the tokens carry with them, from the design-engineering skills the
+factory vendors (`.claude/skills/make-interfaces-feel-better`,
+`emil-design-eng`): `ease-in` is never used on UI (it delays the first frame,
+which is the one the user is watching); transitions, not keyframes, for
+anything the user can interrupt; and motion is never the only feedback — every
+animated state change also has a static cue.
+
+A second constant travels with the palette: `outline-image`, the neutral
+hairline `base.css` insets on every image. It is pure black at 10% on a light
+ground and pure white at 10% on a dark one, on purpose not derived from `text`
+or `border` — a tinted outline picks up the surface under it and reads as dirt
+on the edge of the photo. A theme may override it; none should need to.
+
 ## Theme format — `themes/<name>/theme.json`
 
 ```json
@@ -88,9 +121,13 @@ of each palette inside the band would be unreadable.
   "shape": { "radius": "10px", "radius-lg": "18px", "shadow": "…" },
   "space": ["4px", "8px", "12px", "16px", "24px", "40px"],
   "container": "680px",
-  "measure": "68ch"
+  "measure": "68ch",
+  "motion": { "press-scale": "0.97" }
 }
 ```
+
+`motion` is optional and partial: whatever it leaves out takes the default
+above. An unknown name fails validation, like an unknown colour.
 
 ## Brand fonts
 
