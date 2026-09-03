@@ -1,11 +1,14 @@
 {
   "name": "astro",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "family": "astro",
   "render": "static",
   "description": "Astro built to a static bundle and served by nginx",
   "runtime": {
     "port": 80,
     "health": "/"
-  }
+  },
+  "owned": [
+    "src/styles/base.css"
+  ]
 }

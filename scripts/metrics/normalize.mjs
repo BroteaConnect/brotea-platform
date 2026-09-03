@@ -150,6 +150,12 @@ export function conformance(lock, catalog, pkg) {
   return {
     theme_missing: missing(lock?.theme?.version),
     theme_behind: behind(lock?.theme?.version, catalog.theme),
+    // The template's OWNED files (base.css): `template.owned` is how far they
+    // were synced, `template.version` is provenance and stands in for it on a
+    // lockfile `new` wrote before the split. An app that records no template
+    // at all is not counted here — six apps never came from one, and a metric
+    // red forever is decoration.
+    template_behind: behind(lock?.template?.owned ?? lock?.template?.version, catalog.templates?.[lock?.stack]),
     i18n_runtime_behind: behind(lock?.i18n?.runtime, catalog.i18nRuntime),
     composer_behind: behind(lock?.composer, catalog.composer),
     // How many BRICKS the app is behind on. The theme, the i18n runtime and

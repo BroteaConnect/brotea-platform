@@ -50,6 +50,7 @@ const METRIC_SPEC = {
   largest_file_loc: { direction: 'down', slack: 50, severity: 'low' },
   theme_missing: { direction: 'down', slack: 0, severity: 'high' , absolute: true },
   theme_behind: { direction: 'down', slack: 0, severity: 'medium' , absolute: true },
+  template_behind: { direction: 'down', slack: 0, severity: 'medium', absolute: true },
   i18n_runtime_behind: { direction: 'down', slack: 0, severity: 'medium' , absolute: true },
   composer_behind: { direction: 'down', slack: 0, severity: 'low' },
   gate_missing_typecheck: { direction: 'down', slack: 0, severity: 'medium' },
@@ -84,6 +85,11 @@ const sh = (cmd, args, opts = {}) =>
 const catalog = {
   theme: JSON.parse(readFileSync(join(ROOT, 'themes/brotea/theme.json'), 'utf8')).version,
   i18nRuntime: JSON.parse(readFileSync(join(ROOT, 'i18n/locales.json'), 'utf8')).runtime,
+  // Per stack: an astro app is behind the astro template, not the react one.
+  templates: Object.fromEntries(readdirSync(join(ROOT, 'templates'))
+    .map((name) => [name, join(ROOT, 'templates', name, 'stack.json')])
+    .filter(([, manifest]) => existsSync(manifest))
+    .map(([name, manifest]) => [name, JSON.parse(readFileSync(manifest, 'utf8')).version])),
   composer: (readFileSync(join(ROOT, 'cli/brotea.mjs'), 'utf8').match(/VERSION = '([^']+)'/) || [])[1],
   // The bricks, so an app can be told it is behind on one. Read from the same
   // manifests the composer reads, rather than from a second list that would

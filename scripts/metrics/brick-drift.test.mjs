@@ -4,7 +4,7 @@
 // green build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyFiles, applyIdentity, describe } from '../lib/brick-drift.mjs';
+import { classifyFiles, applyIdentity, describe, provenance } from '../lib/brick-drift.mjs';
 
 const io = ({ owned, now, shipped, current }) => ({
   owned: new Map(owned.map((r) => [r, `feature-templates/x/shared/${r}`])),
@@ -95,4 +95,26 @@ test('describe names the blocking file rather than a count', () => {
     'auth 1.1.0 → 1.3.0');
   assert.match(describe({ brick: 'admin-users', have: '1.0.0', want: '1.1.0', lost: ['src/x.astro'] }),
     /blocked: src\/x\.astro differ/);
+});
+
+test('provenance: an unrecorded app is adopted at the OLDEST version that shipped its bytes', () => {
+  const r = provenance({
+    '1.0.0': { identical: ['src/styles/base.css'], differs: [], absent: [] },
+    '1.1.0': { identical: ['src/styles/base.css'], differs: [], absent: [] },
+    '1.2.0': { identical: [], differs: ['src/styles/base.css'], absent: [] },
+  });
+  assert.deepEqual(r, { verdict: 'adopt', version: '1.0.0' });
+});
+
+test('provenance: no owned file at all is not this template, and nothing is written', () => {
+  assert.deepEqual(provenance({ '1.0.0': { identical: [], differs: [], absent: ['src/styles/base.css'] } }),
+    { verdict: 'absent', version: null });
+  assert.deepEqual(provenance({}), { verdict: 'absent', version: null });
+});
+
+test('provenance: bytes no version ever shipped are a hand edit, not ours to overwrite', () => {
+  assert.deepEqual(provenance({
+    '1.0.0': { identical: [], differs: ['src/styles/base.css'], absent: [] },
+    '1.1.0': { identical: [], differs: ['src/styles/base.css'], absent: [] },
+  }), { verdict: 'differs', version: null });
 });

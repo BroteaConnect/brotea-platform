@@ -6,6 +6,7 @@
 //   node scripts/fleet-sync.mjs --slug toby        just that one
 //   node scripts/fleet-sync.mjs --i18n             also re-copy the i18n runtime
 //   node scripts/fleet-sync.mjs --theme            also re-generate the theme
+//   node scripts/fleet-sync.mjs --template         also re-copy the template's OWNED files
 //   node scripts/fleet-sync.mjs --no-merge         leave the PRs open for review
 //
 // The catalogs (quality gate, i18n runtime, theme) are materialized INSIDE each repo,
@@ -37,6 +38,8 @@ import { readdirSync, existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { shipPr, ghRepo } from './lib/ship-pr.mjs';
+import { classifyFiles, applyIdentity, provenance } from './lib/brick-drift.mjs';
+import { versionsOf, fileAt } from './lib/catalog-history.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // The catalogs come from THIS tree (so a change can be tried from a worktree
@@ -54,12 +57,15 @@ const val = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : nu
 const dryRun = has('--dry-run');
 const withI18n = has('--i18n');
 const withTheme = has('--theme');
+const withTemplate = has('--template');
 const noMerge = has('--no-merge');
 const only = val('--slug');
 
 const run = (cmd, argv, opts = {}) =>
   execFileSync(cmd, argv, { encoding: 'utf8', stdio: 'pipe', ...opts }).trim();
 const git = (repo, ...argv) => run('git', ['-C', repo, ...argv]);
+// File CONTENT is never trimmed: a trailing newline lost here reads as an edit.
+const gitRaw = (argv) => execFileSync('git', ['-C', ROOT, ...argv], { encoding: 'utf8', stdio: 'pipe' });
 const quiet = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
 /** Synchronous sleep: this script is a sequence of blocking steps, not a server. */
 const sleep = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
@@ -78,7 +84,50 @@ const gate = JSON.parse(readFileSync(join(ROOT, 'quality', 'gate.json'), 'utf8')
 const themeVersion = (name) => quiet(
   () => JSON.parse(readFileSync(join(ROOT, 'themes', name, 'theme.json'), 'utf8')).version,
 );
-const label = `gate ${gate}${withI18n ? ' + i18n runtime' : ''}${withTheme ? ' + theme' : ''}`;
+const label = `gate ${gate}${withI18n ? ' + i18n runtime' : ''}${withTheme ? ' + theme' : ''}${withTemplate ? ' + template' : ''}`;
+
+// -- the template's owned files: safe to re-copy, or not ours to touch --------
+// `--template` re-copies the files a template keeps OWNING after scaffold
+// (stack.json `owned`, today `src/styles/base.css`). Before anything is
+// written, each one is compared with what the template shipped at the version
+// the lockfile records — recovered from this repo's history — and only a
+// byte-identical (or absent) file is overwritten. An app whose lockfile records
+// no template at all (every app scaffolded before 2026-08-26) is judged by the
+// same bytes against EVERY version the template ever had: a match is
+// provenance the tool can prove and `--adopt` records; no match is a hand edit;
+// no file at all is an app that never came from this template, left alone.
+const templateMeta = (stack) => quiet(() => JSON.parse(readFileSync(join(ROOT, 'templates', stack, 'stack.json'), 'utf8')));
+function inspectTemplate(repo, lock) {
+  const stack = lock.stack;
+  const meta = templateMeta(stack);
+  if (!meta) return { state: 'skip', detail: `stack '${stack}' is not in the catalog` };
+  const owned = meta.owned ?? [];
+  if (!owned.length) return { state: 'skip', detail: `template ${stack} owns no files` };
+  const manifest = `templates/${stack}/stack.json`;
+  const history = versionsOf((argv) => run('git', ['-C', ROOT, ...argv]), manifest);
+  if (!history.length) return { state: 'skip', detail: 'no version history for the template' };
+  const project = lock.project ?? {};
+  const at = (ref) => classifyFiles({
+    owned: new Map(owned.map((rel) => [rel, `templates/${stack}/${rel}`])),
+    shipsNow: new Set(owned),
+    shippedAt: (rel) => { const t = fileAt(gitRaw, ref, `templates/${stack}/${rel}`); return t === null ? null : applyIdentity(t, project); },
+    current: (rel) => quiet(() => readFileSync(join(repo, rel), 'utf8')),
+  });
+  const recorded = lock.template?.version ?? null;
+  if (recorded) {
+    if (recorded === meta.version && (lock.template.owned ?? recorded) === meta.version) return { state: 'current' };
+    const entry = history.find((h) => h.version === (lock.template.owned ?? recorded));
+    if (!entry) return { state: 'template-unverifiable', detail: `template ${stack}@${lock.template.owned ?? recorded} is not in the factory's history` };
+    const found = at(entry.ref);
+    if (found.lost.length) return { state: 'template-blocked', detail: `${found.lost.join(', ')} differ(s) from what ${stack}@${entry.version} shipped` };
+    return { state: 'sync', adopt: null, from: entry.version };
+  }
+  const byVersion = Object.fromEntries(history.map((h) => [h.version, at(h.ref)]));
+  const p = provenance(byVersion);
+  if (p.verdict === 'absent') return { state: 'template-absent', detail: `carries none of ${owned.join(', ')} — not scaffolded from ${stack}, left alone` };
+  if (p.verdict === 'differs') return { state: 'template-blocked', detail: `${owned.join(', ')} match(es) no version ${stack} ever shipped` };
+  return { state: 'sync', adopt: p.version, from: p.version };
+}
 console.log(`· ${label}${dryRun ? '  (dry run)' : ''}\n`);
 
 const report = [];
@@ -109,6 +158,21 @@ for (const slug of projects) {
   if (withTheme && lock.theme?.name) {
     out.push(run('node', [join(ROOT, 'cli', 'brotea.mjs'), 'theme', lock.theme.name, '--app', repo]));
   }
+  // The owned files, only when the app's copies are provably the template's.
+  // A refusal here does not stop the gate or the theme from moving in the same
+  // PR: it is reported on its own line, and the file stays as it is.
+  let templateNote = '';
+  if (withTemplate) {
+    const t = inspectTemplate(repo, lock);
+    if (t.state === 'sync') {
+      const argv = [join(ROOT, 'cli', 'brotea.mjs'), 'template', 'sync', '--app', repo];
+      if (t.adopt) argv.push('--adopt', t.adopt);
+      out.push(run('node', argv));
+      templateNote = t.adopt ? `template adopted at ${t.adopt}` : `template owned files from ${t.from}`;
+    } else if (t.state !== 'current' && t.state !== 'skip') {
+      say(t.state, t.detail);
+    }
+  }
 
   if (!git(repo, 'status', '--porcelain')) { say('current', `already on ${at}`); continue; }
 
@@ -122,7 +186,7 @@ for (const slug of projects) {
 
   const changed = git(repo, 'status', '--porcelain').split('\n').length;
   if (dryRun) {
-    say('would-sync', `${at} → ${gate}, ${changed} file(s)`);
+    say('would-sync', `${at} → ${gate}, ${changed} file(s)${templateNote ? `, ${templateNote}` : ''}`);
     git(repo, 'checkout', '-q', '--', '.');
     quiet(() => git(repo, 'clean', '-qfd'));
     continue;
@@ -139,6 +203,9 @@ for (const slug of projects) {
     body: `The factory's quality catalog moved to **${gate}**; this repo was on **${at}**.\n\n`
       + (withTheme && lock.theme?.name
         ? `Its theme (\`${lock.theme.name}\`) is re-generated at the catalog's current version — a version migration, not a rebrand.\n\n`
+        : '')
+      + (templateNote
+        ? `The template's owned files (\`src/styles/base.css\`) are re-copied: every one of them was byte-identical to what the template shipped at the recorded version, recovered from the factory's history, so this overwrites no local edit${templateNote.startsWith('template adopted') ? `; the lockfile had no template provenance and it is recorded from that same evidence (${templateNote})` : ''}.\n\n`
         : '')
       + 'The gate is materialized inside the repo because it has to run in a CI where the factory does not '
       + 'exist. Migrating is the other half of that deal, and this branch is generated by '
@@ -171,14 +238,27 @@ this is the other half of that deal.`,
     say('unverified', `#${result.num} — main still reports theme ${after.theme?.version ?? '(none)'}`);
     continue;
   }
+  if (templateNote) {
+    const want = templateMeta(lock.stack)?.version;
+    if (after.template?.owned !== want) {
+      say('unverified', `#${result.num} — main still reports template owned files at ${after.template?.owned ?? '(none)'}`);
+      continue;
+    }
+  }
   say('merged', `#${result.num} → ${label}`);
 }
 
 console.log('');
 const by = (s) => report.filter((r) => r.state === s).length;
-console.log(`${report.length} project(s): ${by('merged')} merged, ${by('current')} already current, `
+// A project can produce two rows (its template refused, its gate synced), so
+// the count is of projects seen, never of rows.
+const seen = new Set(report.map((r) => r.slug)).size;
+console.log(`${seen} project(s): ${by('merged')} merged, ${by('current')} already current, `
   + `${by('would-sync')} would sync, ${by('red') + by('no-ci')} red, `
   + `${by('dirty') + by('branched') + by('no-remote')} skipped`
+  + `${by('template-blocked') + by('template-absent') + by('template-unverifiable')
+    ? `, template left alone in ${by('template-blocked')} blocked / ${by('template-absent')} absent / ${by('template-unverifiable')} unverifiable`
+    : ''}`
   + `${by('push-failed') ? `, ${by('push-failed')} could not be pushed` : ''}`
   + `${by('unverified') ? `, ${by('unverified')} merged but not verified` : ''}`);
 if (by('red') + by('no-ci') + by('push-failed') + by('unverified')) process.exit(1);

@@ -65,7 +65,11 @@ const listStacks = () =>
 //            surface of the chassis carrying none, so a brick could not say
 //            which template it needs and nothing could refuse it. Bump it when
 //            one of those promises changes, not when a colour does.
-const STACK_KEYS = new Set(['name', 'version', 'family', 'render', 'description', 'runtime']);
+// `owned`: the files the template keeps owning after scaffold, re-copied by
+// `brotea template sync` when the app's copy is provably untouched. Everything
+// else in the template is a seed the app owns from day one (pages, the layout,
+// package.json) — a seed is never synced.
+const STACK_KEYS = new Set(['name', 'version', 'family', 'render', 'description', 'runtime', 'owned']);
 const stackMeta = (stack) => {
   const p = join(TEMPLATES, stack, 'stack.json');
   if (!existsSync(p)) die(`template '${stack}' has no stack.json — a stack must say its family and render mode`);
@@ -79,6 +83,12 @@ const stackMeta = (stack) => {
   if (!['static', 'server'].includes(m.render)) die(`${p}: render must be 'static' or 'server'`);
   if (!/^\d+\.\d+\.\d+$/.test(String(m.version))) die(`${p}: version must be x.y.z (got '${m.version}')`);
   if (!m.runtime.port || !m.runtime.health) die(`${p}: runtime needs 'port' and 'health'`);
+  if (m.owned !== undefined && (!Array.isArray(m.owned) || m.owned.some((f) => typeof f !== 'string' || !f))) {
+    die(`${p}: owned must be a list of app-relative paths`);
+  }
+  for (const f of m.owned ?? []) {
+    if (!existsSync(join(TEMPLATES, stack, f))) die(`${p}: owned file '${f}' does not exist in the template`);
+  }
   return m;
 };
 
@@ -1039,6 +1049,70 @@ function qualityCheck(appDir) {
   return bad;
 }
 
+// ---------------------------------------------------------------------------
+// template sync — the files a template keeps owning after scaffold.
+//
+// The theme, the i18n runtime, the gate and the bricks each had a way to reach
+// an app already scaffolded; the template did not, so `base.css` 1.1.0 — the
+// rendering details every interface is worse without — reached new apps only.
+// A template file is either a SEED (the app owns it from day one: pages, the
+// layout, package.json) or OWNED (listed in stack.json, the template keeps it:
+// base.css). Only owned files are ever re-copied, and the SAFETY of doing so —
+// is the app's copy provably what the template shipped? — is the fleet
+// script's job (scripts/fleet-sync.mjs --template), exactly as `add --upgrade`
+// copies and brick-sync decides. This verb copies and records.
+//
+// `--adopt <version>` is for an app whose lockfile has no `template` block
+// (every app scaffolded before 2026-08-26). Writing today's version there would
+// assert the app came from today's template, which nobody can check — so the
+// caller has to say which version it proved (fleet-sync proves it by matching
+// the owned files' bytes against the factory's history), and that is what is
+// recorded as provenance before the owned files move.
+// ---------------------------------------------------------------------------
+function applyTemplateSync(appDir, opts = {}) {
+  const bpath = join(appDir, 'brotea.json');
+  if (!existsSync(bpath)) die(`no brotea.json in ${appDir} — an app with no lockfile has no template to sync`);
+  const lock = readJson(bpath);
+  if (!lock.stack) die(`${bpath} names no stack`);
+  const meta = stackMeta(lock.stack);
+  const adopt = opts.adopt && opts.adopt !== 'true' ? String(opts.adopt) : null;
+  if (adopt && !/^\d+\.\d+\.\d+$/.test(adopt)) die(`--adopt wants x.y.z (got '${adopt}')`);
+  if (!lock.template) {
+    if (!adopt) {
+      die(`${bpath} records no template version, and recording today's would assert the app came from today's template.\n`
+        + `  Pass --adopt <x.y.z> with the version you proved (scripts/fleet-sync.mjs --template proves it from the owned files' bytes).`);
+    }
+    lock.template = { name: meta.name, version: adopt, owned: adopt };
+    log(`+ template provenance adopted: ${meta.name}@${adopt}`);
+  } else if (adopt) {
+    die(`${bpath} already records template ${lock.template.name}@${lock.template.version}; --adopt is for a lockfile that records none`);
+  }
+  if (lock.template.name !== meta.name) die(`${bpath} records template '${lock.template.name}' but the stack is '${lock.stack}'`);
+  const owned = meta.owned ?? [];
+  let written = 0;
+  for (const rel of owned) {
+    const src = readFileSync(join(TEMPLATES, lock.stack, rel), 'utf8');
+    const dst = join(appDir, rel);
+    if (existsSync(dst) && readFileSync(dst, 'utf8') === src) continue;
+    mkdirSync(dirname(dst), { recursive: true });
+    writeFileSync(dst, src);
+    written += 1;
+    log(`+ ${rel}`);
+  }
+  const from = lock.template.owned ?? lock.template.version;
+  lock.template.owned = meta.version;
+  lock.composer = VERSION;
+  writeJson(bpath, lock);
+  log(`+ template ${meta.name} owned files ${from} → ${meta.version} (${written} file(s) written, ${owned.length} owned)`);
+}
+
+function cmdTemplate({ pos, opts }) {
+  const sub = pos[0];
+  const appDir = resolve(opts.app || process.cwd());
+  if (sub === 'sync') { applyTemplateSync(appDir, opts); return; }
+  die(`unknown template subcommand '${sub}' (sync)`);
+}
+
 function cmdQuality({ pos, opts }) {
   const sub = pos[0] || 'check';
   const appDir = resolve(opts.app || process.cwd());
@@ -1103,7 +1177,11 @@ function cmdNew({ pos, opts }) {
     schema: 2,
     composer: VERSION,
     stack,
-    template: { name: meta.name, version: meta.version },
+    // `version` is provenance — which template tree the seeds came from, what a
+    // brick's `template` range is judged against. `owned` is how far the
+    // template-owned files have been synced; `new` writes them equal and
+    // `template sync` moves the second one.
+    template: { name: meta.name, version: meta.version, owned: meta.version },
     project,
     runtime: meta.runtime,
     features: {},
@@ -1250,6 +1328,7 @@ else if (cmd === 'add') cmdAdd({ pos, opts });
 else if (cmd === 'theme') cmdTheme({ pos, opts });
 else if (cmd === 'i18n') cmdI18n({ pos, opts });
 else if (cmd === 'quality') cmdQuality({ pos, opts });
+else if (cmd === 'template') cmdTemplate({ pos, opts });
 else if (cmd === 'new-factory') cmdNewFactory({ pos, opts });
 else if (cmd === 'list') cmdList({ pos, opts });
 else log(`brotea — template factory
@@ -1266,5 +1345,8 @@ usage:
   brotea i18n sync [--app <path>]              re-copy the runtime + catalog metadata
   brotea quality sync [--app <path>]           materialize the gate (CI, test, stamp, Dockerfile)
   brotea quality check [--app <path>]          is the app on the gate version with the generated files intact?
+  brotea template sync [--app <path>] [--adopt <x.y.z>]
+                                               re-copy the files the template OWNS (stack.json 'owned');
+                                               --adopt records provenance for a lockfile that has none
   brotea new-factory <type> <target-dir>
   brotea list [stacks|features|themes|locales]`);

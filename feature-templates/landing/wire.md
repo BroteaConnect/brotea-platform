@@ -97,5 +97,11 @@ chassis's own terms — tokens only, Astro, no dependency added:
 - `form.error` lost its em-dash. Copy is data, but copy the factory writes
   follows the same rule as the pages it writes.
 
+The page imports `src/styles/base.css` and uses its `.button`: it needs the
+template's owned files at 1.1.0 or later (`template.owned` in the lockfile),
+so `fleet-sync --template` goes before `brick-sync` on an app that has not
+synced them — on an older `base.css` the build is green and the buttons are
+unstyled.
+
 Applying it to an app already on 1.x is `brick-sync` as usual; the page is the
 brick's, and an app that edited it keeps its edits and its version.
