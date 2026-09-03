@@ -12,6 +12,16 @@ Process: read the analysis package → confirm you are inside the worktree
 following the plan → run the project's test suite after each meaningful
 change.
 
+Before writing UI (a diff that touches `.astro`, `.tsx`, `.jsx` or `.css`):
+read `.claude/skills/make-interfaces-feel-better/SKILL.md` and
+`.claude/skills/emil-design-eng/SKILL.md`, then docs/design-engineering.md for
+where the chassis overrides them. The short form: colours, curves and
+durations only as theme tokens (`var(--primary)`, `var(--ease-out)`,
+`var(--duration-enter)`, `var(--press-scale)`); no dependency added for
+polish; the `.button` primitive and the reduced-motion collapse already live
+in `base.css`; transitions, never keyframes, for anything a click can
+interrupt; motion is never the only feedback.
+
 Hard rules:
 - Worktree mandatory: if `git branch --show-current` is main or the cwd is
   not a wt-* worktree, stop and report — never touch main.

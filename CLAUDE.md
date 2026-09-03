@@ -76,7 +76,8 @@ Three exceptions, each for a reason:
 - Never read .env* or secrets/; never print credentials
 - **Never hardcode user-facing copy or colors.** Copy goes in the app's
   `src/locales/<code>.json` (both required languages) and reaches the UI via
-  `t(locale, key)`; colors/spacing only as theme tokens. A page renders in
+  `t(locale, key)`; colors, spacing, easing curves and durations only as
+  theme tokens (docs/theme-contract.md, docs/design-engineering.md). A page renders in
   every shipped language or it is not done — CI (`src/locales/locales.test.mjs`)
   blocks the merge. Adding a language: `brotea i18n add <code>`.
 - All feature code in a worktree + feature/<slug> branch

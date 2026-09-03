@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   intrinsic, fromKnip, fromDepcruise, fromTypeCoverage, fromJscpd,
-  crossRepoClones, conformance, featuresBehind, holesIn,
+  crossRepoClones, conformance, featuresBehind, holesIn, polish,
 } from './normalize.mjs';
 
 const DIR = dirname(fileURLToPath(import.meta.url));
@@ -188,4 +188,44 @@ test('holesIn survives an empty or absent report', () => {
 test('a measured zero is a value, never a hole', () => {
   // "a hole is never a zero" is the rule this whole module exists to keep.
   assert.deepEqual(holesIn({ app: { dead_files: 0 } }, { app: { dead_files: 'clean' } }), []);
+});
+
+test('polish: the four rules a regex can hold', () => {
+  const css = `
+    .a { transition: all 300ms ease; }
+    .b { transition-property: all; }
+    .c { transition: opacity var(--duration-fast) var(--ease-out); }
+    .d { transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1); }
+    .e { animation: rise 0.4s ease-out both; }
+    .f { transition-duration: 0s; }
+  `;
+  const m = polish([{ path: 'src/components/X.astro', text: css }]);
+  assert.equal(m.transition_all, 2);
+  // .a (300ms), .d (a curve), .e (0.4s); .c is tokens and .f is a zero
+  assert.equal(m.motion_hardcoded, 3);
+  assert.equal(m.motion_unreduced, 1, 'it animates and nothing reduces');
+});
+
+test('polish: the template files are where motion is defined, not hardcoded', () => {
+  const base = `@media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }`;
+  const theme = `:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --duration-press: 150ms; }`;
+  const m = polish([
+    { path: 'src/styles/base.css', text: base },
+    { path: 'src/styles/theme.css', text: theme },
+    { path: 'src/pages/index.astro', text: '.x { transition: scale var(--duration-press) var(--ease-out); }' },
+  ]);
+  assert.deepEqual(m, { transition_all: 0, motion_hardcoded: 0, motion_unreduced: 0, copy_dashes: 0 });
+});
+
+test('polish: an app with no motion at all owes nothing to reduced motion', () => {
+  assert.equal(polish([{ path: 'src/a.css', text: '.a { color: red; }' }]).motion_unreduced, 0);
+});
+
+test('polish: dashes are counted in dictionary values only', () => {
+  const m = polish([
+    { path: 'src/locales/en.json', text: JSON.stringify({ 'a.b': 'one — two – three', 'c': 'plain' }) },
+    { path: 'src/locales/es.json', text: '{ not json' },
+    { path: 'src/pages/index.astro', text: '<!-- a comment — with a dash -->' },
+  ]);
+  assert.equal(m.copy_dashes, 2);
 });

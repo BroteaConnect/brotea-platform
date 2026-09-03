@@ -164,3 +164,58 @@ export function conformance(lock, catalog, pkg) {
     gate_missing_locales: /locales\/\*\.test\.mjs/.test(test) ? 0 : 1,
   };
 }
+
+/**
+ * Interface polish: the four rules from the vendored design-engineering skills
+ * (docs/design-engineering.md) that a regex can hold, over the app's own
+ * sources. Everything else those skills say needs eyes, and eyes are the
+ * reviewer's job; these are the ones that keep coming back in generated code
+ * and never get noticed, because every one of them ships with a green build.
+ *
+ * files: [{ path, text }] — style-bearing sources (.css, .astro, .tsx, .jsx,
+ * .vue, .svelte) plus the locale dictionaries. `src/styles/` is the
+ * template's: `theme.css` is where the curves and durations are DEFINED and
+ * `base.css` is what collapses them under reduced motion, so neither is a
+ * place where a brick hardcoded anything.
+ *
+ * - transition_all    `transition: all` / `transition-property: all`, which
+ *                     animates whatever changed instead of what was meant.
+ * - motion_hardcoded  a `cubic-bezier(…)` or a non-zero duration written in a
+ *                     transition/animation outside src/styles/: the theme
+ *                     cannot change it, exactly like a hex.
+ * - motion_unreduced  1 when the app animates anywhere and nothing in it
+ *                     mentions `prefers-reduced-motion` (base.css 1.1.0 does,
+ *                     so this names the apps scaffolded before it).
+ * - copy_dashes       em/en dashes inside locale VALUES: page copy the
+ *                     factory wrote, and the single most common tell that it
+ *                     did. Keys, code and docs are not copy and are not read.
+ */
+export function polish(files) {
+  const out = { transition_all: 0, motion_hardcoded: 0, motion_unreduced: 0, copy_dashes: 0 };
+  let animates = false;
+  let reduces = false;
+  const templateOwned = (p) => /(^|\/)src\/styles\/(theme|base)\.css$/.test(p);
+  const dictionary = (p) => /(^|\/)src\/locales\/[^/]+\.json$/.test(p);
+  for (const { path, text } of files) {
+    if (dictionary(path)) {
+      let dict;
+      try { dict = JSON.parse(text); } catch { continue; }
+      for (const v of Object.values(dict ?? {})) {
+        if (typeof v === 'string') out.copy_dashes += (v.match(/[—–]/g) ?? []).length;
+      }
+      continue;
+    }
+    if (/prefers-reduced-motion/.test(text)) reduces = true;
+    if (/@keyframes|\banimation(-name)?\s*:|\btransition(-property|-duration)?\s*:/.test(text)) animates = true;
+    if (templateOwned(path)) continue;
+    out.transition_all += (text.match(/\btransition(-property)?\s*:\s*all\b/g) ?? []).length;
+    for (const decl of text.match(/\b(transition|animation)(-[a-z-]+)?\s*:[^;{}]*/g) ?? []) {
+      if (/cubic-bezier\(/.test(decl)) { out.motion_hardcoded += 1; continue; }
+      // A duration that is not zero: `0s`, `0ms` and `0.01ms` are how a
+      // transition is turned OFF, which is the opposite of hardcoding one.
+      if (/(^|[\s,:])(?!0*\.?0*m?s\b)\d*\.?\d+m?s\b/.test(decl.replace(/0\.01ms/g, '0ms'))) out.motion_hardcoded += 1;
+    }
+  }
+  out.motion_unreduced = animates && !reduces ? 1 : 0;
+  return out;
+}
