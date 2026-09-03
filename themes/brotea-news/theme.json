@@ -1,6 +1,6 @@
 {
   "name": "brotea-news",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Brotea News: editorial serif (Newsreader) for headlines and Inter for body copy, on the brand's bone and violet. Violet corrected to #4B4CC4 and the market green/red hardened so they pass AA as TEXT, not just as decoration.",
   "fonts": {
     "sans": "'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",

@@ -1,6 +1,6 @@
 {
   "name": "astro",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "family": "astro",
   "render": "static",
   "description": "Astro built to a static bundle and served by nginx",
