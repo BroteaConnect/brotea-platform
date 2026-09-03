@@ -67,6 +67,22 @@
     "deployed_behind": {
       "max": 0,
       "severity": "medium"
+    },
+    "transition_all": {
+      "max": 0,
+      "severity": "medium"
+    },
+    "motion_hardcoded": {
+      "max": 16,
+      "severity": "low"
+    },
+    "motion_unreduced": {
+      "max": 0,
+      "severity": "medium"
+    },
+    "copy_dashes": {
+      "max": 18,
+      "severity": "low"
     }
   },
   "repos": {},

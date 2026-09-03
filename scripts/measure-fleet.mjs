@@ -25,7 +25,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   intrinsic, fromKnip, fromDepcruise, fromTypeCoverage, fromJscpd,
-  crossRepoClones, conformance, featuresBehind, holesIn,
+  crossRepoClones, conformance, featuresBehind, holesIn, polish,
 } from './metrics/normalize.mjs';
 import { evaluate, failsOn, baseline } from './metrics/budgets.mjs';
 
@@ -55,6 +55,15 @@ const METRIC_SPEC = {
   gate_missing_typecheck: { direction: 'down', slack: 0, severity: 'medium' },
   gate_missing_locales: { direction: 'down', slack: 0, severity: 'high' , absolute: true },
   deployed_behind: { direction: 'down', slack: 0, severity: 'medium', absolute: true },
+  // Interface polish (docs/design-engineering.md). Calibrated, not absolute:
+  // the fleet was generated before the rules existed, and a gate that is red
+  // everywhere on day one is off on day two. `motion_unreduced` is the
+  // exception — motion with no reduced-motion path is an accessibility breach,
+  // and base.css 1.1.0 provides the path to every app that syncs it.
+  transition_all: { direction: 'down', slack: 0, severity: 'medium' },
+  motion_hardcoded: { direction: 'down', slack: 2, severity: 'low' },
+  motion_unreduced: { direction: 'down', slack: 0, severity: 'medium', absolute: true },
+  copy_dashes: { direction: 'down', slack: 0, severity: 'low' },
 };
 
 // -- args ---------------------------------------------------------------------
@@ -254,6 +263,25 @@ const collectors = {
       metrics: { deployed_behind: live === merged ? 0 : 1 },
       notes: live === merged ? {} : { deployed_behind: `serving ${live}, ${merged} on main (source: ${stamp.source})` },
     };
+  },
+
+  polish: ({ dir, kind }) => {
+    if (kind !== 'project') return { skip: 'the platform is not an interface' };
+    // Its own file list: css and the dictionaries are not in SRC_EXT, and a
+    // polish rule over a .mjs is noise.
+    const files = [];
+    const walk = (d, base) => {
+      for (const name of readdirSync(d)) {
+        if (SKIP_DIR.test(name)) continue;
+        const p = join(d, name);
+        if (statSync(p).isDirectory()) walk(p, base);
+        else if (/\.(css|astro|tsx|jsx|vue|svelte)$/.test(name) || /(^|\/)src\/locales\/[^/]+\.json$/.test(p)) {
+          files.push({ path: p.slice(base.length + 1), text: readFileSync(p, 'utf8') });
+        }
+      }
+    };
+    walk(dir, dir);
+    return { metrics: polish(files), notes: {} };
   },
 
   conformance: ({ dir, kind }) => {

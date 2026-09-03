@@ -91,6 +91,21 @@ form copied across eight landings. That is not a feeling of debt, it is the
 bill for the next change: touching that form is eight PRs. The fix is a
 `contact-form` brick, and now there is a number that will say whether it worked.
 
+## Interface polish (2026-09-03)
+
+Four more metrics, from the design-engineering skills the factory vendors
+(docs/design-engineering.md), chosen because a regex can hold them and because
+every one of them ships with a green build: `transition_all`,
+`motion_hardcoded` (a curve or a duration written outside `src/styles/`, which
+the theme cannot change, exactly like a hex), `motion_unreduced` (the app
+animates and nothing in it mentions `prefers-reduced-motion` — the one
+absolute of the four, an accessibility breach) and `copy_dashes` (em and en
+dashes in locale values, the single most common tell that a page was
+generated). First measurement over thirteen apps: no `transition: all`
+anywhere, 14 hardcoded curves in each of the estate agency's two apps, one app
+with motion and no reduced-motion path, and 18 dashes in one app's copy. The
+caps in `quality/budgets.json` start there and only tighten.
+
 ## The build stamp: "is the site serving what is merged?"
 
 It was the hole that no metric covered. Coolify stores `git_commit_sha: "HEAD"`

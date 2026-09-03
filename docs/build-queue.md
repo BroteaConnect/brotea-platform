@@ -874,3 +874,42 @@ them.
 `auth` 1.5.0 → 1.6.0. Verified on a composed app carrying every astro brick:
 0 type errors, 14 pages built, `/auth/security` and `/en/auth/security` both
 render their own language, and `brotea-auth-totp` reaches every gated page.
+
+## T14 — Interface polish (2026-09-03)
+
+**Why:** the chassis had no motion at all — not one `transition`, no
+`:active`, no `prefers-reduced-motion`, a hover done with `filter:
+brightness` — and no way to name any: the first brick to animate would have
+hardcoded a curve, which is a hex by another name. And the landing, the face
+of every project, was the exact pattern every "make me a landing" prompt
+produces. Three design-engineering skills were vendored
+(`make-interfaces-feel-better`, `emil-design-eng`, `design-taste-frontend`);
+this is them, in the chassis's own terms (docs/design-engineering.md).
+
+**Done when:**
+- the theme vocabulary names motion (`ease-*`, `duration-*`, `stagger`,
+  `press-scale`) with defaults, and `base.css` carries the rendering details
+  every interface is worse without — #86, templates 1.1.0, every theme a
+  minor up;
+- `landing` 2.0.0 splits beside a picture or carries the page alone, has one
+  CTA, moves in tokens only, and passes its own gate — #87. Found on the way:
+  1.1.0 had failed `astro check` on every fresh app for weeks, because CI
+  composed the landing and never built it. It builds it now;
+- the analyst writes a Design Read, the implementer reads the skills before
+  UI, the reviewer runs the `quick` polish pass with `HIGH` as a blocker;
+- `measure-fleet` reports `transition_all`, `motion_hardcoded`,
+  `motion_unreduced` and `copy_dashes` with caps that only tighten.
+
+> **Progress 2026-09-03:** all four landed. First measurement: 14 hardcoded
+> curves in each of the estate agency's two apps, one app (`cerradurainteligente`)
+> with motion and no reduced-motion path, 18 dashes in `arbol-madre`'s copy.
+
+**Still open, in order:**
+- `brotea template sync`. Templates have a version since T8 and no verb to
+  carry a change to an app already scaffolded, so `base.css` 1.1.0 reaches
+  new apps only. The same gap T11 found for the drifted `build-stamp.mjs`.
+  Until it exists, `motion_unreduced` names a breach whose fix is by hand.
+- The rollout: `node scripts/fleet-sync.mjs --theme` carries the motion
+  tokens to the deployed apps; `brick-sync` carries `landing` 2.0.0 to the
+  landings. Both are production changes on every app at once, and the second
+  one is visible: a decision for the owner, not a side effect of this task.

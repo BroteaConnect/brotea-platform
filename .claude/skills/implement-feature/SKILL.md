@@ -16,7 +16,11 @@ Set status='implementing' and insert event feature.implementation_started.
 1. Create the worktree: projects/<slug>/wt-<feature> on branch
    feature/<slug-feature>, from up-to-date main.
 2. Launch the `implementer` subagent with the approved analysis package
-   (projects/<slug>/analysis/<feature_id>.md) and the worktree path.
+   (projects/<slug>/analysis/<feature_id>.md) and the worktree path. When the
+   package carries a **Design** section the feature touches UI: the
+   implementer reads the design-engineering skills first
+   (docs/design-engineering.md says which, and where the chassis overrides
+   them).
 3. Run the project's test suite (check package.json / pyproject — never
    assume the command). Green tests are mandatory. Max 3 retries on the
    same failure; then stop, insert event feature.implementation_blocked
