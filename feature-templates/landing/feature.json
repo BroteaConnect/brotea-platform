@@ -1,7 +1,7 @@
 {
   "name": "landing",
-  "version": "1.1.0",
-  "description": "A public landing page whose SECTIONS COME FROM THE COPY: hero, features, how-it-works, FAQ, call to action and the requirements form that feeds the factory. A section with no dictionary entries is not rendered at all, so the same brick is a one-screen launch page or a full product landing.",
+  "version": "2.0.0",
+  "description": "A public landing page whose SECTIONS COME FROM THE COPY: hero, features, how-it-works, FAQ and the ask (one call to action beside the requirements form that feeds the factory). A section with no dictionary entries is not rendered at all, and the hero splits beside a picture only when the app ships src/assets/hero.*, so the same brick is a one-screen launch page or a full product landing.",
   "requires": [],
   "stacks": [
     "astro"

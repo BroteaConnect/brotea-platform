@@ -1,7 +1,7 @@
 {
   "form.disabled": "Todavía no se pueden enviar mensajes.",
   "form.email": "Email",
-  "form.error": "Algo ha fallado — vuelve a intentarlo en un rato.",
+  "form.error": "Algo ha fallado. Vuelve a intentarlo en un rato.",
   "form.message": "¿Qué quieres que haga este proyecto?",
   "form.name": "Nombre",
   "form.sending": "Enviando…",
@@ -9,5 +9,6 @@
   "form.subtitle": "Lo que nos cuentes decide qué se construye primero.",
   "form.thanks": "¡Gracias! Hemos recibido tu mensaje.",
   "form.title": "Cuéntanos qué necesitas",
+  "hero.image_alt": "Así es __PROJECT_NAME__",
   "hero.tagline": "__PROJECT_DESCRIPTION__"
 }

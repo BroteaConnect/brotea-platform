@@ -52,8 +52,8 @@ The page renders what there are words for, and nothing else:
 | features | `features.1.title` exists | `features.title`, `features.<n>.title`, `features.<n>.body` |
 | how it works | `how.step1` exists | `how.title`, `how.step<n>` |
 | FAQ | `faq.1.q` exists | `faq.title`, `faq.<n>.q`, `faq.<n>.a` |
-| call to action | `cta.title` exists | `cta.title`, `cta.sub` |
-| the form | always | `form.*` |
+| the ask | always | `cta.title`, `cta.sub` when they exist, else `form.title`, `form.subtitle`; the form, `form.*` |
+| hero picture | `src/assets/hero.{webp,avif,png,jpg}` exists in the app | `hero.image_alt` |
 
 A numbered series is counted until the first gap, so `features.1` and
 `features.3` render one card and make the hole visible instead of hiding it.
@@ -65,3 +65,37 @@ requires every key in both languages, so the two rules agree.
 That is what makes one brick enough for a one-screen launch page and for a full
 product landing — the difference between them is `src/locales/*.json`, which is
 data the copy editor already owns and no deploy has to think about.
+
+## 2.0.0 — the landing stops looking generated (2026-09-03)
+
+The 1.x page was the pattern every "make me a landing" prompt produces: a
+centred headline over nothing, features as a row of identical cards, a hover
+done with `filter: brightness`, no `:active`, no reduced-motion, no picture.
+The factory now vendors three design-engineering skills
+(`.claude/skills/make-interfaces-feel-better`, `emil-design-eng`,
+`design-taste-frontend`), and 2.0.0 is their landing-page rules written in the
+chassis's own terms — tokens only, Astro, no dependency added:
+
+- **The hero splits beside a picture, or carries the page alone.** A file at
+  `src/assets/hero.*` is what decides, the same way copy decides a section.
+  There is no placeholder: a stock photo or a product screenshot built out of
+  boxes is the one visual a landing is worse for having.
+- **Features are a heading beside a stack, not three equal cards.** Two
+  columns, the heading sticky, no boxes, no hairline under every row.
+- **One call to action.** The hero button scrolls to the ask; the ask is the
+  CTA copy and the form side by side, and the band inverts (`.invert`, the
+  theme's own device) when there is CTA copy to carry it. Two buttons with the
+  same intent on one page is a tell.
+- **Motion is a budget.** The hero rises once on load; sections rise as they
+  enter the viewport; the FAQ marker turns. All of it in the theme's motion
+  tokens, all of it a transition where a click can interrupt it, all of it
+  collapsed under `prefers-reduced-motion`, and the page is fully visible with
+  no script at all.
+- **It passes its own gate.** 1.1.0 did not: `astro check` refused the form
+  script eight times over a maybe-null `status`, and nobody knew because CI
+  composed the landing without building it. The platform CI now builds it.
+- `form.error` lost its em-dash. Copy is data, but copy the factory writes
+  follows the same rule as the pages it writes.
+
+Applying it to an app already on 1.x is `brick-sync` as usual; the page is the
+brick's, and an app that edited it keeps its edits and its version.
