@@ -908,7 +908,15 @@ this is them, in the chassis's own terms (docs/design-engineering.md).
 > sync` exists (templates 1.2.0, `owned` in stack.json, `template.owned` in
 > the lockfile, `fleet-sync --template` proving safety from the factory's
 > history and adopting provenance for the twelve unrecorded lockfiles where
-> the bytes prove it). The rollout ran: see the sync report below.
+> the bytes prove it). The rollout ran, one app at a time, every PR merged
+> on green CI: 13 of 13 on gate 1.5.0 and their theme at the catalog's
+> version; `base.css` 1.2.0 adopted at 1.0.0 and synced on `f4-canary`,
+> `inmobiliaria`, `inmobiliaria-crm`, `portfolio`, `sam-self-cleaning-bottle`
+> and `social-canary`; `landing` 2.0.0 on `sam-self-cleaning-bottle` (#11).
+> What main carries is not yet what production serves: a catalog sync merges
+> and does not deploy, and `sam-self-cleaning-bottle` was still serving a
+> build from 2026-08-14 after its merge. `deployed_behind` is the metric; the
+> deploy skill is the fix, per app.
 
 **What the rollout cannot reach, on purpose:** the six landing-astro-era apps
 carry no `base.css` at all and never came from a template (`template-absent`);
