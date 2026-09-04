@@ -1,0 +1,19 @@
+{
+  "name": "brotea-whatsapp",
+  "private": true,
+  "version": "0.1.0",
+  "description": "WhatsApp front door for a project's manager: an agent with tools over the project's PocketBase",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "console": "node src/console.js",
+    "test": "node --test src/*.test.mjs",
+    "check": "find src -name '*.js' -print0 | xargs -0 -n1 node --check"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.123.0",
+    "pg": "^8.13.0",
+    "zod": "^4.5.4"
+  }
+}

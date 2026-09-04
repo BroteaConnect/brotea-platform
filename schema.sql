@@ -139,3 +139,28 @@ create index topics_project_idx on topics (project_id);
 create index roadmap_items_public_idx on roadmap_items (project_id, is_public, sort_order);
 
 commit;
+
+-- WhatsApp front door (2026-09-04). A contact is a phone that may talk to ONE
+-- project's agent; whatsapp_messages is that conversation, replayed as the
+-- model's context. Unknown phones are dropped and logged, never answered.
+create table whatsapp_contacts (
+  id           bigint generated always as identity primary key,
+  phone        text not null unique,          -- E.164, e.g. +34600000000
+  project_id   bigint not null references projects(id) on delete cascade,
+  display_name text,
+  role         text not null default 'manager',
+  locale       text not null default 'es',    -- language the agent answers in
+  is_active    boolean not null default true,
+  created_at   timestamptz not null default now()
+);
+
+create table whatsapp_messages (
+  id                  bigint generated always as identity primary key,
+  contact_id          bigint not null references whatsapp_contacts(id) on delete cascade,
+  role                text not null check (role in ('user', 'assistant')),
+  content             text not null,
+  provider_message_id text,                   -- Twilio MessageSid when inbound
+  created_at          timestamptz not null default now()
+);
+
+create index whatsapp_messages_contact_idx on whatsapp_messages (contact_id, id);

@@ -1,0 +1,62 @@
+// HTTP front: the Twilio webhook and a health check. Twilio expects an answer
+// within 15s; the agent may take longer, so the webhook acknowledges at once
+// and the reply goes out through the Messages API when it is ready.
+import { createServer } from 'node:http';
+import Anthropic from '@anthropic-ai/sdk';
+import { loadConfig } from './config.js';
+import { createDb } from './db.js';
+import { createAgent } from './agent.js';
+import { createHandler } from './handle.js';
+import { telegramNotify } from './tools.js';
+import { createTwilioTransport, parseInbound, validSignature } from './transports/twilio.js';
+
+const WEBHOOK_PATH = '/whatsapp/twilio';
+
+export function buildApp(config, { db, agents, transport, log = console.log }) {
+  const handler = createHandler({ config, db, agents, notify: telegramNotify, log });
+  return async (req, res) => {
+    if (req.method === 'GET' && req.url === '/healthz') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end('ok');
+    }
+    if (req.method === 'POST' && req.url.split('?')[0] === WEBHOOK_PATH) {
+      const raw = await readBody(req, 64 * 1024);
+      const form = Object.fromEntries(new URLSearchParams(raw));
+      const url = config.publicUrl + req.url;
+      if (!validSignature(config.twilio.authToken, url, form, req.headers['x-twilio-signature'])) {
+        res.writeHead(403); return res.end();
+      }
+      // Empty TwiML: no auto-reply; the transport answers asynchronously.
+      res.writeHead(200, { 'Content-Type': 'text/xml' });
+      res.end('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+      handler.handle(parseInbound(form), transport).catch((e) => log(`handler error: ${e.message}`));
+      return undefined;
+    }
+    res.writeHead(404);
+    return res.end();
+  };
+}
+
+const readBody = (req, limit) => new Promise((resolve, reject) => {
+  let data = '';
+  req.on('data', (c) => { data += c; if (data.length > limit) { reject(new Error('body too large')); req.destroy(); } });
+  req.on('end', () => resolve(data));
+  req.on('error', reject);
+});
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const config = loadConfig();
+  const db = createDb(config.databaseUrl);
+  const agents = createAgentRouter(config, db);
+  const transport = createTwilioTransport(config.twilio);
+  const app = buildApp(config, { db, agents, transport });
+  createServer((req, res) => app(req, res).catch((e) => { console.error(e); res.writeHead(500); res.end(); }))
+    .listen(config.port, '127.0.0.1', () => console.log(`brotea-whatsapp listening on 127.0.0.1:${config.port}${WEBHOOK_PATH}`));
+}
+
+/** One Anthropic client for the process; the PocketBase client arrives with the contact. */
+export function createAgentRouter(config, db, client = new Anthropic()) {
+  return {
+    reply: (contact, text, { pb, notify }) => createAgent({ config, db, pb, notify, client }).reply(contact, text),
+  };
+}

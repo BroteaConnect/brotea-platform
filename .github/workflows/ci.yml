@@ -70,6 +70,14 @@ jobs:
       - name: Pure-logic tests
         run: node --test scripts/metrics/*.test.mjs feature-templates/*/tests/*.test.mjs orchestrator/src/*.test.mjs emails/tests/*.test.mjs
 
+      # 2b-bis. The WhatsApp front door has dependencies (the Anthropic SDK,
+      #         zod), so it installs its own lockfile and tests itself: webhook
+      #         signatures, the lead rules, the per-phone queue, the HTTP front.
+      - name: The WhatsApp front door answers what it should
+        run: |
+          npm ci --prefix whatsapp --no-audit --no-fund --silent
+          npm test --prefix whatsapp
+
       # 2c. The transactional email the identity plane sends. These run against
       #     the RENDERED bodies in emails/dist/, not the React sources, because
       #     this job installs nothing — and because what reaches an inbox is the

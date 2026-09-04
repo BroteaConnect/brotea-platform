@@ -49,6 +49,9 @@ Three exceptions, each for a reason:
                            scripts/apply-mail-templates.mjs). emails/README.md
 - scripts/                 utilities (notify-telegram.sh <topic> <msg> [-b botones])
 - bot/ + orchestrator/     platform services (systemd; see bot/README.md)
+- whatsapp/                the project manager's WhatsApp front door: a
+                           tool-scoped agent over the project's PocketBase
+                           (systemd; whatsapp/README.md)
 - compose/                 platform docker
 - docs/                    Brotea's internal documentation
 
