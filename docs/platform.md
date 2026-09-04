@@ -126,6 +126,11 @@ kept the old container serving instead of promoting a broken one.
   instantiate with `node cli/brotea.mjs new-factory web <target>`.
 
 ## Automation (since 2026-07-15)
+- WhatsApp front door (since 2026-09-04): `whatsapp/`, brotea-whatsapp.service,
+  env /etc/brotea/whatsapp.env. The project manager talks to a tool-scoped
+  agent over the project's PocketBase; contacts in `whatsapp_contacts`,
+  conversation in `whatsapp_messages`. Twilio webhook on 127.0.0.1:8790,
+  public URL through the Coolify proxy. whatsapp/README.md.
 - requirements-api: https://api.brotea.dev (Coolify app g12nbqndot1teg7eafq8xegg,
   repo BroteaConnect/brotea-requirements-api). All landing forms post to it
   (F3, 2026-07-29); notifies each project's Telegram topic.

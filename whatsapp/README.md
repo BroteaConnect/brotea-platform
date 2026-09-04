@@ -1,0 +1,111 @@
+# brotea-whatsapp
+
+The WhatsApp front door of a project. The person who runs the business (the
+estate agency's manager, today) talks to *their* agent on WhatsApp; the agent
+reads and writes the project's PocketBase through a fixed set of tools and can
+pass a change request to the factory. The Brotea team keeps Telegram.
+
+It is a plain Node service, like `bot/` and `orchestrator/`: no Claude Code
+session, no shell, no repository access. The model is called through the
+Anthropic SDK's tool runner with only the tools in `src/tools.js`.
+
+## How a message travels
+
+```
+manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/server.js
+   ▲                                                       │ signature check, 200 at once
+   │                                                       ▼
+   │                                              src/handle.js  phone → whatsapp_contacts → project
+   │                                                       │ one conversation at a time per phone
+   │                                                       ▼
+   │                                              src/agent.js   history + message → tools → reply
+   │                                                       │ src/tools.js over pb-<slug>
+   └──Twilio Messages API◀── src/transports/twilio.js ◀────┘
+```
+
+- **Who may talk**: a row in `whatsapp_contacts` (phone in E.164, project,
+  language). Any other phone is dropped in silence and logged as
+  `whatsapp.unknown_sender`. There is no pairing flow on purpose: a bot that
+  answers strangers advertises itself.
+- **Memory**: every turn is a row in `whatsapp_messages`; the last
+  `WHATSAPP_HISTORY_TURNS` (30) are replayed as context. A restart loses
+  nothing.
+- **Writes ask first**: the system prompt makes the agent state a note, a
+  contact, a stage change or a feature request and wait for the manager's
+  next message before calling the tool. Every write leaves an `events` row
+  (actor `whatsapp`): `lead.note_added`, `lead.contact_logged`,
+  `lead.stage_changed`, `feature.proposed`.
+- **Feature requests** insert a `features` row with status `proposed`, the
+  same as a Telegram proposal, so the orchestrator analyses and ships it, and
+  the project's Telegram topic is told who asked.
+- **Same rules as the digest**: "unattended" means what
+  `projects/inmobiliaria/jobs/lib.mjs` means (48 h, `nutriendo` and `vendido`
+  excluded, no date = most urgent), so the agent and the 09:00 agenda never
+  disagree.
+
+## Tools the agent has
+
+| Tool | Writes | What |
+| --- | --- | --- |
+| `list_stale_leads` | no | leads waiting > 48 h, most abandoned first |
+| `search_leads` | no | by name, phone or email fragment, optional stage |
+| `get_lead` | no | one lead with its last 15 activities |
+| `list_properties` | no | portfolio, optional status and text filter |
+| `add_lead_note` | yes | an `actividades` row of type `nota` |
+| `log_contact` | yes | call, email, WhatsApp or visit; resets `ultimo_contacto` |
+| `set_lead_stage` | yes | moves `etapa` |
+| `request_feature` | yes | a `features` row + a note to the project's topic |
+
+## Run
+
+```
+npm install
+npm test                       # no credentials needed
+node src/console.js +34600000000   # talk as that contact from the terminal
+npm start                      # the Twilio webhook on 127.0.0.1:8790
+```
+
+Environment (`/etc/brotea/whatsapp.env` for the service; the shell for the
+console):
+
+| Variable | Meaning |
+| --- | --- |
+| `DATABASE_URL` | the platform database |
+| `ANTHROPIC_API_KEY` | its own key: the factory's Claude Code session and its limits stay out of the customer's path |
+| `WHATSAPP_PROVIDER` | `twilio` (default) or `console` |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | from the Twilio console |
+| `TWILIO_WHATSAPP_FROM` | `whatsapp:+14155238886` for the sandbox, the agency's sender in production |
+| `PUBLIC_URL` | the origin Twilio calls, e.g. `https://wa.brotea.dev`; signatures are computed over it |
+| `PORT` | default 8790 |
+| `WHATSAPP_MODEL` | default `claude-opus-5` |
+
+PocketBase credentials come from `~/.config/brotea/pb-<slug>.env`, the same
+file the scheduled jobs use. A project without that file has no agent.
+
+Add a contact:
+
+```sql
+insert into whatsapp_contacts (phone, project_id, display_name, locale)
+values ('+34600000000', 14, 'Ana', 'es');
+```
+
+## Twilio
+
+1. Sandbox first: in the Twilio console, Messaging → Try it out → WhatsApp.
+   The manager sends the join code to the sandbox number once; the sandbox
+   expires after 72 h of silence and needs re-joining.
+2. Set the sandbox's "when a message comes in" URL to
+   `${PUBLIC_URL}/whatsapp/twilio` (POST).
+3. Production: a WhatsApp sender on the agency's or Brotea's number, Meta
+   business verification, and approved templates for anything the agent
+   starts (the 09:00 agenda, the 20:00 digest). Replies inside 24 h of the
+   manager's last message need no template.
+
+The service listens on localhost only. The public URL comes from the Coolify
+proxy: a dynamic Traefik file under `/data/coolify/proxy/dynamic/` routing
+`wa.brotea.dev` to `host.docker.internal:8790` (root writes it; a DNS record
+for the host is needed too).
+
+Persistent: `brotea-whatsapp.service`, env from `/etc/brotea/whatsapp.env`,
+logs via `journalctl -u brotea-whatsapp`. Do NOT put tokens or any credentials
+in this directory.

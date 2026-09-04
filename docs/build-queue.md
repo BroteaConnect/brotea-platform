@@ -923,3 +923,43 @@ carry no `base.css` at all and never came from a template (`template-absent`);
 `rafael-news` edited its `base.css` by hand (`template-blocked`); the landings
 of that era are not the `landing` brick and keep their look. `landing` 2.0.0
 reaches the one app that installed the brick.
+
+## T15 — The manager's front door (2026-09-04)
+
+**Why:** the people who run the businesses the factory builds for do not sit
+in the Brotea supergroup. The estate agency's manager gets the 09:00 agenda
+and the 20:00 digest only if someone forwards them, and asks for changes by
+telling a Brotea human who retypes them into a topic. The owner chose
+WhatsApp, and chose a service of the factory's own (option B) over a Claude
+Code channel: a channel needs a live session with the factory's permissions,
+one session per channel, no history, and a research-preview flag. A customer
+should talk to a service that can only do what its tools allow.
+
+**Done when:**
+- `whatsapp/` exists beside `bot/` and `orchestrator/`: Twilio webhook with
+  signature check, contact allowlist by phone, conversation persisted,
+  one turn at a time per phone, the Anthropic tool runner with eight tools
+  over the project's PocketBase, writes only after confirmation, every write
+  an `events` row, a feature request a `features` row plus a Telegram note;
+- F0, prototype: the manager's phone in `whatsapp_contacts`, the Twilio
+  sandbox pointed at `/whatsapp/twilio`, and "leads sin contactar" answered
+  from real data on the manager's phone;
+- F1, writes: a note, a stage change and a logged call land in PocketBase
+  with their events, after the agent asked first;
+- F2, proactive: the agenda and digest jobs gain a WhatsApp path with an
+  approved template, beside the topic;
+- F3, requests: a change asked on WhatsApp reaches `features` as `proposed`,
+  the topic announces it, and the factory ships it;
+- F4, apart: the CRM's `messaging` port gets a live adapter for writing to
+  leads, on a different number from the agent's.
+
+> **Progress 2026-09-04:** the service is built and tested (17 tests: the
+> documented Twilio signature vector, the lead rules against the digest's,
+> the per-phone queue, the HTTP front, config) and its tables are in
+> `schema.sql` and in the database. The read tools were run against
+> `pb-inmobiliaria` from the console transport. Three gates are reported by
+> name, not passed: an `ANTHROPIC_API_KEY` for the service (the factory has
+> none in the environment, only the Claude Code session), a Twilio account
+> with the sandbox joined from the manager's phone, and the public route
+> `wa.brotea.dev` → 127.0.0.1:8790 through the Coolify proxy, which root
+> writes. With those three, F0 is one contact row away.

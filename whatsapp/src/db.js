@@ -1,0 +1,62 @@
+// Data access. The tables this service owns (whatsapp_contacts,
+// whatsapp_messages) live in schema.sql next to the rest of the platform.
+import pg from 'pg';
+
+export function createDb(databaseUrl) {
+  const pool = new pg.Pool({ connectionString: databaseUrl, max: 5 });
+
+  const logEvent = async (eventType, payload) => {
+    await pool.query(
+      "INSERT INTO events (actor, event_type, payload) VALUES ('whatsapp', $1, $2)",
+      [eventType, JSON.stringify(payload)],
+    );
+  };
+
+  /** The contact behind a phone, with the project it is allowed to talk to. */
+  const findContact = async (phone) => {
+    const { rows } = await pool.query(
+      `SELECT c.id, c.phone, c.display_name, c.role, c.locale, c.project_id,
+              p.slug AS project_slug, p.name AS project_name
+         FROM whatsapp_contacts c JOIN projects p ON p.id = c.project_id
+        WHERE c.phone = $1 AND c.is_active`,
+      [phone],
+    );
+    return rows[0] ?? null;
+  };
+
+  const loadHistory = async (contactId, turns) => {
+    const { rows } = await pool.query(
+      `SELECT role, content FROM whatsapp_messages
+        WHERE contact_id = $1 ORDER BY id DESC LIMIT $2`,
+      [contactId, turns],
+    );
+    return rows.reverse();
+  };
+
+  const saveMessage = async (contactId, role, content, providerMessageId = null) => {
+    await pool.query(
+      `INSERT INTO whatsapp_messages (contact_id, role, content, provider_message_id)
+       VALUES ($1, $2, $3, $4)`,
+      [contactId, role, content, providerMessageId],
+    );
+  };
+
+  const createFeature = async (projectId, title, description) => {
+    const { rows } = await pool.query(
+      `INSERT INTO features (project_id, title, description, status)
+       VALUES ($1, $2, $3, 'proposed') RETURNING id`,
+      [projectId, title, description],
+    );
+    return rows[0].id;
+  };
+
+  const topicFor = async (projectId) => {
+    const { rows } = await pool.query(
+      'SELECT topic_id FROM topics WHERE project_id = $1 LIMIT 1',
+      [projectId],
+    );
+    return rows[0]?.topic_id ?? null;
+  };
+
+  return { pool, logEvent, findContact, loadHistory, saveMessage, createFeature, topicFor, end: () => pool.end() };
+}

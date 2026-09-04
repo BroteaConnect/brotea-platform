@@ -1,0 +1,38 @@
+// Environment validation. Fails fast: a service that boots without its
+// credentials answers nothing and looks alive to systemd.
+const required = ['DATABASE_URL'];
+
+const PROVIDERS = new Set(['twilio', 'console']);
+
+export function loadConfig(env = process.env) {
+  const missing = required.filter((k) => !env[k]);
+  const provider = env.WHATSAPP_PROVIDER || 'twilio';
+  if (!PROVIDERS.has(provider)) {
+    throw new Error(`WHATSAPP_PROVIDER must be one of ${[...PROVIDERS].join(', ')}, got "${provider}"`);
+  }
+  if (provider === 'twilio') {
+    for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM', 'PUBLIC_URL']) {
+      if (!env[k]) missing.push(k);
+    }
+  }
+  if (missing.length) throw new Error(`Missing env: ${missing.join(', ')}`);
+  return {
+    databaseUrl: env.DATABASE_URL,
+    provider,
+    port: Number(env.PORT || 8790),
+    // The URL Twilio was told to call. Signatures are computed over it, so it
+    // comes from config and never from the Host header a proxy may rewrite.
+    publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),
+    twilio: {
+      accountSid: env.TWILIO_ACCOUNT_SID,
+      authToken: env.TWILIO_AUTH_TOKEN,
+      // e.g. whatsapp:+14155238886 (the sandbox number) or the agency's own
+      from: env.TWILIO_WHATSAPP_FROM,
+    },
+    model: env.WHATSAPP_MODEL || 'claude-opus-5',
+    // Turns of history replayed per request. WhatsApp threads are long-lived;
+    // the whole thread is not the context, the recent part is.
+    historyTurns: Number(env.WHATSAPP_HISTORY_TURNS || 30),
+    maxIterations: Number(env.WHATSAPP_MAX_ITERATIONS || 8),
+  };
+}

@@ -1,0 +1,21 @@
+# systemd unit for the Brotea WhatsApp front door.
+# Install:
+#   sudo cp /home/ubuntu/brotea/whatsapp/brotea-whatsapp.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now brotea-whatsapp
+# Env: /etc/brotea/whatsapp.env (root 0600) — see whatsapp/README.md.
+[Unit]
+Description=Brotea WhatsApp front door (Twilio webhook + Claude agent)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+Environment=HOME=/home/ubuntu
+WorkingDirectory=/home/ubuntu/brotea/whatsapp
+EnvironmentFile=/etc/brotea/whatsapp.env
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
