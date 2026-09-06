@@ -150,6 +150,10 @@ kept the old container serving instead of promoting a broken one.
   <slug> <domain> <app-uuid> reads the repo's brotea.json, provisions
   Umami/GlitchTip, sets build-time envs and ensures a Kuma monitor
   (scripts/kuma-monitor.mjs). The deploy skill runs it on every deploy.
+  **Never run it concurrently for one project, nor twice in a row**: two
+  overlapping runs crash-looped pb-inmobiliaria for three hours on
+  2026-09-06 (event `estate.incident`; a headless implement job raced a
+  build-out). Check `events` for a `job.started` in the last 30 min first.
 - Build packs: the whole fleet (11 apps + requirements-api) builds via
   multi-stage Dockerfile since 2026-07-29 — nixpacks retired (images were
   1–1.8 GB and deploys ~100 s; now 92–325 MB and ~22 s). When converting an
