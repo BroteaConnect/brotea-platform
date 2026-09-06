@@ -985,3 +985,14 @@ should talk to a service that can only do what its tools allow.
 > with a Let's Encrypt certificate against a probe on 10.0.0.1:8790. One
 > gate left for F0: the Twilio account and the sandbox joined from the
 > manager's phone, then the Twilio block of `/etc/brotea/whatsapp.env`.
+
+> **Progress 2026-09-06, F0 closed:** the owner supplied the live Twilio
+> account. `+15554760953` is an approved WhatsApp sender (ONLINE); its
+> inbound webhook was set through the Senders API to
+> `https://wa.brotea.dev/whatsapp/twilio`; the service runs as
+> `brotea-whatsapp` (enabled, bound to docker0). First real exchange: a
+> message from the manager's phone reached the webhook, the agent answered
+> with the unattended leads (815 characters), and Twilio reports the reply
+> as read. The manager's number is the one active contact. The test
+> credentials handed over first returned Twilio's 20008 on everything: the
+> live pair is the one on the console's front page. Next: F1.
