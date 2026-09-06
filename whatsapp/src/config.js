@@ -20,6 +20,10 @@ export function loadConfig(env = process.env) {
     databaseUrl: env.DATABASE_URL,
     provider,
     port: Number(env.PORT || 8790),
+    // Where to bind. Loopback by default; the Coolify proxy reaches the host
+    // as host.docker.internal = the docker0 address (10.0.0.1 here), so the
+    // service binds there in production. Never 0.0.0.0: the box has a public IP.
+    listenHost: env.LISTEN_HOST || '127.0.0.1',
     // The URL Twilio was told to call. Signatures are computed over it, so it
     // comes from config and never from the Host header a proxy may rewrite.
     publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),

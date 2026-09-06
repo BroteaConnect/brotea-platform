@@ -77,6 +77,7 @@ console):
 | `TWILIO_WHATSAPP_FROM` | `whatsapp:+14155238886` for the sandbox, the agency's sender in production |
 | `PUBLIC_URL` | the origin Twilio calls, e.g. `https://wa.brotea.dev`; signatures are computed over it |
 | `PORT` | default 8790 |
+| `LISTEN_HOST` | default `127.0.0.1`; `10.0.0.1` (docker0) in production so the Coolify proxy reaches it |
 | `WHATSAPP_MODEL` | default `claude-opus-5` |
 
 PocketBase credentials come from `~/.config/brotea/pb-<slug>.env`, the same
@@ -101,10 +102,12 @@ values ('+34600000000', 14, 'Ana', 'es');
    starts (the 09:00 agenda, the 20:00 digest). Replies inside 24 h of the
    manager's last message need no template.
 
-The service listens on localhost only. The public URL comes from the Coolify
-proxy: a dynamic Traefik file under `/data/coolify/proxy/dynamic/` routing
-`wa.brotea.dev` to `host.docker.internal:8790` (root writes it; a DNS record
-for the host is needed too).
+The public URL comes from the Coolify proxy (Traefik): `proxy/wa.brotea.dev.yaml`
+is the dynamic file, copied by root to `/data/coolify/proxy/dynamic/`, which
+Traefik watches. It routes `wa.brotea.dev` to `host.docker.internal:8790`;
+inside the proxy that name is the host's docker0 address (10.0.0.1), so the
+service runs with `LISTEN_HOST=10.0.0.1`. `*.brotea.dev` already points at
+the box, and the certificate is issued by the proxy's `letsencrypt` resolver.
 
 Persistent: `brotea-whatsapp.service`, env from `/etc/brotea/whatsapp.env`,
 logs via `journalctl -u brotea-whatsapp`. Do NOT put tokens or any credentials
