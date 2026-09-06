@@ -963,3 +963,16 @@ should talk to a service that can only do what its tools allow.
 > with the sandbox joined from the manager's phone, and the public route
 > `wa.brotea.dev` → 127.0.0.1:8790 through the Coolify proxy, which root
 > writes. With those three, F0 is one contact row away.
+
+> **Progress 2026-09-06:** the owner supplied the service's API key;
+> `/etc/brotea/whatsapp.env` exists (root 0600) with the Twilio block left
+> commented, and the unit is installed but not enabled. First real turn
+> through the console transport against `pb-inmobiliaria`: "¿qué leads tengo
+> sin contactar?" answered with the ten unattended leads, most abandoned
+> first, days and priority included, and the offer to log a call or a note.
+> The console used to exit on stdin close before the reply came back; it
+> drains now. The confirm-then-write turn was not exercised in this session
+> (the run was refused by the session's command classifier); F1 keeps it.
+> The console contact `+34600000001` is deactivated after each use: an
+> allowlisted number nobody owns is a door. Still open: the Twilio sandbox
+> and the public route.

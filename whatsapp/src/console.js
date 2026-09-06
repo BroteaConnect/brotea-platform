@@ -18,11 +18,15 @@ const handler = createHandler({ config, db, agents: createAgentRouter(config, db
 const transport = createConsoleTransport();
 
 const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: `${phone}> ` });
+// Piped input closes stdin before the first reply is back; exiting on close
+// would kill the turn in flight. Drain what was queued, then leave.
+let pending = Promise.resolve();
 rl.prompt();
-rl.on('line', async (line) => {
+rl.on('line', (line) => {
   if (!line.trim()) return rl.prompt();
-  await handler.handle({ from: phone, text: line, providerMessageId: null, hasMedia: false }, transport)
-    .catch((e) => console.error(`error: ${e.message}`));
-  rl.prompt();
+  pending = handler.handle({ from: phone, text: line, providerMessageId: null, hasMedia: false }, transport)
+    .catch((e) => console.error(`error: ${e.message}`))
+    .then(() => rl.prompt());
+  return pending;
 });
-rl.on('close', async () => { await db.end(); process.exit(0); });
+rl.on('close', async () => { await pending; await db.end(); process.exit(0); });
