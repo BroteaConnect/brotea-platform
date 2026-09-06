@@ -1,0 +1,27 @@
+# Traefik dynamic configuration for the WhatsApp front door.
+# Install (root):  cp whatsapp/proxy/wa.brotea.dev.yaml /data/coolify/proxy/dynamic/
+# The Coolify proxy watches that directory; no restart needed.
+http:
+  routers:
+    brotea-whatsapp-https:
+      rule: Host(`wa.brotea.dev`)
+      entryPoints: [https]
+      service: brotea-whatsapp
+      tls:
+        certResolver: letsencrypt
+    brotea-whatsapp-http:
+      rule: Host(`wa.brotea.dev`)
+      entryPoints: [http]
+      middlewares: [brotea-whatsapp-redirect]
+      service: brotea-whatsapp
+  middlewares:
+    brotea-whatsapp-redirect:
+      redirectScheme:
+        scheme: https
+        permanent: true
+  services:
+    brotea-whatsapp:
+      loadBalancer:
+        servers:
+          # host.docker.internal resolves to docker0 (10.0.0.1) inside the proxy.
+          - url: http://host.docker.internal:8790

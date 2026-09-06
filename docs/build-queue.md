@@ -976,3 +976,12 @@ should talk to a service that can only do what its tools allow.
 > The console contact `+34600000001` is deactivated after each use: an
 > allowlisted number nobody owns is a door. Still open: the Twilio sandbox
 > and the public route.
+
+> **Progress 2026-09-06, later:** the public route is up. `*.brotea.dev`
+> already resolves to the box; `whatsapp/proxy/wa.brotea.dev.yaml` is in
+> `/data/coolify/proxy/dynamic/`, the proxy reaches the host as
+> `host.docker.internal` = docker0 (10.0.0.1), the service gained
+> `LISTEN_HOST` for it, and `https://wa.brotea.dev/healthz` answered 200
+> with a Let's Encrypt certificate against a probe on 10.0.0.1:8790. One
+> gate left for F0: the Twilio account and the sandbox joined from the
+> manager's phone, then the Twilio block of `/etc/brotea/whatsapp.env`.

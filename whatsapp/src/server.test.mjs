@@ -61,4 +61,6 @@ test('config fails fast and names what is missing', () => {
   const c = loadConfig({ DATABASE_URL: 'x', WHATSAPP_PROVIDER: 'console' });
   assert.equal(c.model, 'claude-opus-5');
   assert.equal(c.port, 8790);
+  assert.equal(c.listenHost, '127.0.0.1');
+  assert.equal(loadConfig({ DATABASE_URL: 'x', WHATSAPP_PROVIDER: 'console', LISTEN_HOST: '10.0.0.1' }).listenHost, '10.0.0.1');
 });

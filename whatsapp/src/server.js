@@ -51,7 +51,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const transport = createTwilioTransport(config.twilio);
   const app = buildApp(config, { db, agents, transport });
   createServer((req, res) => app(req, res).catch((e) => { console.error(e); res.writeHead(500); res.end(); }))
-    .listen(config.port, '127.0.0.1', () => console.log(`brotea-whatsapp listening on 127.0.0.1:${config.port}${WEBHOOK_PATH}`));
+    .listen(config.port, config.listenHost, () => console.log(`brotea-whatsapp listening on ${config.listenHost}:${config.port}${WEBHOOK_PATH}`));
 }
 
 /** One Anthropic client for the process; the PocketBase client arrives with the contact. */
