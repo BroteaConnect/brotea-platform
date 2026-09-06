@@ -63,8 +63,14 @@ Each gate is an assertion plus the command that settles it. Scripts print one
 - G9 `lead.stage_changed` with `leads.etapa` equal to `to`
 
 ### E1 — data model
-`node scripts/estate-gates/e1.mjs`
-- new collections and fields present with their rules; `pb-schema.mjs` twice ⇒ same summary, no dropped rule; CRM `node --test` green
+`node scripts/estate-gates/e1.mjs` (`--no-apply` skips G2 on an instance that must not be written to)
+- G1 `pb/schema.json` on origin/main declares `visitas`, `plantillas`, `campanas`, `envios` and the new fields on `leads`, `propietarios`, `actividades` with exact select values and relation targets; every relation targets an earlier collection; every new `access` block names all five actions; `envios.delete` compiles to null; `users` untouched
+- G2 `pb-schema.mjs` applied twice from origin/main: `SCHEMA OK` both times, no deferred relation, run 2 = run 1, nothing that existed before was dropped or nulled
+- G3 the live instance carries every field of the model, exact select values, relations resolved
+- G4 every collection's five live API rules equal the file's (compiled through `access.mjs`); `users.createRule` null live
+- G5 CRM `src/crm/api.ts` on origin/main declares every new type and field on its owner; `canal_preferido` is `CanalMensaje`, not `Canal`
+- G6 CRM unit tests green on origin/main
+- G7 landing `locales.test` green on origin/main
 
 ### E2 — CRM UX
 `node scripts/estate-gates/e2.mjs`

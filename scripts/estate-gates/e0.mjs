@@ -84,8 +84,14 @@ if (selected(argv, 'G6')) {
 }
 
 // G7–G9 need PocketBase; reuse the client from G2 or open one.
-const needsPb = ['G7', 'G8', 'G9'].some((g) => selected(argv, g));
-if (needsPb && !pb) { try { pb = await pocketbase(); } catch (e) { fail('G7', e.message); } }
+// A PocketBase that does not answer fails every gate that needs it, one line
+// each: the first E0 verification printed one FAIL for G7 and then said nothing
+// about G8 and G9, and a gate that is skipped in silence is a gate that reads
+// as passed to anyone counting the lines.
+const PB_GATES = ['G7', 'G8', 'G9'].filter((g) => selected(argv, g));
+if (PB_GATES.length && !pb) {
+  try { pb = await pocketbase(); } catch (e) { for (const g of PB_GATES) fail(g, `not verifiable: ${e.message}`); }
+}
 
 const latest = (type) => sql(`select payload->>'lead_id', payload->>'activity_id', payload->>'to', created_at
   from events where actor='whatsapp' and event_type='${type}' and payload->>'via'='whatsapp' order by id desc limit 1`)[0];
