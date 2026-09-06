@@ -967,8 +967,8 @@ should talk to a service that can only do what its tools allow.
 > **Progress 2026-09-06:** the owner supplied the service's API key;
 > `/etc/brotea/whatsapp.env` exists (root 0600) with the Twilio block left
 > commented, and the unit is installed but not enabled. First real turn
-> through the console transport against `pb-inmobiliaria`: "¿qué leads tengo
-> sin contactar?" answered with the ten unattended leads, most abandoned
+> through the console transport against `pb-inmobiliaria`: asked which leads
+> were still uncontacted, it answered with the ten unattended leads, most abandoned
 > first, days and priority included, and the offer to log a call or a note.
 > The console used to exit on stdin close before the reply came back; it
 > drains now. The confirm-then-write turn was not exercised in this session
