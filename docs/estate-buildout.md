@@ -70,6 +70,29 @@ closes the one thing T15 left open: a confirmed write from the manager's phone.
   exist with `via = whatsapp`, and each has a matching `actividades` row or
   `leads.etapa` value in PocketBase (the F1 gate, G7–G9).
 
+> **Progress 2026-09-06:** E0 ✔ — `e0.mjs` passes 11/11 against merged main
+> and the deployed apps. Both apps were redeployed at `origin/main` (landing
+> `4fa3574`, CRM `1bc2d73`; deployments 61/62), and the three F1 writes
+> happened from the manager's phone on the lead "Prueba E2E": a note
+> (`u0p70m44d6ab9ds`, 13:37 UTC), a logged call that moved
+> `ultimo_contacto`, and a stage change to `contactado` — each proved by its
+> `events` row *and* the PocketBase row it names (platform PR
+> [#96](https://github.com/BroteaConnect/brotea-platform/pull/96) shipped the
+> gate; feature 70). Gate evidence: `PASS  E0: 11/11 assertions` at 17:26
+> UTC. Incident recorded as `estate.incident`: `pb-inmobiliaria` crash-looped
+> 14:30–17:26 UTC (SIGKILL two seconds after every start, no OOM, no docker
+> kill event) after two concurrent `provision-services` runs — a headless
+> `implement-70` job raced this build-out because feature 70 had been inserted
+> as `approved`, the platform orchestrator's trigger. The container was
+> recreated from its own inspect data; the old one is kept as `-crashed`.
+> Rules carried forward: estate `features` rows are inserted as
+> `implementing`; `provision-services` never runs for this project while
+> another session might (check `events` for a `job.started` in the last 30
+> minutes) and never twice in a row; E1 applies the schema with
+> `pb-schema.mjs` only, no `pb-hooks` or `auth-provision`. Gap noted: the
+> writes are confirm-first in the prompt; the confirmation step itself is
+> still unmeasured (a gate for E4).
+
 ### E1 — The data model the automations stand on
 
 **Why:** eight of the eleven automations need visits as data or a responsible

@@ -997,6 +997,15 @@ should talk to a service that can only do what its tools allow.
 > credentials handed over first returned Twilio's 20008 on everything: the
 > live pair is the one on the console's front page. Next: F1.
 
+> **Progress 2026-09-06, F1 closed:** proved by `scripts/estate-gates/e0.mjs`
+> G7–G9 against merged main and the deployed apps. From the manager's phone,
+> on the lead "Prueba E2E": a note, a logged call (`ultimo_contacto` moved)
+> and a stage change to `contactado`, each with its `events` row
+> (`lead.note_added`, `lead.contact_logged`, `lead.stage_changed`,
+> `via = whatsapp`) and the PocketBase row it names. This work now lives in
+> `docs/estate-buildout.md`, the estate agency's plan: F2 and F4 continue
+> there as E4/E5, and F3 as E6.
+
 ## T16 — The estate agency gets a team (2026-09-06)
 
 **Why:** T15 put the manager on WhatsApp. What the owner asked for next is
@@ -1022,4 +1031,14 @@ gates, a verifier that only measures, and specialists (docs/factory-contract.md
 > both apps serve a commit behind `origin/main` (T14's catalog sync merged
 > and never deployed — `deployed_behind`, as predicted), and the logged
 > call and the stage change have not happened yet. E0's work is those three.
+
+> **Progress 2026-09-06, later:** E0 closed, `e0.mjs` 11/11 against merged
+> main and the deployed apps (landing `4fa3574`, CRM `1bc2d73`); T15's F1 is
+> among the eleven. One incident on the way, recorded as `estate.incident`:
+> `pb-inmobiliaria` crash-looped 14:30–17:26 UTC after two concurrent
+> `provision-services` runs, because feature 70 had been inserted as
+> `approved` — the platform orchestrator's trigger — and a headless
+> `implement-70` job raced the build-out. Estate `features` rows are inserted
+> as `implementing` from now on, and `provision-services` never runs for a
+> project while another session might, and never twice in a row.
 
