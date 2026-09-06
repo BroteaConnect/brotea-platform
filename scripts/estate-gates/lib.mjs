@@ -1,0 +1,118 @@
+// lib.mjs — what every estate gate needs: the platform DB, the project's
+// PocketBase, the deployed apps, and one way to print an assertion.
+//
+// Credentials are read the way the rest of the factory reads them
+// (`scripts/db.sh` for DATABASE_URL, `~/.config/brotea/pb-<slug>.env` for
+// PocketBase, `/etc/brotea/whatsapp.env` through `sudo -n node --env-file`).
+// Nothing from them is ever printed.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { superuserToken, authFailure } from '../lib/pb-auth.mjs';
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const PROJECT_ID = 14;
+export const SLUG = 'inmobiliaria';
+export const APPS = {
+  landing: { repo: join(ROOT, 'projects', 'inmobiliaria'), url: 'https://inmobiliaria.brotea.dev' },
+  crm: { repo: join(ROOT, 'projects', 'inmobiliaria-crm'), url: 'https://crm-inmobiliaria.brotea.dev' },
+};
+
+// -- reporting ---------------------------------------------------------------
+const results = [];
+export const pass = (id, msg) => { results.push(true); console.log(`PASS  [${id}] ${msg}`); };
+export const fail = (id, msg) => { results.push(false); console.log(`FAIL  [${id}] ${msg}`); };
+export const check = (id, ok, okMsg, failMsg = okMsg) => (ok ? pass(id, okMsg) : fail(id, failMsg));
+export function summary(phase) {
+  const ok = results.filter(Boolean).length;
+  console.log(`${ok === results.length ? 'PASS' : 'FAIL'}  ${phase}: ${ok}/${results.length} assertions`);
+  process.exit(ok === results.length ? 0 : 1);
+}
+/** Only the gates named in --only run; the rest are skipped in silence. */
+export function selected(argv, id) {
+  const i = argv.indexOf('--only');
+  if (i < 0) return true;
+  return argv[i + 1].split(',').map((s) => s.trim()).includes(String(id).replace(/^G/, ''));
+}
+/** Mask anything that looks like a phone number before it reaches a report. */
+export const mask = (s) => String(s).replace(/\+?\d[\d\s]{7,}\d/g, '+…');
+
+// -- platform DB -------------------------------------------------------------
+/** Rows as arrays of strings, tab separated; the URL never leaves db.sh. */
+export function sql(query) {
+  const out = execFileSync(join(ROOT, 'scripts', 'db.sh'), ['-Aqt', '-F', '\t', '-c', query], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return out.split('\n').filter(Boolean).map((l) => l.split('\t'));
+}
+export const one = (query) => sql(query)[0]?.[0] ?? null;
+
+// -- PocketBase --------------------------------------------------------------
+export function pbCredentials(slug = SLUG) {
+  const f = join(homedir(), '.config', 'brotea', `pb-${slug}.env`);
+  if (!existsSync(f)) return null;
+  const creds = readFileSync(f, 'utf8');
+  const pick = (k) => (creds.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1];
+  return { url: String(pick('PB_URL') || '').replace(/\/+$/, ''), email: pick('PB_ADMIN_EMAIL'), password: pick('PB_ADMIN_PASS') };
+}
+export async function pocketbase(slug = SLUG) {
+  const creds = pbCredentials(slug);
+  if (!creds) throw new Error(`no credentials file for pb-${slug}`);
+  const { token, status } = await superuserToken(creds);
+  if (!token) throw new Error(`PocketBase ${slug}: ${authFailure(status)}`);
+  const call = async (path) => {
+    const r = await fetch(`${creds.url}${path}`, { headers: { Authorization: token }, signal: AbortSignal.timeout(20_000) });
+    const text = await r.text();
+    if (r.status >= 300) throw new Error(`PocketBase ${path} → ${r.status} ${text.slice(0, 120)}`);
+    return text ? JSON.parse(text) : null;
+  };
+  return {
+    url: creds.url,
+    collections: async () => (await call('/api/collections?perPage=100')).items,
+    getOne: (collection, id) => call(`/api/collections/${collection}/records/${id}`),
+    list: async (collection, filter = '', perPage = 50) => {
+      const qs = new URLSearchParams({ perPage: String(perPage) });
+      if (filter) qs.set('filter', filter);
+      return (await call(`/api/collections/${collection}/records?${qs}`)).items;
+    },
+  };
+}
+export const pbQuote = (s) => `'${String(s).replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
+
+// -- deployed apps -----------------------------------------------------------
+export async function fetchStatus(url) {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(20_000), redirect: 'manual' });
+    return { status: r.status, text: await r.text().catch(() => '') };
+  } catch (e) {
+    return { status: 0, text: e.cause?.code || e.message };
+  }
+}
+/** origin/main of a project checkout, fetched first so the comparison is live. */
+export function originMain(repo) {
+  spawnSync('git', ['-C', repo, 'fetch', '-q', 'origin', 'main'], { stdio: 'ignore' });
+  return spawnSync('git', ['-C', repo, 'rev-parse', 'origin/main'], { encoding: 'utf8' }).stdout.trim();
+}
+export async function deployedEquals(app) {
+  const { status, text } = await fetchStatus(`${app.url}/version.json`);
+  if (status !== 200) return { ok: false, why: `version.json → ${status}` };
+  let commit = '';
+  try { commit = JSON.parse(text).commit || ''; } catch { return { ok: false, why: 'version.json is not JSON' }; }
+  const main = originMain(app.repo);
+  return { ok: commit === main, why: `deployed ${commit.slice(0, 12)} vs origin/main ${main.slice(0, 12)}` };
+}
+
+// -- the WhatsApp service's own environment -----------------------------------
+/**
+ * Runs a snippet with /etc/brotea/whatsapp.env loaded, as root, and returns
+ * its stdout. The snippet must print only what a report may contain.
+ */
+export function withWhatsappEnv(snippet) {
+  const r = spawnSync('sudo', ['-n', 'node', '--env-file=/etc/brotea/whatsapp.env', '-e', snippet], {
+    encoding: 'utf8', timeout: 60_000,
+  });
+  if (r.status !== 0) return { ok: false, out: (r.stderr || r.stdout || '').split('\n')[0] };
+  return { ok: true, out: r.stdout.trim() };
+}

@@ -1,0 +1,212 @@
+# Estate agency — build-out plan (2026-09-06)
+
+Project 14, slug `inmobiliaria`. Two repos, three Coolify apps, one PocketBase:
+
+| Piece | Repo | Deployed |
+|---|---|---|
+| Public site (Astro, `landing` brick) | `BroteaConnect/inmobiliaria` | https://inmobiliaria.brotea.dev |
+| CRM (React SPA) | `BroteaConnect/inmobiliaria-crm` | https://crm-inmobiliaria.brotea.dev |
+| PocketBase (`leads`, `propiedades`, `propietarios`, `actividades`, `settings`) | schema in the landing repo, `pb/schema.json` | https://pb-inmobiliaria.brotea.dev |
+| Scheduled jobs (agenda 09:00, digest 20:00) | landing repo, `jobs/` | `scripts/run-jobs.mjs`, hourly cron |
+| WhatsApp front door (the manager's agent) | platform, `whatsapp/` | `brotea-whatsapp.service`, Twilio sender `+15554760953` |
+
+Sources of record, both dated 2026-09-06 and both the owner's: the
+**Cartera Viva** page (what is missing to be functional, eleven automations in
+three waves) and the **Repertorio de Mensajes** page (thirty templates, three
+new collections, fifteen use cases, three deliveries). This plan is those two
+pages turned into phases with runnable gates. Where this document and a page
+disagree, the page is the intent and this document is the contract.
+
+## Decisions taken (2026-09-06, owner)
+
+1. **The public site is refactored in parallel with the CRM.** Different
+   repositories, different apps; the orchestrator may run E3 beside E1/E2.
+2. **The CRM's UX pass comes before its new screens.** Templates, campaigns
+   and visits are born under the conventions E2 fixes, not retrofitted.
+3. **No real campaign to leads without two things:** the consent campaign
+   (CU-15) has run, and the owner has said yes in the project topic (331).
+   Everything else in this plan is autonomous.
+4. **Campaigns wait for a second Twilio sender.** Until it exists, campaign
+   paths are exercised against a test lead through the current number. A
+   campaign that lowers the number's quality must never mute the manager's
+   assistant.
+
+---
+
+## 0. What exists (baseline, 2026-09-06)
+
+- 228 leads (215 `nutriendo`, imported with free-text `criterios`; 12 with
+  consent), 265 properties (12 published, 253 drafts, 262 with an owner),
+  38 activities in total.
+- The manager's agent answers on WhatsApp with eight tools
+  (`whatsapp/src/tools.js`); writes are confirm-first in the prompt and
+  unverified in production (T15 F1 open).
+- Email goes out through the chassis (`api.brotea.dev/send-email`, Brevo) and
+  delivery comes back by webhook into `actividades.estado_envio`.
+- The CRM declares integration ports (`messaging`, `drafting`, `campaigns`,
+  `reports`, `maps`) whose `live` adapters return `null`.
+- Design engineering: the fleet measured 14 hardcoded curves in each of the
+  two apps on 2026-09-03 (`docs/design-engineering.md`, T14).
+
+---
+
+## Phases
+
+Gate scripts live in `scripts/estate-gates/<phase>.mjs` and print one
+`PASS`/`FAIL` line per assertion. A phase is done when its script exits 0
+against **merged main and the deployed apps**, never against a worktree.
+
+### E0 — Baseline and the first real write
+
+**Why:** a plan whose gates cannot run is a wish. E0 writes the gate runner and
+closes the one thing T15 left open: a confirmed write from the manager's phone.
+
+**Done when:**
+- `node scripts/estate-gates/e0.mjs` passes: both apps answer 200 and their
+  `/version.json` equals `origin/main`; PocketBase answers with the five
+  baseline collections; `brotea-whatsapp` is active, the sender is `ONLINE`
+  with the webhook on `wa.brotea.dev`; at least one `whatsapp.replied` event.
+- Events `lead.note_added`, `lead.contact_logged` and `lead.stage_changed`
+  exist with `via = whatsapp`, and each has a matching `actividades` row or
+  `leads.etapa` value in PocketBase (the F1 gate, G7–G9).
+
+### E1 — The data model the automations stand on
+
+**Why:** eight of the eleven automations need visits as data or a responsible
+agent per lead, and every campaign needs consent and a preferred channel.
+
+**Done when:**
+- `pb/schema.json` in the landing repo declares: `visitas` (lead, propiedad,
+  agente, cuando, resultado, notas); `leads.asignado` (relation to users),
+  `leads.canal_preferido` (email|whatsapp), `leads.idioma` (es|en);
+  `propietarios.email` kept, `propietarios.consentimiento`; `plantillas`,
+  `campanas`, `envios` as the Repertorio's model; `actividades.campana`.
+- `node scripts/pb-schema.mjs inmobiliaria` applied twice prints the same
+  summary and drops no field and no rule (`e1.mjs` snapshots rules before
+  and after, as `f0.mjs` does for the social model).
+- The CRM's `api.ts` types cover every new field; `node --test` in the CRM
+  passes; the landing's `locales.test` passes.
+
+### E2 — The CRM feels finished (`crm-ux`)
+
+**Why:** the CRM is what agents use eight hours a day, and it was measured
+with 14 hardcoded curves and no motion vocabulary. New screens must inherit
+conventions, not invent them.
+
+**Done when:**
+- Kanban, Propiedades, Importar, Ajustes and Login pass the `quick` review of
+  `make-interfaces-feel-better` with zero `HIGH` (the report is in the PR).
+- `node scripts/measure-fleet.mjs --slug inmobiliaria-crm` reports
+  `transition_all = 0`, `motion_hardcoded = 0`, `motion_unreduced = 0`,
+  `copy_dashes = 0`.
+- No hex, no `cubic-bezier(`, no bare `ms` in `src/**/*.css` (the gate greps).
+- Both locales render every screen (`locales.test.mjs`), and the PR carries
+  before/after screenshots of each screen at 390px and 1280px.
+- Deployed: `/version.json` on crm-inmobiliaria.brotea.dev equals the merge.
+
+### E3 — The public site earns its visitors (`landing-refactor`, parallel)
+
+**Why:** the site is the top of the funnel and every lead's first impression.
+It predates the `landing` brick 2.0 and has no indexable property page.
+
+**Done when:**
+- `docs/design-read.md` exists in the landing repo (the Design Read from
+  `design-taste-frontend`), and the pre-flight in the PR has no open box.
+- Each published property has its own route (`/[lang]/propiedad/<id>`) with
+  title, description, gallery, price, `og:` tags and JSON-LD `RealEstateListing`.
+- The catalog filters by town, price range and rooms without a reload; the
+  lead form and the wa.me links still post/open (the F3 form gate in CI).
+- `astro check` and `astro build` pass; both languages render every route.
+- Lighthouse mobile on the home and one property page: performance ≥ 90,
+  accessibility ≥ 90 (the gate runs the vendored puppeteer with Lighthouse
+  or records "not runnable" by name).
+- Deployed and `/version.json` equals the merge.
+
+### E4 — Wave 1 of Cartera Viva
+
+**Why:** these eight turn the data that already exists into work every morning.
+
+**Done when, each as its own `features` row and PR:**
+- One WhatsApp contact per agent, `leads.asignado` set on creation and
+  editable in the CRM; the agent's tools filter by the caller's leads when
+  asked "mis leads".
+- Visits as data: create from the CRM and from the bot; `visita.confirmacion`
+  goes out; the 09:00 agenda lists today's visits.
+- An unknown sender who is not an agent becomes a lead with `origen =
+  whatsapp` and a consent request, and the responsible agent is told.
+- Voice notes: an inbound audio is transcribed and handled as text.
+- The matcher job: criteria normalised to `zona`, `precio_max`,
+  `habitaciones`; a published property produces the shortlist message to the
+  responsible agent; a "sí" sends `propiedad.encaja` and logs the contact.
+- New lead in five minutes: a web/QR/WhatsApp lead notifies the on-duty
+  agent with a drafted reply and "1 to send".
+- Visit briefing one hour before, and visit close-out two hours after, with
+  the reply (text or voice) turning into note, stage and next step.
+- `e4.mjs` proves each with a real row: a visit created from the bot exists
+  in `visitas`; a matcher run against the live data returns ≥ 1 candidate
+  for a published property; an inbound from a test number created a lead.
+
+### E5 — The message repository, deliveries 1 and 2
+
+**Why:** the Repertorio. Delivery 1 is individual sends with real tracking;
+delivery 2 is campaigns.
+
+**Done when (delivery 1):**
+- The 30 templates exist as `plantillas` rows in draft, bilingual, with
+  declared variables; Ajustes → Plantillas edits and versions them.
+- The chassis exposes `/send-whatsapp` (free text inside 24 h, Content SID
+  outside) and `/twilio-status` (signed callbacks); `/send-email` and
+  `/brevo-webhook` write `envios`.
+- A WhatsApp template can be submitted to Twilio Content and its approval
+  state read back into the row.
+- "Enviar plantilla" on the lead card and `send_template` in the bot send
+  through the chassis; the activity and the `envios` row reach `entregado`.
+- BAJA/STOP in WhatsApp or the email footer switches consent off and
+  confirms in one line.
+
+**Done when (delivery 2):**
+- `campanas` with saved segments, batch runner (`jobs/campanas.mjs`) that
+  respects cadence and hours, pause/resume.
+- The consent campaign (CU-15) has run against the imported leads, in
+  batches of 30 per day, and answers switch consent on with text and date.
+- A lead's reply is linked to its campaign and the responsible agent is
+  told; visit triggers and the acknowledgement template fire on their events.
+- A campaign report reaches the manager on WhatsApp and the team on Telegram.
+- `e5.mjs` proves: one real send to the test lead reached `entregado` on
+  both channels; a BAJA from the test lead flipped consent; a campaign of
+  one recipient completed with its report.
+
+### E6 — Waves 2 and 3
+
+**Why:** what only makes sense once the first waves have a month of data.
+
+**Done when, each as its own `features` row:**
+- Draft writer: three drafts a week proposed bilingual, published on "sí".
+- Weekly reactivation of dormant leads with the matcher's stock.
+- Monthly owner report (`propietario.informe`), agent-approved.
+- "Nobody answered in two hours" alert.
+- Poster with QR and `origen = cartel` attribution.
+- Friday business summary to the manager.
+- Feature progress returns to the chat that asked (T15 F3).
+- `e6.mjs`: each has produced at least one real row or message.
+
+---
+
+## Team
+
+| Agent | Role | Writes code |
+|---|---|---|
+| `estate-orchestrator` | owns this plan; baseline → dispatch → verify → close | no |
+| `estate-verifier` | runs the gates against merged main and the deployed apps | no |
+| `crm-ux` | the CRM's interface, under the design skills and the chassis adapter | CRM |
+| `landing-refactor` | the public site | landing |
+| `messaging-adapter` | Twilio Content, Messages API, Brevo: request shapes, callbacks, errors | chassis, `whatsapp/` |
+| `analyst` · `implementer` · `reviewer` · `documenter` | per feature, as everywhere in the factory | yes |
+
+## Closing a phase
+
+Append `> **Progress YYYY-MM-DD:** E<n> ✔ — …` with PR links and the decisive
+gate output; `documenter` on the repo that changed; an `events` row
+`estate.phase_completed`; a Spanish note to the project topic (331) saying
+what the manager can now do from the phone, in two lines; the team topic (17)
+gets the phase close. Event first, Telegram last.
