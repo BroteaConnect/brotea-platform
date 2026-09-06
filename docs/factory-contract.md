@@ -55,3 +55,21 @@ a set of changes to a new factory version; instances update by re-running
 `new-factory` over their layout (C2 lockfiles keep per-app provenance
 intact). Other factory types (flutter, api, agent…) add a sibling
 `factory-templates/<type>/` manifest and inherit `_chassis/` as-is.
+
+## Teams
+
+A build-out that spans several repositories gets a team: an orchestrator that
+owns a plan with runnable gates, a verifier that only measures, and the
+specialists the plan names. The per-feature agents (`analyst`, `implementer`,
+`reviewer`, `documenter`) stay the same everywhere.
+
+| Team | Plan | Orchestrator | Verifier | Specialists |
+|---|---|---|---|---|
+| Platform queue | `docs/build-queue.md` | `coordinator` | (the coordinator runs the gates) | — |
+| Social factory | `docs/social-factory-buildout.md` | `social-orchestrator` | `social-verifier` | `social-adapter`, `social-compliance` |
+| Estate agency (project 14) | `docs/estate-buildout.md` | `estate-orchestrator` | `estate-verifier` | `crm-ux`, `landing-refactor`, `messaging-adapter` |
+
+Gate scripts live under `scripts/<team>-gates/` and print one `PASS`/`FAIL`
+line per assertion; the skill of the same name as the plan holds the loop
+protocol and the gate catalog.
+

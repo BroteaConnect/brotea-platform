@@ -996,3 +996,30 @@ should talk to a service that can only do what its tools allow.
 > as read. The manager's number is the one active contact. The test
 > credentials handed over first returned Twilio's 20008 on everything: the
 > live pair is the one on the console's front page. Next: F1.
+
+## T16 — The estate agency gets a team (2026-09-06)
+
+**Why:** T15 put the manager on WhatsApp. What the owner asked for next is
+two pages long — Cartera Viva (eleven automations) and Repertorio de Mensajes
+(thirty templates, campaigns, tracking) — and spans two repositories, a
+PocketBase, the chassis API, the jobs and the WhatsApp service. That is not a
+feature; it is a build-out, and build-outs get an orchestrator with runnable
+gates, a verifier that only measures, and specialists (docs/factory-contract.md
+→ Teams).
+
+**Done when:**
+- `docs/estate-buildout.md` exists with phases E0…E6, four recorded owner
+  decisions, and a gate script per phase under `scripts/estate-gates/`;
+- `.claude/agents/` carries `estate-orchestrator`, `estate-verifier`, `crm-ux`,
+  `landing-refactor`, `messaging-adapter`; `.claude/skills/estate-buildout`
+  holds the loop and the gate catalog; `/estate-buildout` advances a phase;
+- `node scripts/estate-gates/e0.mjs` runs and reports the baseline honestly.
+
+> **Progress 2026-09-06:** team, plan, skill and `e0.mjs` written. First
+> baseline: 7 of 11. Passing: PocketBase, the service, the sender with its
+> webhook, six replied turns, the health route, and G7 — the manager wrote a
+> note from the phone at 13:37, so one of T15's F1 writes is proved. Failing:
+> both apps serve a commit behind `origin/main` (T14's catalog sync merged
+> and never deployed — `deployed_behind`, as predicted), and the logged
+> call and the stage change have not happened yet. E0's work is those three.
+
