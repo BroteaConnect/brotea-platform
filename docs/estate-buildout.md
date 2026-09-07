@@ -110,6 +110,45 @@ agent per lead, and every campaign needs consent and a preferred channel.
 - The CRM's `api.ts` types cover every new field; `node --test` in the CRM
   passes; the landing's `locales.test` passes.
 
+> **Progress 2026-09-07:** E1 ✔ — the model the automations stand on is
+> merged and live. Landing PR
+> [#35](https://github.com/BroteaConnect/inmobiliaria/pull/35) (`d58717c`)
+> added `visitas`, `plantillas`, `campanas`, `envios`, `leads.asignado`,
+> `leads.canal_preferido`, `leads.idioma`, `propietarios.consentimiento`
+> (+ `consentimiento_en`) and `actividades.campana`, in an order where every
+> relation targets an earlier collection; `envios.delete` compiles to
+> nobody and `users` is untouched (E4 opens `list`/`view` for the agent
+> picker in its own commit). CRM PR
+> [#40](https://github.com/BroteaConnect/inmobiliaria-crm/pull/40)
+> (`77f7e5c`) typed all of it in `src/crm/api.ts`, with `CanalMensaje`
+> kept apart from `Canal`. Platform PR
+> [#98](https://github.com/BroteaConnect/brotea-platform/pull/98) shipped
+> `e1.mjs`, taught `e0.mjs` to print one FAIL per PocketBase gate instead
+> of going quiet, and fixed the `envios.estado` taxonomy in the
+> messaging-adapter agent. Docs: landing
+> [#36](https://github.com/BroteaConnect/inmobiliaria/pull/36), CRM
+> [#41](https://github.com/BroteaConnect/inmobiliaria-crm/pull/41), both
+> redeployed after the merge (landing `ea38dc0`, CRM `7f93fe0`; deployments
+> 67/68) without `provision-services`. `e2.mjs` ships here too; its baseline
+> on the same day read `motion_hardcoded=14`, `copy_dashes=5`, literal
+> durations in `kit.css` and `crm.css`, no review PR.
+> Gate evidence: `PASS  E1: 26/26 assertions` by `estate-verifier` on
+> merged main and the live instance; `pb-schema.mjs` from merged main
+> applied twice printed ten `=` lines and `SCHEMA OK` both times with row
+> counts unchanged (users 3, propietarios 202, propiedades 265, leads 228,
+> actividades 39, settings 6, the four new collections 0); E0 regression
+> `11/11`. Both apps served merged main (`/version.json` = `d58717c` /
+> `77f7e5c`). Second incident recorded as `estate.incident` (17:36–17:39
+> UTC): `pb-hooks.mjs`, run by `provision-services` during the CRM deploy,
+> issued `docker restart` on the Coolify-managed container and Coolify's
+> sentinel fought it until `max_restart_count`; fixed with
+> `GET /applications/<uuid>/start`. Rule carried forward: deploys of this
+> project skip `provision-services` (nothing new to provision) until
+> `pb-hooks.mjs` restarts through the Coolify API. Gap noted: the template key
+> is unique only by a CRM read-before-write, not by the schema; the
+> anonymous web form can technically send `leads.asignado` (accepted in the
+> analysis, to be locked when the form gate can carry it).
+
 ### E2 — The CRM feels finished (`crm-ux`)
 
 **Why:** the CRM is what agents use eight hours a day, and it was measured
