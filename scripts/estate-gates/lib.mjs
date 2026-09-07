@@ -13,11 +13,17 @@ import { fileURLToPath } from 'node:url';
 import { superuserToken, authFailure } from '../lib/pb-auth.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// `projects/` is gitignored and exists only in the factory's main clone. A gate
+// run from a platform feature worktree (brotea-wt-*) still has to read the
+// project clones there, and a symlink is not the answer: `projects/` with the
+// slash ignores a directory, not a link, so the link would get committed. The
+// git common dir names the main clone from any worktree.
+export const FACTORY = dirname(resolve(ROOT, spawnSync('git', ['-C', ROOT, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' }).stdout.trim() || '.git'));
 export const PROJECT_ID = 14;
 export const SLUG = 'inmobiliaria';
 export const APPS = {
-  landing: { repo: join(ROOT, 'projects', 'inmobiliaria'), url: 'https://inmobiliaria.brotea.dev' },
-  crm: { repo: join(ROOT, 'projects', 'inmobiliaria-crm'), url: 'https://crm-inmobiliaria.brotea.dev' },
+  landing: { repo: join(FACTORY, 'projects', 'inmobiliaria'), url: 'https://inmobiliaria.brotea.dev' },
+  crm: { repo: join(FACTORY, 'projects', 'inmobiliaria-crm'), url: 'https://crm-inmobiliaria.brotea.dev' },
 };
 
 // -- reporting ---------------------------------------------------------------

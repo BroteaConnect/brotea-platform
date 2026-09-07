@@ -20,10 +20,13 @@ live in the chassis (`BroteaConnect/brotea-requirements-api`) or in
   `ContentSid` + `ContentVariables` outside it; `StatusCallback` on every
   send; signature validation on every callback (`whatsapp/src/transports/twilio.js`
   already has the documented vector — reuse it, never re-implement).
-- **Status taxonomy** for `envios.estado`: queued → sent → delivered → read,
-  failed with the provider code kept verbatim in `error` and a plain sentence
-  beside it (no WhatsApp on the number, template paused, quality limit, opted
-  out). A state never goes backwards.
+- **Status taxonomy** for `envios.estado`, the Spanish set shared with
+  `actividades.estado_envio`: `registrado → enviado → entregado → abierto →
+  click`; `error` with the provider code kept verbatim in `error_codigo` and a
+  plain sentence in `error_texto` (no WhatsApp on the number, template paused,
+  quality limit, opted out); `simulado` for a send that never left. Provider
+  mapping: `queued→registrado, sent→enviado, delivered→entregado, read→abierto,
+  failed|undelivered→error`. A state never goes backwards.
 - **Brevo**: `/send-email` exists; you add the `envios` write and keep the
   Message-ID discipline that `/brevo-webhook` relies on. Opens are unreliable
   (`memory/email-tracking-limits`): the UI says "opened" only on evidence.
