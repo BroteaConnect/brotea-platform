@@ -166,6 +166,21 @@ conventions, not invent them.
   before/after screenshots of each screen at 390px and 1280px.
 - Deployed: `/version.json` on crm-inmobiliaria.brotea.dev equals the merge.
 
+> **Progress 2026-09-08:** E2 ✔ — the CRM feels finished, in tokens only.
+> CRM PR [#42](https://github.com/BroteaConnect/inmobiliaria-crm/pull/42)
+> (`327ae21`, deployed `ad91331`) polished Kanban, Propiedades, Importar,
+> Ajustes and Login under `make-interfaces-feel-better`, `emil-design-eng`
+> and the chassis adapter: every literal duration in `kit.css` and `crm.css`
+> became a theme token, copy dashes went to zero, and the PR body carries the
+> quick review (HIGH: 0) with 20 before/after screenshots at 390px and
+> 1280px. Gate evidence: `PASS  E2: 6/6 assertions` on 2026-09-09
+> (`transition_all=0, motion_hardcoded=0, motion_unreduced=0, copy_dashes=0`
+> over 33 files; no hex, curve or bare duration outside a token declaration
+> in 8 CSS files; deployed `ad91331` = origin/main). Gap noted: the new
+> screens of E4/E5 (visits, templates, campaigns) will be judged by the same
+> gate; `envio.simulado` is still missing from the CRM locales (E4 closes
+> it with the visits screen).
+
 ### E3 — The public site earns its visitors (`landing-refactor`, parallel)
 
 **Why:** the site is the top of the funnel and every lead's first impression.
