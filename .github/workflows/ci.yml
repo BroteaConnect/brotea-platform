@@ -178,9 +178,11 @@ jobs:
       - name: A composed react app passes its own gate
         run: |
           node cli/brotea.mjs new react-canary --stack react \
-            --features auth,list --dir /tmp/react-canary
+            --features auth,list,ui --dir /tmp/react-canary
           node cli/brotea.mjs quality sync --app /tmp/react-canary
           cd /tmp/react-canary
+          # `ui` declares an npm dependency: the composer must have written it.
+          node -e 'const p = require("./package.json"); if (!p.dependencies["radix-ui"]) { console.error("::error::ui brick did not add radix-ui"); process.exit(1); }'
           npm install --no-audit --no-fund --silent
           npm test
 

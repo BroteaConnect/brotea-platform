@@ -81,6 +81,7 @@ lands both.
 | `stacks` | which stacks this brick supports — a FAMILY name (`astro`) covers every stack in it, a stack name covers only that one |
 | `render` | `"server"` if the brick ships request handlers; it is then refused on a static stack instead of shipping a route that never runs |
 | `template` | the minimum template version this brick needs, e.g. `">=1.1.0"` — for the anchors it wires into and the runtime files it expects. An app scaffolded from an older one is refused rather than half-installed |
+| `dependencies` | the npm packages the brick's installed files import, `{ "<package>": "^x.y.z" }`, merged into the app's `package.json` (a package the app already carries is left at the app's range). The composer does not run npm; it says `npm install` is next, and `npm ci` in the Dockerfile refuses a stale lock. Added 2026-09-11 for `ui` (Radix): the "pinned engine" the rules below always allowed, now with a field that carries it |
 | `env` | keys appended to the app's `.env.example` |
 | `services` | platform services the deploy skill provisions per app |
 | `wire` | per-stack idempotent inserts at base anchors — including nav links |
@@ -137,3 +138,9 @@ reason.
   anchor-free and vanilla so it also drops into projects that predate the
   composer
   (see its `wire.md` for the placeholder step).
+- **ui** `[react]` — the interactive primitives an admin panel hand-rolls
+  wrong the first time: `Dialog`, `Select`, `Menu`, `Popover`, `Tabs`,
+  `Tooltip`, toasts (`UiProvider` + `useToast`). Behaviour from Radix
+  Primitives (its one `dependencies` entry), appearance from the theme tokens
+  only, one anatomy per component. What shadcn gives a Tailwind app, without
+  Tailwind — the decision and the rules are in its `wire.md`.

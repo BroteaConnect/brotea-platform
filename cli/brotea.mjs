@@ -159,8 +159,13 @@ const listThemes = () =>
 // inserting. A dead field is worse than a missing one — `db` declared
 // `provides: ["db", "auth"]`, so the day anyone resolved requirements through
 // it, `db` would have satisfied a requirement for `auth`.
+// `dependencies` (2026-09-11): the npm packages a brick's installed files
+// import, merged into the app's package.json. The rules always allowed "the
+// security-critical engine as a pinned library dependency"; until the `ui`
+// brick (Radix) nothing needed one, so nothing carried it. The composer does
+// not run npm — it says so, and `npm ci` in the Dockerfile refuses a stale lock.
 const MANIFEST_KEYS = new Set([
-  'name', 'version', 'description', 'requires', 'stacks', 'render', 'template', 'env', 'services', 'wire',
+  'name', 'version', 'description', 'requires', 'stacks', 'render', 'template', 'dependencies', 'env', 'services', 'wire',
 ]);
 
 function validateManifest(name, m) {
@@ -184,6 +189,11 @@ function validateManifest(name, m) {
   if (m.template !== undefined) {
     const v = templateVerdict({ need: m.template, have: '999.0.0' });
     if (v.code === 'malformed') fail(v.reason);
+  }
+  if (m.dependencies !== undefined) {
+    const ok = m.dependencies && typeof m.dependencies === 'object' && !Array.isArray(m.dependencies)
+      && Object.entries(m.dependencies).every(([k, v]) => k && typeof v === 'string' && /^[\^~]?\d+\.\d+\.\d+/.test(v));
+    if (!ok) fail(`dependencies must be { "<package>": "<pinned range, e.g. ^1.2.3>" }`);
   }
   for (const e of (m.env || [])) if (!e.key) fail(`env entry without 'key'`);
   for (const s of (m.services || [])) {
@@ -437,14 +447,43 @@ function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
   }
   mergeFeatureI18n(appDir, name);
   const collections = mergeTables(appDir, name, brotea);
+  const dependencies = mergeDependencies(appDir, name, m.dependencies);
   brotea.features[name] = {
     version: m.version,
     ...(installed.length ? { files: installed.sort() } : {}),
+    ...(dependencies.length ? { dependencies: dependencies.sort() } : {}),
     ...(collections.length ? { collections: collections.sort() } : {}),
     ...(m.services && m.services.length
       ? { services: m.services.map((s) => s.name) } : {}),
   };
   log(`+ installed ${name}@${m.version}`);
+}
+
+/**
+ * The npm packages a brick's files import, into the app's package.json.
+ * A package the app already carries (either section) is left at the app's
+ * range: the brick pins an engine, it does not fight the app over versions.
+ * Returns the packages this brick is responsible for, for the lockfile.
+ */
+function mergeDependencies(appDir, name, wanted) {
+  const entries = Object.entries(wanted || {});
+  if (!entries.length) return [];
+  const pkgPath = join(appDir, 'package.json');
+  if (!existsSync(pkgPath)) die(`'${name}' declares npm dependencies but ${appDir} has no package.json`);
+  const pkg = readJson(pkgPath);
+  pkg.dependencies = pkg.dependencies ?? {};
+  const added = [];
+  for (const [dep, range] of entries) {
+    if (pkg.dependencies[dep] || pkg.devDependencies?.[dep]) { log(`= ${dep} already in package.json (left at the app's range)`); continue; }
+    pkg.dependencies[dep] = range;
+    added.push(dep);
+  }
+  if (added.length) {
+    writeJson(pkgPath, pkg);
+    log(`+ package.json: ${added.map((d) => `${d}@${wanted[d]}`).join(', ')}`);
+    log('  next: `npm install` in the app, so package-lock.json moves with it (npm ci refuses a stale lock)');
+  }
+  return entries.map(([dep]) => dep);
 }
 
 // Theme contract (docs/theme-contract.md): a theme must define every semantic
