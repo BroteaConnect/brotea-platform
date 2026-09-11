@@ -71,6 +71,28 @@ export function buildTools(ctx) {
     },
   });
 
+  const listRecentLeads = betaZodTool({
+    name: 'list_recent_leads',
+    // The quoted phrases are what the manager types, so the model matches them. lang-sweep: allow
+    description: 'The latest leads that arrived, newest first, optionally only from one origin (web form, poster, WhatsApp, historical import) or one stage. Use it for "los últimos leads", "qué ha entrado hoy" or "leads nuevos".', // lang-sweep: allow
+    inputSchema: z.object({
+      limit: z.number().int().min(1).max(50).default(10).describe('Max leads to return'),
+      // `leads.origen` is free text in the schema; the values in use are
+      // web, cartel, whatsapp and histórico.
+      origin: z.string().min(1).max(40).optional().describe("Only leads from this origin: 'web', 'cartel', 'whatsapp' or 'histórico'"),
+      stage: z.enum(STAGES).optional(),
+    }),
+    run: async ({ limit, origin, stage }) => {
+      const parts = [];
+      if (origin) parts.push(`origen = ${pbQuote(origin)}`);
+      if (stage) parts.push(`etapa = ${pbQuote(stage)}`);
+      const leads = await pb.list('leads', {
+        filter: parts.join(' && '), sort: '-created', expand: 'propiedad', perPage: limit, max: limit,
+      });
+      return json(leads.slice(0, limit).map(leadView));
+    },
+  });
+
   const searchLeads = betaZodTool({
     name: 'search_leads',
     description: 'Find leads by name, phone or email fragment, optionally by stage. Returns up to 20.',
@@ -193,7 +215,7 @@ export function buildTools(ctx) {
     },
   });
 
-  return [listStaleLeads, searchLeads, getLead, listProperties, addLeadNote, logContact, setLeadStage, requestFeature];
+  return [listStaleLeads, listRecentLeads, searchLeads, getLead, listProperties, addLeadNote, logContact, setLeadStage, requestFeature];
 }
 
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
