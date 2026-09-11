@@ -181,6 +181,23 @@ conventions, not invent them.
 > gate; `envio.simulado` is still missing from the CRM locales (E4 closes
 > it with the visits screen).
 
+> **Addendum 2026-09-11:** the CRM's interactive primitives come from the
+> platform's `ui` brick (Radix Primitives, theme tokens, no Tailwind: the
+> answer to the owner's "can the admin panels use shadcn?"; platform PRs
+> [#103](https://github.com/BroteaConnect/brotea-platform/pull/103),
+> [#104](https://github.com/BroteaConnect/brotea-platform/pull/104),
+> [#105](https://github.com/BroteaConnect/brotea-platform/pull/105); CRM PR
+> [#44](https://github.com/BroteaConnect/inmobiliaria-crm/pull/44), docs
+> [#45](https://github.com/BroteaConnect/inmobiliaria-crm/pull/45), deployed
+> `f67d965`; feature 74). Compositor as `Dialog`, property filters as
+> `Select`, outcomes as toasts, `SidePanel` on the kit's `Sheet` so every
+> overlay shares one layering model — the quick review's HIGH was the native
+> `showModal()` panel painting over the kit's portals. Two review passes,
+> `HIGH: 0` after fixes. E2's gates still hold (`5/6` was G4 reading only the
+> newest reviewed PR; fixed in
+> [#106](https://github.com/BroteaConnect/brotea-platform/pull/106)). The
+> E4/E5 screens are born on the kit, not retrofitted.
+
 ### E3 — The public site earns its visitors (`landing-refactor`, parallel)
 
 **Why:** the site is the top of the funnel and every lead's first impression.
