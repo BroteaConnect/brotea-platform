@@ -7,7 +7,7 @@
 /* -- surfaces --------------------------------------------------------------- */
 /* Everything here floats above the app's own sticky header and fixed tab bar
    (an app's layers stop well under 100); the toast viewport is above all. */
-.ui-overlay, .ui-dialog, .ui-pop, .ui-tooltip { z-index: 100; }
+.ui-overlay, .ui-dialog, .ui-sheet, .ui-pop, .ui-tooltip { z-index: 100; }
 .ui-overlay {
   position: fixed;
   inset: 0;
@@ -48,6 +48,9 @@
   animation: ui-rise var(--duration-enter) var(--ease-out);
 }
 .ui-dialog--wide { width: min(48rem, calc(100vw - 2 * var(--space-4))); }
+/* Exits only run when the caller keeps `open` controlled and flips it; a
+   `{cond && <Dialog open>}` unmounts the root and cuts instead. Both are fine:
+   a cut is the right exit when another surface arrives in the same commit. */
 .ui-dialog[data-state="closed"] { animation: ui-rise var(--duration-exit) var(--ease-in-out) reverse; }
 .ui-dialog-head {
   display: flex;
@@ -87,7 +90,55 @@
   }
 }
 
-/* -- the close affordance, shared by dialog and toast ------------------------ */
+/* -- sheet ------------------------------------------------------------------ */
+/* The trailing edge, full height, over the dimmed list. The same anatomy as
+   the dialog — head, scrolling body, fixed foot — in the other shape. */
+.ui-sheet {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: min(30rem, 100vw);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  animation: ui-slide var(--duration-fast) var(--ease-out);
+}
+.ui-sheet--start { inset-inline-end: auto; inset-inline-start: 0; animation-name: ui-slide-start; }
+.ui-sheet[data-state="closed"] { animation: ui-slide var(--duration-exit) var(--ease-in-out) reverse; }
+.ui-sheet--start[data-state="closed"] { animation-name: ui-slide-start; }
+.ui-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-5) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.ui-sheet-titles { flex: 1 1 auto; min-width: 0; }
+.ui-sheet-title { margin: 0; font-family: var(--font-display); font-size: 1.25rem; text-wrap: balance; }
+.ui-sheet-sub { margin: 2px 0 0; font-size: .82rem; color: var(--muted); }
+/* The body scrolls; the header and the actions do not. Losing the actions
+   because the history is long is losing the reason the sheet was opened. */
+.ui-sheet-body { flex: 1 1 auto; overflow-y: auto; padding: var(--space-4) var(--space-5); }
+.ui-sheet-foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0));
+}
+@media (max-width: 719.98px) {
+  /* On a phone there is no room for a list behind it, so it takes the screen:
+     the same component, in the other shape. */
+  .ui-sheet { width: 100vw; }
+}
+
+/* -- the close affordance, shared by dialog, sheet and toast ----------------- */
 .ui-close {
   flex: 0 0 auto;
   width: 44px;
@@ -146,6 +197,10 @@
   cursor: pointer;
 }
 .ui-menu-item { padding-inline-start: var(--space-3); }
+/* 40px rows are dense-desktop size; a thumb gets the full 44px. */
+@media (pointer: coarse) {
+  .ui-option, .ui-menu-item { min-height: 44px; }
+}
 .ui-option[data-highlighted], .ui-menu-item[data-highlighted] {
   background: color-mix(in srgb, var(--primary) 10%, transparent);
   color: var(--text);
@@ -248,7 +303,9 @@
 .ui-toast[data-swipe="end"] { animation: ui-slide var(--duration-exit) var(--ease-in-out) reverse; }
 .ui-toast-title { grid-column: 1; margin: 0; font-weight: 600; font-size: .95rem; }
 .ui-toast-desc { grid-column: 1; margin: 0; font-size: .85rem; color: var(--muted); }
-.ui-toast .ui-close { grid-column: 2; grid-row: 1 / span 2; width: 32px; height: 32px; border: 0; background: none; color: var(--muted); }
+.ui-toast .ui-close { grid-column: 2; grid-row: 1 / span 2; width: 32px; height: 32px; border: 0; background: none; color: var(--muted); position: relative; }
+/* Drawn at 32px so it does not compete with the text; hit at 44px for a thumb. */
+.ui-toast .ui-close::before { content: ''; position: absolute; inset: -6px; }
 .ui-toast .ui-close:hover { color: var(--text); }
 
 /* -- motion ----------------------------------------------------------------- */
@@ -259,5 +316,9 @@
 }
 @keyframes ui-slide {
   from { opacity: 0; transform: translateX(var(--space-5)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ui-slide-start {
+  from { opacity: 0; transform: translateX(calc(-1 * var(--space-5))); }
   to { opacity: 1; transform: none; }
 }

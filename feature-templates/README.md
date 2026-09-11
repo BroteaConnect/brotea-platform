@@ -139,7 +139,7 @@ reason.
   composer
   (see its `wire.md` for the placeholder step).
 - **ui** `[react]` — the interactive primitives an admin panel hand-rolls
-  wrong the first time: `Dialog`, `Select`, `Menu`, `Popover`, `Tabs`,
+  wrong the first time: `Dialog`, `Sheet`, `Select`, `Menu`, `Popover`, `Tabs`,
   `Tooltip`, toasts (`UiProvider` + `useToast`). Behaviour from Radix
   Primitives (its one `dependencies` entry), appearance from the theme tokens
   only, one anatomy per component. What shadcn gives a Tailwind app, without
