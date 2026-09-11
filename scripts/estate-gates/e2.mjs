@@ -143,10 +143,13 @@ if (selected(argv, 'G4')) {
   const r = sh('gh', ['pr', 'list', '--repo', repo, '--state', 'merged', '--limit', '30', '--json', 'number,title,body,mergedAt,url']);
   let prs = [];
   try { prs = JSON.parse(r.out); } catch { /* reported below */ }
-  const review = prs.filter((p) => (p.body || '').includes(REVIEW_MARKER)).sort((a, b) => (a.mergedAt < b.mergedAt ? 1 : -1))[0];
-  if (!review) {
-    fail('G4', `no merged PR of ${repo} carries the marker \`${REVIEW_MARKER}\``);
-  } else {
+  // Every merged PR that carries the marker is a candidate, newest first, and
+  // the gate passes on the first one that satisfies it. Only the newest used to
+  // be read, so the day a later PR carried a narrower quick review (the ui kit's,
+  // #44: four screens, sixteen shots) the E2 closure evidence in #42 stopped
+  // counting and the gate went red for work that had changed nothing E2 owns.
+  const reviews = prs.filter((p) => (p.body || '').includes(REVIEW_MARKER)).sort((a, b) => (a.mergedAt < b.mergedAt ? 1 : -1));
+  const judge = (review) => {
     const body = review.body;
     const highLine = body.match(/^\s*(?:[-*]\s*)?(?:\*\*)?HIGH(?:\*\*)?\s*:\s*(\d+)/mi);
     const screens = SCREENS.filter((s) => !new RegExp(`\\b${s}\\b`).test(body));
@@ -160,9 +163,17 @@ if (selected(argv, 'G4')) {
     if (images < 20) problems.push(`${images} screenshot(s), wanted ≥ 20`);
     if (widths.length) problems.push(`no ${widths.join('/')}px screenshots named`);
     if (!beforeAfter) problems.push('no before/after pairing');
-    check('G4', problems.length === 0,
-      `PR #${review.number} carries the quick review with HIGH: 0, the five screens and ${images} before/after screenshots at 390px and 1280px (${review.url})`,
-      `PR #${review.number} (${review.url}): ${problems.join('; ')}`);
+    return { problems, images };
+  };
+  if (!reviews.length) {
+    fail('G4', `no merged PR of ${repo} carries the marker \`${REVIEW_MARKER}\``);
+  } else {
+    const judged = reviews.map((review) => ({ review, ...judge(review) }));
+    const ok = judged.find((j) => j.problems.length === 0);
+    const newest = judged[0];
+    check('G4', !!ok,
+      ok && `PR #${ok.review.number} carries the quick review with HIGH: 0, the five screens and ${ok.images} before/after screenshots at 390px and 1280px (${ok.review.url})`,
+      `no merged PR satisfies the review gate; newest with the marker is #${newest.review.number} (${newest.review.url}): ${newest.problems.join('; ')}`);
   }
 }
 
