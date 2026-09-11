@@ -11,6 +11,10 @@ import './ui.css';
 // Two tones next to the neutral one, and only two: `ok` and `error`. A toast
 // is not a status bar; if a screen needs a third colour it needs a component.
 //
+// A toast can be replaced and dismissed by id, because feedback must not
+// stack or go stale: a search that fails on every keystroke shows ONE error,
+// and "preparing photos" is gone the moment "saved" arrives.
+//
 // Mount <UiProvider> once, at the root; call `useToast()` anywhere below it.
 
 export type ToastTone = 'info' | 'ok' | 'error';
@@ -20,12 +24,17 @@ export type ToastInput = {
   tone?: ToastTone;
   /** Milliseconds on screen. Errors stay longer by default. */
   duration?: number;
+  /** A stable id replaces the toast that carries it instead of adding one. */
+  id?: string;
 };
-type Item = ToastInput & { id: number; open: boolean };
+type Item = Omit<ToastInput, 'id'> & { id: string; open: boolean };
 
-const Ctx = createContext<(toast: ToastInput) => void>(() => {});
+export type Toast = ((toast: ToastInput) => string) & { dismiss: (id: string) => void };
 
-/** `const toast = useToast(); toast({ title, tone: 'ok' })`. */
+const noop: Toast = Object.assign(() => '', { dismiss: () => {} });
+const Ctx = createContext<Toast>(noop);
+
+/** `const toast = useToast(); const id = toast({ title, tone: 'ok' }); toast.dismiss(id)`. */
 export const useToast = () => useContext(Ctx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -33,20 +42,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Item[]>([]);
   const seq = useRef(0);
 
-  const toast = useCallback((input: ToastInput) => {
-    seq.current += 1;
-    setItems((list) => [...list, { ...input, id: seq.current, open: true }]);
-  }, []);
   // Closing flips `open` so the exit animation runs; the row is dropped from
   // state a moment later, whatever the animation did (reduced motion included).
-  const close = useCallback((id: number) => {
+  const dismiss = useCallback((id: string) => {
     setItems((list) => list.map((i) => (i.id === id ? { ...i, open: false } : i)));
     setTimeout(() => setItems((list) => list.filter((i) => i.id !== id)), 1000);
   }, []);
-  const value = useMemo(() => toast, [toast]);
+  const toast = useMemo<Toast>(() => Object.assign((input: ToastInput) => {
+    const id = input.id ?? `t${++seq.current}`;
+    setItems((list) => {
+      const next: Item = { ...input, id, open: true };
+      return list.some((i) => i.id === id) ? list.map((i) => (i.id === id ? next : i)) : [...list, next];
+    });
+    return id;
+  }, { dismiss }), [dismiss]);
 
   return (
-    <Ctx.Provider value={value}>
+    <Ctx.Provider value={toast}>
       <Rx.Provider label={t('ui.notifications')} swipeDirection="right">
         {children}
         {items.map((i) => (
@@ -55,7 +67,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             className="ui-toast"
             data-tone={i.tone ?? 'info'}
             open={i.open}
-            onOpenChange={(open) => { if (!open) close(i.id); }}
+            onOpenChange={(open) => { if (!open) dismiss(i.id); }}
             duration={i.duration ?? (i.tone === 'error' ? 8000 : 5000)}
           >
             <Rx.Title className="ui-toast-title">{i.title}</Rx.Title>

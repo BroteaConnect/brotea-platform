@@ -21,9 +21,9 @@ menus and selects get their behaviour from.
 
 ## What `brotea add ui` installs
 
-- **react/** → `src/components/ui/`: `Dialog`, `Select`, `Menu`, `Popover`,
-  `Tabs`, `Tooltip`, `ToastProvider` + `useToast`, `UiProvider`, three inline
-  icons, and `ui.css` (imported by the components, tokens only).
+- **react/** → `src/components/ui/`: `Dialog`, `Sheet`, `Select`, `Menu`,
+  `Popover`, `Tabs`, `Tooltip`, `ToastProvider` + `useToast`, `UiProvider`,
+  three inline icons, and `ui.css` (imported by the components, tokens only).
 - **i18n/** → `ui.close`, `ui.notifications` in both required languages.
 - **dependencies** → `radix-ui` in the app's `package.json`. The composer does
   not run npm: `npm install` after adding, so `package-lock.json` moves with it
@@ -44,13 +44,20 @@ import { UiProvider } from './components/ui';
 
 - **One primary per view** stays the screen's rule. `Dialog`'s footer is where
   the actions go; it does not style them — the app's `Button` does.
-- **A dialog stops the work; a side panel is the work.** Reading a record while
-  the list stays visible is the estate CRM's `SidePanel` (native `<dialog>`),
-  not this `Dialog`. Use `Dialog` for "answer this before continuing": compose
-  an email, confirm a deletion, fill a short form.
+- **A dialog stops the work; a sheet is the work.** Reading a record while the
+  list stays visible is `Sheet` (trailing edge, full height, the list dimmed
+  behind it). Use `Dialog` for "answer this before continuing": compose an
+  email, confirm a deletion, fill a short form.
+- **One layering model, so never a native `showModal()` next to the kit.** A
+  native `<dialog>` lives in the browser's top layer, above every portal: a
+  `Select` opened inside it, or a toast fired while it is open, paints
+  underneath and cannot be reached. That is why the estate CRM's `SidePanel`
+  moved onto `Sheet` in 1.1.0. Every kit surface sits at `z-index: 100`, the
+  toast viewport above all; an app's own layers stay under 100.
 - **`Select` carries `''`.** Radix refuses an item with an empty value; the
   wrapper maps `''` through a private sentinel so a screen's "all" / "none"
-  keeps its value. A plain form field that posts is still a native `<select>`.
+  keeps its value, and a `name` posts the real value through the kit's own
+  hidden input. A plain form field that posts is still a native `<select>`.
 - **`Menu` items are data.** `{ label, onSelect, danger?, disabled? }`,
   `{ separator: true }`, `{ heading }`. One dangerous item looks the same in
   every menu of the app.
@@ -59,6 +66,13 @@ import { UiProvider } from './components/ui';
 - **Two toast tones** (`ok`, `error`) next to the neutral one. Errors stay 8 s,
   the rest 5 s; swipe right dismisses; the region is labelled with
   `ui.notifications`.
+- **Toasts never stack the same message or outlive their result.** `toast()`
+  returns an id; a call carrying `id` replaces the toast with that id instead of
+  adding one (a search that fails on every keystroke shows one error), and
+  `toast.dismiss(id)` removes a progress toast the moment its outcome arrives.
+- **Hit areas are 44px on a thumb.** Option and menu rows grow from 40px to
+  44px under `(pointer: coarse)`; the toast's close is drawn at 32px and hit
+  at 44px.
 - **Motion is the theme's.** Enter/exit use `--duration-enter` / `--duration-exit`
   and the theme's curves; `base.css` collapses them under reduced motion.
 

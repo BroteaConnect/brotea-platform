@@ -1,7 +1,7 @@
 {
   "name": "ui",
-  "version": "1.0.0",
-  "description": "Accessible interface primitives for the admin panels — dialog, select, menu, popover, tabs, tooltip and toasts — on Radix Primitives, styled only with the theme tokens. What shadcn gives a Tailwind app, without Tailwind: the fleet's contract is the token vocabulary, and a hex or a curve typed into a component is a colour no theme can change.",
+  "version": "1.1.0",
+  "description": "Accessible interface primitives for the admin panels — dialog, sheet, select, menu, popover, tabs, tooltip and toasts — on Radix Primitives, styled only with the theme tokens. What shadcn gives a Tailwind app, without Tailwind: the fleet's contract is the token vocabulary, and a hex or a curve typed into a component is a colour no theme can change.",
   "requires": [],
   "stacks": [
     "react"
