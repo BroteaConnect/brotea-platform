@@ -1,0 +1,72 @@
+# ui — wiring notes
+
+The interactive primitives every admin panel ends up hand-rolling — and hand-
+rolling wrong the first time: a select the keyboard cannot open, a menu that
+stays under the sticky header, a toast nobody's screen reader hears.
+
+## Why Radix and not shadcn (2026-09-11)
+
+The question was asked for the estate agency CRM: can the fleet's admin panels
+use shadcn? Technically yes — they are React + Vite — but shadcn is Radix
+Primitives **plus Tailwind v4**, and the generated CSS carries hex colours,
+`cubic-bezier(` and literal durations. The chassis forbids exactly those in
+favour of the theme vocabulary (docs/theme-contract.md), the E2 gate reads an
+app's CSS for them, and adding Tailwind to the `react` template puts a second
+styling system into every screen.
+
+shadcn's theming is already CSS variables, so what it gives a Tailwind app this
+brick gives a chassis app: the same Radix behaviour, the app's tokens, one
+anatomy per component. Nothing here is a design; it is where a design's dialogs,
+menus and selects get their behaviour from.
+
+## What `brotea add ui` installs
+
+- **react/** → `src/components/ui/`: `Dialog`, `Select`, `Menu`, `Popover`,
+  `Tabs`, `Tooltip`, `ToastProvider` + `useToast`, `UiProvider`, three inline
+  icons, and `ui.css` (imported by the components, tokens only).
+- **i18n/** → `ui.close`, `ui.notifications` in both required languages.
+- **dependencies** → `radix-ui` in the app's `package.json`. The composer does
+  not run npm: `npm install` after adding, so `package-lock.json` moves with it
+  (`npm ci` in the Dockerfile refuses a lockfile that is behind).
+
+## The one line the app writes
+
+```tsx
+// main.tsx (or App.tsx), inside <LocaleProvider>
+import { UiProvider } from './components/ui';
+<LocaleProvider><UiProvider><App /></UiProvider></LocaleProvider>
+```
+
+`UiProvider` mounts the toast viewport and a shared tooltip delay. `Dialog`,
+`Select`, `Menu`, `Popover` and `Tabs` work without it; `useToast()` does not.
+
+## Rules the components carry
+
+- **One primary per view** stays the screen's rule. `Dialog`'s footer is where
+  the actions go; it does not style them — the app's `Button` does.
+- **A dialog stops the work; a side panel is the work.** Reading a record while
+  the list stays visible is the estate CRM's `SidePanel` (native `<dialog>`),
+  not this `Dialog`. Use `Dialog` for "answer this before continuing": compose
+  an email, confirm a deletion, fill a short form.
+- **`Select` carries `''`.** Radix refuses an item with an empty value; the
+  wrapper maps `''` through a private sentinel so a screen's "all" / "none"
+  keeps its value. A plain form field that posts is still a native `<select>`.
+- **`Menu` items are data.** `{ label, onSelect, danger?, disabled? }`,
+  `{ separator: true }`, `{ heading }`. One dangerous item looks the same in
+  every menu of the app.
+- **A tooltip names an icon; it is never the only place a thing is said.** The
+  trigger keeps its `aria-label`.
+- **Two toast tones** (`ok`, `error`) next to the neutral one. Errors stay 8 s,
+  the rest 5 s; swipe right dismisses; the region is labelled with
+  `ui.notifications`.
+- **Motion is the theme's.** Enter/exit use `--duration-enter` / `--duration-exit`
+  and the theme's curves; `base.css` collapses them under reduced motion.
+
+## Tests
+
+`tests/ui.test.mjs` runs in the platform CI with nothing installed: no literal
+colour or motion in `ui.css`, every token in the contract's vocabulary, imports
+limited to React, Radix and the locale context, copy keys present in both
+languages and each read by a component. The react canary in `ci.yml` installs
+the brick and runs the app's own gate (`tsc`, `vite build`), which is where
+Radix's types meet the components.

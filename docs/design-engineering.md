@@ -68,3 +68,21 @@ each one is for, where the chassis says otherwise, and where each is loaded.
 `quality/budgets.json` (docs/quality-metrics.md). The rules a regex cannot
 hold — concentric radii, optical alignment, hit areas, one CTA per page — are
 the reviewer's.
+
+## Primitives: Radix, not shadcn (2026-09-11)
+
+The owner asked whether the admin panels could use shadcn. The answer the
+chassis gives is the `ui` brick (`feature-templates/ui`): the same Radix
+Primitives shadcn is built on, wrapped once per component with the app's
+anatomy and styled only with the theme tokens. What is left out is Tailwind
+and the generated CSS that comes with it — hex, `cubic-bezier(` and literal
+durations, exactly what `measure-fleet` and the E2 gate count as debt.
+
+The rule for a React admin panel is therefore: an interactive pattern that
+Radix solves (dialog, select, menu, popover, tabs, tooltip, toast) is not
+hand-rolled and is not imported from anywhere else; it comes from
+`src/components/ui`. What the brick does **not** decide is the design — one
+primary per view, one radius, where a side panel beats a dialog — those stay
+with the app's kit and with the two skills above. The brick's `wire.md`
+carries the decision and the component rules; its tests keep its stylesheet
+inside the token vocabulary.
