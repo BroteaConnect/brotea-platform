@@ -70,6 +70,14 @@ import { UiProvider } from './components/ui';
   returns an id; a call carrying `id` replaces the toast with that id instead of
   adding one (a search that fails on every keystroke shows one error), and
   `toast.dismiss(id)` removes a progress toast the moment its outcome arrives.
+  A replacement restarts the countdown and cancels a pending removal, so a
+  toast re-issued while its predecessor is leaving is never torn down mid-life.
+- **A modal's own failure is said inside the modal.** An open `Dialog` or
+  `Sheet` hides the rest of the page from assistive technology — the toast
+  viewport included — so "Send failed" as a toast is visible and inaudible.
+  Both take `error?: ReactNode`, rendered as `role="alert"` above the footer;
+  set it from the action's `catch`, clear it when the action is retried. The
+  toast may stay for the sighted path; it is never the only channel.
 - **Hit areas are 44px on a thumb.** Option and menu rows grow from 40px to
   44px under `(pointer: coarse)`; the toast's close is drawn at 32px and hit
   at 44px.
