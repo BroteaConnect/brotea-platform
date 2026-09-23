@@ -51,7 +51,10 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
   or two projects with contacts is said once per process as
   `whatsapp.inbound_project_unknown` / `whatsapp.inbound_project_ambiguous`).
   A yes or an opt-out is never rate-limited; a yes only answers a request on
-  record, and a stranger whose first word is the opt-out gets no lead. There
+  record, and a stranger whose first word is the opt-out gets no lead. The
+  CU-15 request the estate campaign job sends (`lead.consent_requested`, actor
+  `agent`, `via = campaign`, `job = campanas`) is a request on record too: a
+  yes to it keeps its exact text and it holds the 24 h reminder back. There
   is still no pairing flow: a stranger gets a CRM row and a consent question,
   never the agent.
 - **A reply to a campaign is linked and the agent is told**: a message from

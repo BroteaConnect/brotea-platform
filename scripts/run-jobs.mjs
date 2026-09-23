@@ -55,6 +55,7 @@ import { join, resolve } from 'node:path';
 import { alertFor } from './lib/job-alerts.mjs';
 import { isJobFile } from './lib/job-files.mjs';
 import { pbClients } from './lib/job-pb.mjs';
+import { eventType, jsonLit } from './lib/sql-literal.mjs';
 import { configPath, readEnvFile } from './lib/project-env.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
@@ -89,11 +90,12 @@ const sql = (q) => execFileSync(join(ROOT, 'scripts', 'db.sh'), ['-Aqt', '-F', '
   encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
 });
 const rows = (q) => sql(q).split('\n').filter(Boolean).map((l) => l.split('\t'));
-// payloads are built here, never from user input; $j$ is stripped defensively
-const jsonLit = (o) => `$j$${JSON.stringify(o).replaceAll('$j$', '')}$j$::jsonb`;
+// Payloads carry user data (lead names from WhatsApp and web forms): every
+// value reaches SQL through lib/sql-literal.mjs, never by hand.
 // Returns the new row's id: an alert carries it so its "📜 Ver error" button
 // can read the whole reason back instead of the summary line.
 const record = (type, payload) => {
+  eventType(type); // throws on anything but dotted lower-case segments
   if (dryRun) return null;
   const out = sql(`INSERT INTO events (actor, event_type, payload)`
     + ` VALUES ('agent', '${type}', ${jsonLit(payload)}) RETURNING id`).trim();
@@ -300,7 +302,7 @@ for (const { slug, file, path } of discover()) {
     pb: pbClient(slug),
     env: jobEnv(slug),
     log: (m) => log(`  ${slug}/${name}: ${m}`),
-    event: (type, payload) => record(type, { slug, job: name, ...payload }),
+    event: (type, payload) => record(type, { ...payload, slug, job: name }),
     // notify() takes ONE string and goes to the project's own topic. It used
     // to accept a second argument silently, so `notify(19, message)` in
     // rule-audit.mjs would have published the string "19" to the wrong topic
