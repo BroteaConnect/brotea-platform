@@ -38,51 +38,15 @@
 // Output: one PASS/FAIL line per assertion, then a summary; exit 0 only if
 // every selected assertion passed. Nothing from any credentials file is
 // printed; phone numbers and lead names never reach the report.
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
-import { APPS, FACTORY, ROOT, check, fail, mask, one, originMain, pass, pocketbase, selected, sql, summary, withWhatsappEnv } from './lib.mjs';
+import { check, dryRunJob, fail, jobLines, mask, one, pass, pocketbase, selected, sql, summary, withWhatsappEnv } from './lib.mjs';
 
 const argv = process.argv.slice(2);
-const SITE = APPS.landing;
 const VISIT_FIELDS = ['lead', 'propiedad', 'agente', 'cuando', 'resultado'];
 
-const sh = (cmd, args, opts = {}) => {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 300_000, ...opts });
-  return { ok: r.status === 0, out: `${r.stdout || ''}${r.stderr || ''}`.trim() };
-};
 /** The latest event of a type left by the WhatsApp service, with the payload keys the gate reads. */
 const latest = (type, keys) => sql(`select ${keys.map((k) => `coalesce(payload->>'${k}', '')`).join(', ')}, created_at, id
   from events where actor='whatsapp' and event_type='${type}' and payload->>'via'='whatsapp' order by id desc limit 1`)[0];
-/** Runs one job from origin/main of the landing repo in --dry-run and returns the run-jobs output. */
-let lastDryRun = 0;
-function dryRun(job) {
-  const wait = Math.max(0, lastDryRun + 8_000 - Date.now());
-  if (wait) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
-  lastDryRun = Date.now();
-  originMain(SITE.repo);
-  mkdirSync(join(FACTORY, 'tmp'), { recursive: true });
-  const tmp = mkdtempSync(join(FACTORY, 'tmp', 'estate-e4-'));
-  rmSync(tmp, { recursive: true, force: true });
-  sh('git', ['-C', SITE.repo, 'worktree', 'add', '--detach', '-q', tmp, 'origin/main']);
-  try {
-    if (existsSync(join(SITE.repo, 'node_modules')) && !existsSync(join(tmp, 'node_modules'))) symlinkSync(join(SITE.repo, 'node_modules'), join(tmp, 'node_modules'));
-    if (!existsSync(join(tmp, 'jobs', `${job}.mjs`))) return { ok: false, out: `origin/main has no jobs/${job}.mjs` };
-    // run-jobs also runs every job that is DUE, not only the forced one, and each
-    // job authenticates as superuser: two dry-runs in a row once tripped
-    // PocketBase's auth rate limit on the matcher while the agenda was fine.
-    // The gate therefore judges the forced job by its own ✓ line, never by the
-    // runner's exit code, and spaces the runs out.
-    const r = sh('node', [join(ROOT, 'scripts', 'run-jobs.mjs'), '--slug', 'inmobiliaria', '--jobs-dir', join(tmp, 'jobs'), '--dry-run', `--force=${job}`], { cwd: FACTORY });
-    return { ok: new RegExp(`✓ inmobiliaria/${job}\\b`).test(r.out), out: r.out };
-  } finally {
-    sh('git', ['-C', SITE.repo, 'worktree', 'remove', '--force', tmp]);
-    rmSync(tmp, { recursive: true, force: true });
-    sh('git', ['-C', SITE.repo, 'worktree', 'prune']);
-  }
-}
-/** Only the job's own log lines, never the message body (it carries lead names). */
-const jobLines = (out, job) => out.split('\n').filter((l) => l.includes(`inmobiliaria/${job}:`) || /^\[jobs\] (✓|✗|error)/.test(l)).map((l) => l.replace(/^\[jobs\]\s*/, '').trim());
+const dryRun = (job) => dryRunJob(job, 'estate-e4-');
 
 // Every PocketBase-backed gate fails on its own line when the instance does not answer.
 const PB_GATES = ['G1', 'G3', 'G5'].filter((g) => selected(argv, g));

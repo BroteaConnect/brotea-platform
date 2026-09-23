@@ -6,7 +6,7 @@
 // PocketBase, `/etc/brotea/whatsapp.env` through `sudo -n node --env-file`).
 // Nothing from them is ever printed.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -150,3 +150,40 @@ export function withWhatsappEnv(snippet) {
   if (r.status !== 0) return { ok: false, out: (r.stderr || r.stdout || '').split('\n')[0] };
   return { ok: true, out: r.stdout.trim() };
 }
+
+// -- the landing repo's scheduled jobs, rehearsed from origin/main ---------------
+let lastDryRun = 0;
+const run = (cmd, args, opts = {}) => {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 300_000, ...opts });
+  return { ok: r.status === 0, out: `${r.stdout || ''}${r.stderr || ''}`.trim() };
+};
+/**
+ * Runs one job from origin/main of the landing repo in --dry-run and returns
+ * {ok, out}: `ok` is the forced job's own ✓ line, never the runner's exit code.
+ * run-jobs also runs every job that is DUE, not only the forced one, and each
+ * job authenticates as superuser: two dry-runs in a row once tripped
+ * PocketBase's auth rate limit, so the runs are spaced out.
+ */
+export function dryRunJob(job, prefix = 'estate-gate-') {
+  const wait = Math.max(0, lastDryRun + 8_000 - Date.now());
+  if (wait) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+  lastDryRun = Date.now();
+  const repo = APPS.landing.repo;
+  originMain(repo);
+  mkdirSync(join(FACTORY, 'tmp'), { recursive: true });
+  const tmp = mkdtempSync(join(FACTORY, 'tmp', prefix));
+  rmSync(tmp, { recursive: true, force: true });
+  run('git', ['-C', repo, 'worktree', 'add', '--detach', '-q', tmp, 'origin/main']);
+  try {
+    if (existsSync(join(repo, 'node_modules')) && !existsSync(join(tmp, 'node_modules'))) symlinkSync(join(repo, 'node_modules'), join(tmp, 'node_modules'));
+    if (!existsSync(join(tmp, 'jobs', `${job}.mjs`))) return { ok: false, out: `origin/main has no jobs/${job}.mjs` };
+    const r = run('node', [join(ROOT, 'scripts', 'run-jobs.mjs'), '--slug', SLUG, '--jobs-dir', join(tmp, 'jobs'), '--dry-run', `--force=${job}`], { cwd: FACTORY });
+    return { ok: new RegExp(`✓ ${SLUG}/${job}\\b`).test(r.out), out: r.out };
+  } finally {
+    run('git', ['-C', repo, 'worktree', 'remove', '--force', tmp]);
+    rmSync(tmp, { recursive: true, force: true });
+    run('git', ['-C', repo, 'worktree', 'prune']);
+  }
+}
+/** Only a job's own log lines, never a message body (it carries lead names). */
+export const jobLines = (out, job) => out.split('\n').filter((l) => l.includes(`${SLUG}/${job}:`) || /^\[jobs\] (✓|✗|error)/.test(l)).map((l) => l.replace(/^\[jobs\]\s*/, '').trim());
