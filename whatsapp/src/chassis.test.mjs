@@ -72,7 +72,9 @@ test('a timeout or a network failure is a ChassisError with status 0, not a bare
 
 test('the secret never appears in an error, even when the answer or the failure echoes it', async () => {
   const echo = await createChassis(config, fakeFetch(403, { ok: false, error: { code: 'forbidden', text: `bad secret ${SECRET}` } }).fetchImpl).sendWhatsapp(payload).catch((e) => e);
-  for (const s of [echo.message, echo.text]) assert.doesNotMatch(s, new RegExp(SECRET));
+  for (const s of [echo.message, echo.text, JSON.stringify(echo.body)]) assert.doesNotMatch(s, new RegExp(SECRET));
+  const code = await createChassis(config, fakeFetch(403, { ok: false, error: { code: `bad_${SECRET}`, text: 'x' } }).fetchImpl).sendWhatsapp(payload).catch((e) => e);
+  assert.equal(code.code, 'bad_[secret]');
   const url = await createChassis(config, async (u) => { throw new TypeError(`fetch failed for ${u}`); }).sendWhatsapp(payload).catch((e) => e);
   for (const s of [url.message, url.text]) assert.doesNotMatch(s, new RegExp(SECRET));
   assert.match(url.text, /\[secret\]/);

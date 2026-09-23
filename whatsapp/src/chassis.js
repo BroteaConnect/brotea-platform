@@ -62,10 +62,11 @@ export function createChassis({ url, secret }, fetchImpl = fetch) {
         });
       }
       const raw = await res.text();
+      // Parsed after the scrub: the body is kept on the error and may be logged.
       let body = null;
-      try { body = raw ? JSON.parse(raw) : null; } catch { body = null; }
+      try { body = raw ? JSON.parse(scrub(raw)) : null; } catch { body = null; }
       if (res.ok && body && typeof body === 'object') return body;
-      const code = String(body?.error?.code ?? `chassis_${res.status}`);
+      const code = scrub(String(body?.error?.code ?? `chassis_${res.status}`));
       const text = scrub(body?.error?.text ?? (raw ? raw.slice(0, 300) : `HTTP ${res.status} with no body`));
       throw new ChassisError({ code, text, status: res.status, body });
     },

@@ -298,7 +298,7 @@ test('with a chassis, confirm_visit posts exactly the template payload with its 
 
   assert.equal(out.ok, true);
   assert.equal(out.envio_id, 'env1');
-  assert.equal(out.via, 'content');
+  assert.equal(out.route, 'content');
   assert.equal(out.resultado, 'confirmada');
   // The transport is not used when the chassis is there.
   assert.equal(transport.sent.length, 0);
@@ -316,7 +316,8 @@ test('with a chassis, confirm_visit posts exactly the template payload with its 
   // The chassis owns the activity's enviado and the lead's ultimo_contacto; the bot does not write them twice.
   assert.equal(pb.rows.leads.get('lead1').ultimo_contacto, undefined);
   assert.deepEqual(db.events.map((e) => e.t), ['visita.confirmacion']);
-  assert.deepEqual(db.events[0].p, { project_id: 14, contact_id: 8, via: 'content', visit_id: 'v1', lead_id: 'lead1', activity_id: out.activity_id, envio_id: 'env1' });
+  // `via` stays the bot's channel marker (the gates filter on it); the chassis's route is `route`.
+  assert.deepEqual(db.events[0].p, { project_id: 14, contact_id: 8, via: 'whatsapp', visit_id: 'v1', lead_id: 'lead1', activity_id: out.activity_id, envio_id: 'env1', route: 'content' });
   const guard = pb.lists.find((l) => l.collection === 'actividades');
   assert.match(guard.filter, /nota = '/);
 });
@@ -327,7 +328,34 @@ test('the chassis speaks the lead language too: the English lead gets English va
   const out = JSON.parse(await confirmTool({ pb, db: eventsDb(), transport: fakeTransport(), chassis }).run({ visit_id: 'v1' }));
   assert.equal(out.ok, true);
   assert.deepEqual(chassis.posted[0].variables, { nombre: 'Laura', propiedad: 'Ático en Chamberí', fecha: 'Sunday 25 October', hora: '11:00' }); // lang-sweep: allow
-  assert.equal(out.via, 'free_text');
+  assert.equal(out.route, 'free_text');
+});
+
+test('a chassis that does not answer is an unknown outcome: the registered row stays, nothing is marked, and the next turn is guarded', async () => {
+  const pb = fakeStore({ ...seed(), visitas: [pendingVisit] }); const db = eventsDb(); const transport = fakeTransport();
+  const timeout = Object.assign(new Error('chassis unreachable: chassis_timeout'), { name: 'ChassisError', code: 'chassis_timeout', text: 'no answer from the chassis in 20 s', status: 0, body: null });
+  const out = JSON.parse(await confirmTool({ pb, db, transport, chassis: fakeChassis(timeout) }).run({ visit_id: 'v1' }));
+  assert.equal(out.ok, false);
+  assert.equal(out.reason, 'send_unknown');
+  assert.match(out.message, /may have gone out/);
+  assert.match(out.message, /before sending again/);
+  assert.doesNotMatch(out.message, /Nothing was sent/);
+  // Only the registrado create: no PATCH to error (the chassis may still move it to enviado), the visit still pending.
+  assert.deepEqual(pb.writes.map((w) => [w.op, w.collection]), [['create', 'actividades']]);
+  assert.equal(pb.rows.actividades.get('actividades1').estado_envio, 'registrado');
+  assert.equal(pb.rows.actividades.get('actividades1').nota, ES_TEXT);
+  assert.equal(pb.rows.visitas.get('v1').resultado, 'pendiente');
+  assert.deepEqual(db.events, [{ t: 'visita.confirmation_unknown', p: { project_id: 14, contact_id: 8, via: 'whatsapp', visit_id: 'v1', lead_id: 'lead1', activity_id: 'actividades1', code: 'chassis_timeout' } }]);
+  // A 2xx with no usable body reads the same.
+  const empty = Object.assign(new Error('chassis 200: chassis_200'), { name: 'ChassisError', code: 'chassis_200', text: 'HTTP 200 with no body', status: 200, body: null });
+  assert.equal(JSON.parse(await confirmTool({ pb: fakeStore({ ...seed(), visitas: [pendingVisit] }), db: eventsDb(), transport, chassis: fakeChassis(empty) }).run({ visit_id: 'v1' })).reason, 'send_unknown');
+  // The next turn ("send it again") finds the registered row inside the hour and refuses.
+  for (const r of pb.rows.actividades.values()) r.__match = (f) => f.includes(`nota = '${r.nota}'`);
+  const chassis = fakeChassis(SENT);
+  const again = JSON.parse(await confirmTool({ pb, db, transport, chassis }).run({ visit_id: 'v1' }));
+  assert.equal(again.reason, 'recently_sent');
+  assert.equal(chassis.posted.length, 0);
+  assert.equal(transport.sent.length, 0);
 });
 
 test('a chassis 422 template_not_approved leaves the visit pending, turns the activity into an error and says the template is not approved', async () => {
@@ -398,7 +426,7 @@ test('send_template posts the key and the variables without an activity, audits 
   assert.equal(pb.lists[0].filter, "lead = 'lead1' && plantilla.clave = 'visita.recordatorio' && estado != 'error' && created >= '2026-09-23 11:00:00.000Z'"); // lang-sweep: allow
   // The bot writes nothing: the chassis owns the activity and the envio.
   assert.equal(pb.writes.length, 0);
-  assert.deepEqual(db.events, [{ t: 'plantilla.sent', p: { project_id: 14, contact_id: 8, via: 'content', lead_id: 'lead1', clave: 'visita.recordatorio', envio_id: 'env1' } }]); // lang-sweep: allow
+  assert.deepEqual(db.events, [{ t: 'plantilla.sent', p: { project_id: 14, contact_id: 8, via: 'whatsapp', lead_id: 'lead1', clave: 'visita.recordatorio', envio_id: 'env1', route: 'content' } }]); // lang-sweep: allow
   const bare = JSON.parse(await tool.run({ lead_id: 'lead1', clave: 'lead.nuevo' }));
   assert.equal(bare.ok, true);
   assert.deepEqual(chassis.posted[1].variables, {});
@@ -430,6 +458,13 @@ test('a chassis refusal of a template is audited with its code and told to the m
   assert.match(approval.message, /not yet approved by Twilio/);
   assert.deepEqual(db.events.map((e) => [e.t, e.p.code]), [['plantilla.send_failed', 'no_consent'], ['plantilla.send_failed', 'template_not_approved']]); // lang-sweep: allow
   assert.deepEqual(db.events[0].p, { project_id: 14, contact_id: 8, via: 'whatsapp', lead_id: 'lead1', clave: 'lead.nuevo', code: 'no_consent' });
+  // No answer is an unknown outcome, not a failure: its own event, and the model is told not to retry blindly.
+  const timeout = Object.assign(new Error('chassis unreachable'), { name: 'ChassisError', code: 'chassis_unreachable', text: 'fetch failed', status: 0, body: null });
+  const unknown = JSON.parse(await run(fakeChassis(timeout)));
+  assert.equal(unknown.reason, 'send_unknown');
+  assert.equal(unknown.code, 'chassis_unreachable');
+  assert.match(unknown.message, /may have gone out/);
+  assert.deepEqual(db.events.at(-1), { t: 'plantilla.send_unknown', p: { project_id: 14, contact_id: 8, via: 'whatsapp', lead_id: 'lead1', clave: 'lead.nuevo', code: 'chassis_unreachable' } }); // lang-sweep: allow
 });
 
 test('mine narrows the three list tools to the leads assigned to the caller', async () => {

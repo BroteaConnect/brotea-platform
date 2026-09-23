@@ -94,6 +94,12 @@ const chassisReason = (e) => {
   return text ? `${code}: ${text}` : String(code);
 };
 const chassisCode = (e) => String(e?.code ?? twilioCode(e) ?? 'chassis_error');
+/**
+ * No answer (a timeout, an unreachable chassis) or a 2xx without a usable
+ * body: the message may have gone out. Never "not sent", never a retry.
+ */
+const outcomeUnknown = (e) => e?.status === 0 || (e?.status >= 200 && e?.status < 300);
+const UNKNOWN_OUTCOME = 'The chassis did not answer in time; the message may have gone out. Check the lead\'s last activity in the CRM before sending again.';
 
 /**
  * @param {object} ctx
@@ -371,6 +377,12 @@ export function buildTools(ctx) {
         try {
           sent = await chassis.sendWhatsapp({ lead_id: lead.id, plantilla: VISIT_TEMPLATE, variables, actividad_id: activity.id });
         } catch (e) {
+          if (outcomeUnknown(e)) {
+            // The registered row stays as it is: the chassis may still move
+            // it to enviado, and it keeps the hour guard closed either way.
+            await audit('visita.confirmation_unknown', { visit_id, lead_id: lead.id, activity_id: activity.id, code: chassisCode(e) });
+            return refuse('send_unknown', UNKNOWN_OUTCOME);
+          }
           const error = maskPhones(e?.text ?? e?.message ?? e).slice(0, 500);
           await pb.update('actividades', activity.id, { estado_envio: 'error', nota: error });
           await audit('visita.confirmation_failed', { visit_id, lead_id: lead.id, activity_id: activity.id, code: chassisCode(e), error: error.slice(0, 200) });
@@ -383,8 +395,9 @@ export function buildTools(ctx) {
           await audit('visita.confirmation_unrecorded', { visit_id, lead_id: lead.id, activity_id: activity.id, envio_id: sent.envio_id ?? null, mensaje_id: sent.mensaje_id ?? null, error: maskPhones(e?.message ?? e).slice(0, 200) });
           return refuse('sent_not_recorded', `The confirmation reached WhatsApp (message ${sent.mensaje_id ?? sent.envio_id}) but the CRM could not mark the visit confirmed (${maskPhones(e?.message ?? e).slice(0, 200)}). Do not send it again; tell the caller to check the visit in the CRM.`);
         }
-        await audit('visita.confirmacion', { visit_id, lead_id: lead.id, activity_id: activity.id, envio_id: sent.envio_id ?? null, via: sent.via ?? null });
-        return json({ ok: true, visit_id, activity_id: activity.id, envio_id: sent.envio_id ?? null, via: sent.via ?? null, resultado: 'confirmada', sent_to: lead.nombre, when_madrid: madridStamp(at) }); // lang-sweep: allow
+        // `route` is how the chassis sent it (free_text | content); `via` stays the bot's channel marker.
+        await audit('visita.confirmacion', { visit_id, lead_id: lead.id, activity_id: activity.id, envio_id: sent.envio_id ?? null, route: sent.via ?? null });
+        return json({ ok: true, visit_id, activity_id: activity.id, envio_id: sent.envio_id ?? null, route: sent.via ?? null, resultado: 'confirmada', sent_to: lead.nombre, when_madrid: madridStamp(at) }); // lang-sweep: allow
       }
       let sids;
       try {
@@ -435,10 +448,14 @@ export function buildTools(ctx) {
         // No actividad_id: the chassis writes the outbound activity itself.
         sent = await chassis.sendWhatsapp({ lead_id, plantilla: clave, variables: variables ?? {} }); // lang-sweep: allow
       } catch (e) {
+        if (outcomeUnknown(e)) {
+          await audit('plantilla.send_unknown', { lead_id, clave, code: chassisCode(e) }); // lang-sweep: allow
+          return refuse('send_unknown', UNKNOWN_OUTCOME, { code: chassisCode(e) });
+        }
         await audit('plantilla.send_failed', { lead_id, clave, code: chassisCode(e) }); // lang-sweep: allow
         return refuse('send_failed', templateFailure(e), { code: chassisCode(e) });
       }
-      await audit('plantilla.sent', { lead_id, clave, envio_id: sent.envio_id ?? null, via: sent.via ?? null }); // lang-sweep: allow
+      await audit('plantilla.sent', { lead_id, clave, envio_id: sent.envio_id ?? null, route: sent.via ?? null }); // lang-sweep: allow
       return json(sent);
     },
   });
