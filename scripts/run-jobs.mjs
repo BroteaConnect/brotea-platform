@@ -54,6 +54,7 @@ import { readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { alertFor } from './lib/job-alerts.mjs';
 import { isJobFile } from './lib/job-files.mjs';
+import { pbClients } from './lib/job-pb.mjs';
 import { configPath, readEnvFile } from './lib/project-env.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
@@ -169,77 +170,18 @@ const jobEnv = (slug) => {
 };
 
 // -- PocketBase client (superuser, lazily authenticated) ----------------------
-const pbClient = (slug) => {
+// One client per project for the whole run, so one login per project per run
+// (scripts/lib/job-pb.mjs says why that matters). pb-<slug>.env is read
+// LITERALLY, the `^KEY=(.*)$` every other tool that opens it uses (the gates,
+// pb-schema, the WhatsApp front door, provisioning). This file is
+// machine-written and must have exactly ONE reading: a cleverer one here
+// would truncate a hand-rotated password at a ` #` or eat its quotes, and
+// then only the cron would fail superuser auth while every other tool
+// reported the credentials fine — the worst kind of bug to diagnose.
+const pbClient = pbClients((slug) => {
   const f = configPath(`pb-${slug}.env`);
-  if (!existsSync(f)) return null;
-  // Read LITERALLY, the `^KEY=(.*)$` every other tool that opens pb-*.env uses
-  // (the gates, pb-schema, the WhatsApp front door, provisioning). This file is
-  // machine-written and must have exactly ONE reading: a cleverer one here
-  // would truncate a hand-rotated password at a ` #` or eat its quotes, and
-  // then only the cron would fail superuser auth while every other tool
-  // reported the credentials fine — the worst kind of bug to diagnose.
-  const creds = readEnvFile(f);
-  const url = creds.PB_URL;
-  // Memoise the PROMISE, not the resolved token. Caching the token only helps
-  // once the first login has finished, so a job doing `Promise.all([a, b, c])`
-  // fired three concurrent logins and PocketBase rate-limited two of them:
-  // `resumen` failed every evening for a week while `agenda`, which asks for
-  // one collection, never did. One in-flight login is shared by everyone.
-  let pending = null;
-  const auth = () => (pending ??= fetch(`${url}/api/collections/_superusers/auth-with-password`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ identity: creds.PB_ADMIN_EMAIL, password: creds.PB_ADMIN_PASS }),
-  })
-    .then((x) => x.json())
-    .then((r) => {
-      if (!r.token) throw new Error(`PocketBase ${slug}: superuser auth failed`
-        + `${r.message ? ` (${r.message})` : ''}`);
-      return r.token;
-    })
-    // A failed login must not be cached, or every later call in the same run
-    // replays the same rejection without ever retrying.
-    .catch((e) => { pending = null; throw e; }));
-  const call = async (method, path, body) => {
-    const res = await fetch(`${url}${path}`, {
-      method,
-      headers: { 'Content-Type': 'application/json', Authorization: await auth() },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    const text = await res.text();
-    if (res.status >= 300) throw new Error(`PocketBase ${method} ${path} → ${res.status} ${text.slice(0, 200)}`);
-    return text ? JSON.parse(text) : null;
-  };
-  // Pages through the collection so a job never silently sees only page 1.
-  const list = async (collection, { filter = '', sort = '', expand = '', perPage = 200, max = 5000 } = {}) => {
-    const out = [];
-    for (let page = 1; out.length < max; page++) {
-      const qs = new URLSearchParams({ page: String(page), perPage: String(perPage) });
-      // sort is opt-in on purpose: PocketBase >= 0.23 rejects sort=-created
-      // unless the collection actually declares the autodate field.
-      if (sort) qs.set('sort', sort);
-      if (filter) qs.set('filter', filter);
-      if (expand) qs.set('expand', expand);
-      const data = await call('GET', `/api/collections/${collection}/records?${qs}`);
-      out.push(...data.items);
-      if (page >= data.totalPages || data.items.length === 0) break;
-    }
-    return out;
-  };
-  // Shaped like the official PocketBase JS SDK — pb.collection(x).getFullList() —
-  // so job code reads like the SDK docs, without the per-project dependency.
-  return {
-    url,
-    list,
-    collection: (name) => ({
-      getFullList: (opts) => list(name, opts),
-      getOne: (id, { expand = '' } = {}) =>
-        call('GET', `/api/collections/${name}/records/${id}${expand ? `?expand=${expand}` : ''}`),
-      create: (body) => call('POST', `/api/collections/${name}/records`, body),
-      update: (id, body) => call('PATCH', `/api/collections/${name}/records/${id}`, body),
-      delete: (id) => call('DELETE', `/api/collections/${name}/records/${id}`),
-    }),
-  };
-};
+  return existsSync(f) ? readEnvFile(f) : null;
+});
 
 // -- Telegram -----------------------------------------------------------------
 const topicFor = (slug) => {
