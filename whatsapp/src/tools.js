@@ -20,8 +20,13 @@ const VISIT_WALL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 // finger, not a decision.
 const CONFIRMATION_GUARD_MS = 60 * 60 * 1000;
 // Twilio 63016: free-form text outside the 24-hour customer window. Only an
-// approved template goes through then, and templates arrive with E5.
+// approved template goes through then; without the chassis there is none.
 const OUTSIDE_WINDOW = /63016|outside the allowed window|24[- ]hour/i;
+// The chassis says the same thing by code: no window and no approved template.
+const NO_WINDOW_CODES = new Set(['outside_window', 'template_not_approved']);
+// The template the chassis sends for a visit confirmation (plantillas.clave). // lang-sweep: allow
+const VISIT_TEMPLATE = 'visita.confirmacion'; // lang-sweep: allow
+const TEMPLATE_KEY = /^[a-z0-9_.]+$/;
 
 const leadView = (l) => ({
   id: l.id,
@@ -66,6 +71,36 @@ const sendFailure = (e) => {
   return `The message could not be sent (${maskPhones(text).slice(0, 200)}). Nothing was confirmed; the visit is still pending.`;
 };
 
+/** The chassis's refusal of a visit confirmation, in words the caller can act on. */
+const chassisFailure = (e) => {
+  if (NO_WINDOW_CODES.has(e?.code)) {
+    return 'WhatsApp refused the message: the lead has not written to the agency\'s number in the last 24 hours, so only an approved template could reach them, and the visit confirmation template is not yet approved by Twilio. Nothing was sent; the visit is still pending.';
+  }
+  return `The message could not be sent (${chassisReason(e)}). Nothing was confirmed; the visit is still pending.`;
+};
+
+/** The chassis's refusal of a template, in words the caller can act on. */
+const templateFailure = (e) => {
+  if (NO_WINDOW_CODES.has(e?.code)) {
+    return 'WhatsApp refused the message: the lead has not written to the agency\'s number in the last 24 hours, so only an approved template could reach them, and this template is not yet approved by Twilio. Nothing was sent.';
+  }
+  return `The template could not be sent (${chassisReason(e)}). Nothing was sent.`;
+};
+
+/** "code: text" of a ChassisError (or any error), phones masked, short. */
+const chassisReason = (e) => {
+  const code = e?.code ?? 'error';
+  const text = maskPhones(e?.text ?? e?.message ?? e).slice(0, 200);
+  return text ? `${code}: ${text}` : String(code);
+};
+const chassisCode = (e) => String(e?.code ?? twilioCode(e) ?? 'chassis_error');
+/**
+ * No answer (a timeout, an unreachable chassis) or a 2xx without a usable
+ * body: the message may have gone out. Never "not sent", never a retry.
+ */
+const outcomeUnknown = (e) => e?.status === 0 || (e?.status >= 200 && e?.status < 300);
+const UNKNOWN_OUTCOME = 'The chassis did not answer in time; the message may have gone out. Check the lead\'s last activity in the CRM before sending again.';
+
 /**
  * @param {object} ctx
  * @param {object} ctx.pb       the project's PocketBase client
@@ -74,10 +109,13 @@ const sendFailure = (e) => {
  * @param {(topic: string, text: string) => Promise<void>} [ctx.notify] Telegram
  * @param {{ name?: string, send: (to: string, text: string) => Promise<string[]> }} [ctx.transport]
  *        the outbound WhatsApp channel; absent (tests) or the console, nothing is sent
+ * @param {{ name: 'chassis', sendWhatsapp: (payload: object) => Promise<object> }} [ctx.chassis]
+ *        the chassis's /send-whatsapp (src/chassis.js); absent, the visit
+ *        confirmation goes through the transport and templates are refused
  * @param {() => Date} [ctx.now]
  */
 export function buildTools(ctx) {
-  const { pb, db, contact, transport } = ctx;
+  const { pb, db, contact, transport, chassis } = ctx;
   const now = ctx.now ?? (() => new Date());
   const audit = (eventType, payload) => db.logEvent(eventType, {
     project_id: contact.project_id, contact_id: contact.id, via: 'whatsapp', ...payload,
@@ -303,11 +341,14 @@ export function buildTools(ctx) {
 
       const locale = lead.idioma === 'en' ? 'en' : 'es';
       const subject = t(locale, 'visit_confirmation_subject');
-      const text = t(locale, 'visit_confirmation', {
+      // The same four values feed the locale string here and the template's
+      // placeholders at the chassis: the two bodies read the same.
+      const variables = {
         nombre: lead.nombre, // PocketBase field names, lang-sweep: allow
         propiedad: visit.expand?.propiedad?.titulo || t(locale, 'visit_property_fallback'),
         ...madridWords(at, locale),
-      });
+      };
+      const text = t(locale, 'visit_confirmation', variables);
       // The console prints instead of sending: a "confirmed" visit nobody was
       // told about would be a lie in the CRM, so it is refused with a preview.
       if (!transport || transport.name === 'console') {
@@ -328,6 +369,36 @@ export function buildTools(ctx) {
         lead: lead.id, tipo: 'whatsapp', direccion: 'saliente', asunto: subject, nota: text, estado_envio: 'registrado',
       });
       sentThisTurn.add(visit_id);
+      if (chassis) {
+        // The chassis picks free text or the approved template by the window,
+        // writes the envios row and moves this activity to enviado (or error)
+        // and the lead's ultimo_contacto; the bot only owns the visit's state.
+        let sent;
+        try {
+          sent = await chassis.sendWhatsapp({ lead_id: lead.id, plantilla: VISIT_TEMPLATE, variables, actividad_id: activity.id });
+        } catch (e) {
+          if (outcomeUnknown(e)) {
+            // The registered row stays as it is: the chassis may still move
+            // it to enviado, and it keeps the hour guard closed either way.
+            await audit('visita.confirmation_unknown', { visit_id, lead_id: lead.id, activity_id: activity.id, code: chassisCode(e) });
+            return refuse('send_unknown', UNKNOWN_OUTCOME);
+          }
+          const error = maskPhones(e?.text ?? e?.message ?? e).slice(0, 500);
+          await pb.update('actividades', activity.id, { estado_envio: 'error', nota: error });
+          await audit('visita.confirmation_failed', { visit_id, lead_id: lead.id, activity_id: activity.id, code: chassisCode(e), error: error.slice(0, 200) });
+          return refuse('send_failed', chassisFailure(e));
+        }
+        try {
+          await pb.update('visitas', visit_id, { resultado: 'confirmada' });
+        } catch (e) {
+          // The message is out; the CRM did not take the note. Never send again to fix that.
+          await audit('visita.confirmation_unrecorded', { visit_id, lead_id: lead.id, activity_id: activity.id, envio_id: sent.envio_id ?? null, mensaje_id: sent.mensaje_id ?? null, error: maskPhones(e?.message ?? e).slice(0, 200) });
+          return refuse('sent_not_recorded', `The confirmation reached WhatsApp (message ${sent.mensaje_id ?? sent.envio_id}) but the CRM could not mark the visit confirmed (${maskPhones(e?.message ?? e).slice(0, 200)}). Do not send it again; tell the caller to check the visit in the CRM.`);
+        }
+        // `route` is how the chassis sent it (free_text | content); `via` stays the bot's channel marker.
+        await audit('visita.confirmacion', { visit_id, lead_id: lead.id, activity_id: activity.id, envio_id: sent.envio_id ?? null, route: sent.via ?? null });
+        return json({ ok: true, visit_id, activity_id: activity.id, envio_id: sent.envio_id ?? null, route: sent.via ?? null, resultado: 'confirmada', sent_to: lead.nombre, when_madrid: madridStamp(at) }); // lang-sweep: allow
+      }
       let sids;
       try {
         sids = await transport.send(to, text);
@@ -349,6 +420,43 @@ export function buildTools(ctx) {
       }
       await audit('visita.confirmacion', { visit_id, lead_id: lead.id, activity_id: activity.id });
       return json({ ok: true, visit_id, activity_id: activity.id, resultado: 'confirmada', sent_to: lead.nombre, when_madrid: madridStamp(at) }); // lang-sweep: allow
+    },
+  });
+
+  const sendTemplate = betaZodTool({
+    name: 'send_template',
+    description: 'Send a lead one of the agency\'s WhatsApp templates (by its key, as the CRM\'s templates screen shows it) from the agency\'s number, through the chassis, in the lead\'s language. The chassis renders the text, fills the lead\'s name, and uses the approved Twilio template when the lead has not written in the last 24 hours. Only after the caller confirmed the lead, the template and the values. Refuses when the chassis is not configured, from the console, and the same template to the same lead twice within an hour.',
+    inputSchema: z.object({
+      lead_id: z.string().min(1),
+      clave: z.string().min(1).max(80).regex(TEMPLATE_KEY, 'lowercase letters, digits, dots and underscores').describe('The template key (plantillas.clave), e.g. visita.recordatorio'), // lang-sweep: allow
+      variables: z.record(z.string(), z.string()).optional().describe('Values for the template\'s placeholders by name; nombre comes from the lead when missing'), // lang-sweep: allow
+    }),
+    run: async ({ lead_id, clave, variables }) => {
+      if (!chassis) return refuse('no_chassis', 'Templates go out through the chassis, which is not configured on this service; nothing was sent. Tell the caller the team has to enable it.');
+      // The console prints instead of sending; the chassis would send for real.
+      if (!transport || transport.name === 'console') return refuse('no_transport', 'Sending WhatsApp messages is not available from this channel; nothing was sent.');
+      // The same template to the same lead inside the hour is a repeat: the
+      // chassis's envios row is the record, whatever route it took.
+      const since = pbStamp(new Date(now().getTime() - CONFIRMATION_GUARD_MS));
+      const recent = await pb.list('envios', {
+        filter: `lead = ${pbQuote(lead_id)} && plantilla.clave = ${pbQuote(clave)} && estado != 'error' && created >= ${pbQuote(since)}`, // lang-sweep: allow
+        perPage: 1, max: 1,
+      });
+      if (recent.length) return refuse('recently_sent', `This lead already received the ${clave} template less than an hour ago; nothing was sent again.`);
+      let sent;
+      try {
+        // No actividad_id: the chassis writes the outbound activity itself.
+        sent = await chassis.sendWhatsapp({ lead_id, plantilla: clave, variables: variables ?? {} }); // lang-sweep: allow
+      } catch (e) {
+        if (outcomeUnknown(e)) {
+          await audit('plantilla.send_unknown', { lead_id, clave, code: chassisCode(e) }); // lang-sweep: allow
+          return refuse('send_unknown', UNKNOWN_OUTCOME, { code: chassisCode(e) });
+        }
+        await audit('plantilla.send_failed', { lead_id, clave, code: chassisCode(e) }); // lang-sweep: allow
+        return refuse('send_failed', templateFailure(e), { code: chassisCode(e) });
+      }
+      await audit('plantilla.sent', { lead_id, clave, envio_id: sent.envio_id ?? null, route: sent.via ?? null }); // lang-sweep: allow
+      return json(sent);
     },
   });
 
@@ -375,7 +483,7 @@ export function buildTools(ctx) {
     },
   });
 
-  return [listStaleLeads, listRecentLeads, searchLeads, getLead, listProperties, addLeadNote, logContact, setLeadStage, createVisit, confirmVisit, requestFeature];
+  return [listStaleLeads, listRecentLeads, searchLeads, getLead, listProperties, addLeadNote, logContact, setLeadStage, createVisit, confirmVisit, sendTemplate, requestFeature];
 }
 
 /** Send to a Telegram topic through the factory's script (Spanish payloads, HTML). */

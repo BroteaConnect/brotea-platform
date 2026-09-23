@@ -8,6 +8,7 @@ import { createDb } from './db.js';
 import { createAgent } from './agent.js';
 import { createHandler } from './handle.js';
 import { createTranscriber } from './transcribe.js';
+import { createChassis } from './chassis.js';
 import { telegramNotify } from './tools.js';
 import { createTwilioTransport, parseInbound, validSignature } from './transports/twilio.js';
 
@@ -53,12 +54,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const transcriber = createTranscriber({ apiKey: config.groqApiKey });
   const app = buildApp(config, { db, agents, transport, transcriber });
   createServer((req, res) => app(req, res).catch((e) => { console.error(e); res.writeHead(500); res.end(); }))
-    .listen(config.port, config.listenHost, () => console.log(`brotea-whatsapp listening on ${config.listenHost}:${config.port}${WEBHOOK_PATH}; voice notes ${transcriber.enabled ? 'on' : 'off (no GROQ_API_KEY)'}`));
+    .listen(config.port, config.listenHost, () => console.log(`brotea-whatsapp listening on ${config.listenHost}:${config.port}${WEBHOOK_PATH}; voice notes ${transcriber.enabled ? 'on' : 'off (no GROQ_API_KEY)'}; chassis ${agents.chassis ? 'on' : 'off (no CHASSIS_URL/OUTBOUND_SECRET)'}`));
 }
 
-/** One Anthropic client for the process; the PocketBase client arrives with the contact. */
-export function createAgentRouter(config, db, client = new Anthropic()) {
+/**
+ * One Anthropic client and one chassis client for the process; the PocketBase
+ * client arrives with the contact. `chassis` is exposed so the boot line can
+ * say whether templates can go out.
+ */
+export function createAgentRouter(config, db, client = new Anthropic(), chassis = config.chassis ? createChassis(config.chassis) : null) {
   return {
-    reply: (contact, text, { pb, notify, transport }) => createAgent({ config, db, pb, notify, transport, client }).reply(contact, text),
+    chassis,
+    reply: (contact, text, { pb, notify, transport }) => createAgent({ config, db, pb, notify, transport, chassis, client }).reply(contact, text),
   };
 }

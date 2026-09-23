@@ -21,6 +21,8 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
    │                                              src/agent.js   history + message → tools → reply
    │                                                       │ src/tools.js over pb-<slug>
    └──Twilio Messages API◀── src/transports/twilio.js ◀────┘
+                                                           │
+   lead ◀── Twilio ◀── chassis POST /send-whatsapp ◀── src/chassis.js (a visit confirmation, a template)
 ```
 
 - **Who may talk**: a row in `whatsapp_contacts` (phone in E.164, project,
@@ -85,6 +87,32 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
   `projects/inmobiliaria/jobs/lib.mjs` means (48 h, `nutriendo` and `vendido`
   excluded, no date = most urgent), so the agent and the 09:00 agenda never
   disagree.
+- **Messages the agency starts go through the chassis** when `CHASSIS_URL`
+  and `OUTBOUND_SECRET` are set: `src/chassis.js` posts `{lead_id,
+  plantilla, variables, actividad_id?}` to `POST
+  ${CHASSIS_URL}/send-whatsapp?secret=…` and the chassis picks free text
+  inside Twilio's 24-hour window or the approved Content template outside
+  it, writes the `envios` row, moves the activity to `enviado` / `error` and
+  takes Twilio's status callbacks. The bot keeps the visit's state and the
+  audit: `visita.confirmacion {visit_id, lead_id, activity_id, envio_id,
+  route}` (`route` is how the chassis sent it, `free_text` or `content`;
+  `via` stays `whatsapp`, the bot's channel marker),
+  `visita.confirmation_failed {…, code, error}` where `code` is the chassis's
+  (`no_phone`, `no_consent`, `outside_window`, `template_not_approved`,
+  `template_unknown`, `variables_missing`, a Twilio numeric code, …) or
+  `chassis_<status>`; `plantilla.sent {lead_id, clave, envio_id, route}` / <!-- lang-sweep: allow -->
+  `plantilla.send_failed {lead_id, clave, code}` for `send_template`. No <!-- lang-sweep: allow -->
+  answer at all (`chassis_timeout`, `chassis_unreachable`) or a 2xx without
+  a usable body (`chassis_200`) is an **unknown outcome**, never "not sent":
+  the registered activity is left as it is (the chassis may still move it to
+  `enviado`, and it keeps the hour guard closed), the event is
+  `visita.confirmation_unknown` / `plantilla.send_unknown {…, code}` and the <!-- lang-sweep: allow -->
+  tool refuses `send_unknown`, telling the model to check the lead's last
+  activity before sending again. The
+  secret never reaches an error, an event or a log line. Without the
+  chassis, `confirm_visit` sends through Twilio directly as before (free
+  text only, so outside the window it fails with 63016) and `send_template`
+  refuses with `no_chassis`.
 
 ## Tools the agent has
 
@@ -99,7 +127,8 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
 | `log_contact` | yes | call, email, WhatsApp or visit; resets `ultimo_contacto` |
 | `set_lead_stage` | yes | moves `etapa` |
 | `create_visit` | yes | a `visitas` row (`pendiente`) at a Madrid wall time, with the linked CRM user (else the lead's owner) as `agente`; the same lead at the same time returns the existing row; sends nothing |
-| `confirm_visit` | yes | sends the lead its confirmation from the agency's number in the lead's language (only to an unmistakable E.164 number), logs an outbound `actividades` row (`registrado` before the send, `enviado` or `error` after), marks the visit `confirmada`; refuses in the turn that booked the visit, from the console, the same body twice within an hour, and outside Twilio's 24-hour window (a template is E5) |
+| `confirm_visit` | yes | sends the lead its confirmation from the agency's number in the lead's language (only to an unmistakable E.164 number), logs an outbound `actividades` row (`registrado` before the send, `enviado` or `error` after), marks the visit `confirmada`; refuses in the turn that booked the visit, from the console, and the same body twice within an hour. With the chassis, the send is `POST /send-whatsapp` with the `visita.confirmacion` template and `{nombre, propiedad, fecha, hora}` on that activity, so outside the 24-hour window the approved template goes out (not yet approved: `send_failed`, the visit stays `pendiente`); without it, free text through Twilio, which 63016s outside the window |
+| `send_template` | yes | sends a lead one of the agency's templates by key (`plantillas.clave`, `^[a-z0-9_.]+$`) with named variables through the chassis, which writes the activity and the `envios` row; refuses without the chassis (`no_chassis`), from the console (`no_transport`) and the same key to the same lead inside the hour (`recently_sent`, read from `envios`); returns the chassis's body (`envio_id`, `mensaje_id`, `via`); a chassis that does not answer is `send_unknown`, not a failure | <!-- lang-sweep: allow -->
 | `request_feature` | yes | a `features` row + a note to the project's topic |
 
 ## Run
@@ -128,6 +157,8 @@ console):
 | `WHATSAPP_MODEL` | default `claude-opus-5` |
 | `WHATSAPP_INBOUND_PROJECT` | slug of the project an unknown sender becomes a lead of; unset, the one project with contacts when there is exactly one, else strangers are dropped |
 | `GROQ_API_KEY` | optional; turns voice notes into text through Groq. Unset, an audio inbound gets the fixed "I can't listen to voice notes yet" line and a `whatsapp.audio_unavailable` event, never a crash |
+| `CHASSIS_URL` | optional, with `OUTBOUND_SECRET`: the project's chassis (requirements-api), e.g. `https://api.brotea.dev`; `confirm_visit` and `send_template` post to its `/send-whatsapp`. Either one unset: no chassis, and the boot line says `chassis off` |
+| `OUTBOUND_SECRET` | the chassis's outbound secret (the same value its `OUTBOUND_SECRET` holds); it travels only in the query string of that request |
 
 PocketBase credentials come from `~/.config/brotea/pb-<slug>.env`, the same
 file the scheduled jobs use. A project without that file has no agent.
@@ -171,6 +202,8 @@ Traefik watches. It routes `wa.brotea.dev` to `host.docker.internal:8790`;
 inside the proxy that name is the host's docker0 address (10.0.0.1), so the
 service runs with `LISTEN_HOST=10.0.0.1`. `*.brotea.dev` already points at
 the box, and the certificate is issued by the proxy's `letsencrypt` resolver.
+
+The boot line reports what is on: `voice notes on|off`, `chassis on|off`.
 
 Persistent: `brotea-whatsapp.service`, env from `/etc/brotea/whatsapp.env`,
 logs via `journalctl -u brotea-whatsapp`. Do NOT put tokens or any credentials
