@@ -47,14 +47,16 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
 
 | Tool | Writes | What |
 | --- | --- | --- |
-| `list_stale_leads` | no | leads waiting > 48 h, most abandoned first |
-| `list_recent_leads` | no | the latest leads that arrived, newest first, optional origin and stage |
-| `search_leads` | no | by name, phone or email fragment, optional stage |
+| `list_stale_leads` | no | leads waiting > 48 h, most abandoned first; `mine` narrows to the caller's assigned leads |
+| `list_recent_leads` | no | the latest leads that arrived, newest first, optional origin, stage and `mine` |
+| `search_leads` | no | by name, phone or email fragment, optional stage and `mine` |
 | `get_lead` | no | one lead with its last 15 activities |
 | `list_properties` | no | portfolio, optional status and text filter |
 | `add_lead_note` | yes | an `actividades` row of type `nota` |
 | `log_contact` | yes | call, email, WhatsApp or visit; resets `ultimo_contacto` |
 | `set_lead_stage` | yes | moves `etapa` |
+| `create_visit` | yes | a `visitas` row (`pendiente`) at a Madrid wall time, with the linked CRM user (else the lead's owner) as `agente`; the same lead at the same time returns the existing row; sends nothing |
+| `confirm_visit` | yes | sends the lead its confirmation from the agency's number in the lead's language (only to an unmistakable E.164 number), logs an outbound `actividades` row (`registrado` before the send, `enviado` or `error` after), marks the visit `confirmada`; refuses in the turn that booked the visit, from the console, the same body twice within an hour, and outside Twilio's 24-hour window (a template is E5) |
 | `request_feature` | yes | a `features` row + a note to the project's topic |
 
 ## Run

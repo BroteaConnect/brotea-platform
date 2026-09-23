@@ -7,12 +7,21 @@ import { execFile } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pbQuote } from './pocketbase.js';
-import { staleLeads, ALERT_DAYS, STALE_HOURS } from './rules.js';
+import { staleLeads, leadPhoneE164, ALERT_DAYS, STALE_HOURS } from './rules.js';
+import { madridWallToUtc, madridStamp, madridWords } from './clock.js';
+import { t } from './copy.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const STAGES = ['nuevo', 'contactado', 'visita', 'oferta', 'reservado', 'vendido', 'nutriendo'];
 const CONTACT_KINDS = ['llamada', 'email', 'whatsapp', 'visita'];
+const VISIT_WALL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+// A second confirmation of the same visit inside this window is a slip of the
+// finger, not a decision.
+const CONFIRMATION_GUARD_MS = 60 * 60 * 1000;
+// Twilio 63016: free-form text outside the 24-hour customer window. Only an
+// approved template goes through then, and templates arrive with E5.
+const OUTSIDE_WINDOW = /63016|outside the allowed window|24[- ]hour/i;
 
 const leadView = (l) => ({
   id: l.id,
@@ -38,6 +47,25 @@ const propertyView = (p) => ({
 });
 
 const json = (v) => JSON.stringify(v);
+const refuse = (reason, message, extra = {}) => json({ ok: false, reason, message, ...extra });
+
+// PocketBase serializes dates as "YYYY-MM-DD HH:MM:SS.sssZ" (space, not T).
+const parsePbDate = (s) => (s ? new Date(String(s).replace(' ', 'T')) : null);
+const pbStamp = (d) => d.toISOString().replace('T', ' ');
+
+/** Digit runs long enough to be a phone become "+…": provider errors quote the number they refused. */
+const maskPhones = (s) => String(s).replace(/\+?\d[\d\s-]{6,}\d/g, '+…');
+/** Twilio's five-digit error code when the message carries one, else null. */
+const twilioCode = (e) => (/\b(\d{5})\b/.exec(String(e?.message ?? e)) || [])[1] ?? null;
+
+/** The provider's refusal, in words the caller can act on. */
+const sendFailure = (e) => {
+  const text = String(e?.message ?? e);
+  if (OUTSIDE_WINDOW.test(text)) {
+    return 'WhatsApp refused a free-form message: the lead has not written to the agency\'s number in the last 24 hours, so only an approved template could reach them, and templates are not available yet. Nothing was sent; the visit is still pending.';
+  }
+  return `The message could not be sent (${maskPhones(text).slice(0, 200)}). Nothing was confirmed; the visit is still pending.`;
+};
 
 /**
  * @param {object} ctx
@@ -45,23 +73,38 @@ const json = (v) => JSON.stringify(v);
  * @param {object} ctx.db       platform database (features, events, topics)
  * @param {object} ctx.contact  the row from whatsapp_contacts (+ project fields)
  * @param {(topic: string, text: string) => Promise<void>} [ctx.notify] Telegram
+ * @param {{ name?: string, send: (to: string, text: string) => Promise<string[]> }} [ctx.transport]
+ *        the outbound WhatsApp channel; absent (tests) or the console, nothing is sent
  * @param {() => Date} [ctx.now]
  */
 export function buildTools(ctx) {
-  const { pb, db, contact } = ctx;
+  const { pb, db, contact, transport } = ctx;
   const now = ctx.now ?? (() => new Date());
   const audit = (eventType, payload) => db.logEvent(eventType, {
     project_id: contact.project_id, contact_id: contact.id, via: 'whatsapp', ...payload,
   });
+  // One buildTools call is one turn of the conversation. The prompt asks for
+  // a yes between booking and confirming; these sets make the tools enforce
+  // it, and stop a second send when the model retries inside the turn.
+  const createdThisTurn = new Set();
+  const sentThisTurn = new Set();
+
+  // "My leads" only means something for a contact linked to a CRM user; a
+  // manager or an unlinked agent gets told, not an empty list.
+  const mineField = z.boolean().optional().describe('Only the caller\'s own leads ("mis leads", "my leads"): those assigned to the CRM user linked to the caller'); // lang-sweep: allow
+  const NOT_LINKED = refuse('not_linked', 'This contact is not linked to a CRM user, so "my leads" cannot be resolved. Ask for all leads instead, or have the team link the contact.');
+  const mineFilter = () => `asignado = ${pbQuote(contact.user_id)}`;
 
   const listStaleLeads = betaZodTool({
     name: 'list_stale_leads',
     description: `Leads waiting for a contact for more than ${STALE_HOURS} hours, most abandoned first. Excludes parked (nutriendo) and won (vendido) leads. Days over ${ALERT_DAYS} are flagged.`,
     inputSchema: z.object({
       limit: z.number().int().min(1).max(50).default(10).describe('Max leads to return'),
+      mine: mineField,
     }),
-    run: async ({ limit }) => {
-      const leads = await pb.list('leads', { expand: 'propiedad' });
+    run: async ({ limit, mine }) => {
+      if (mine && !contact.user_id) return NOT_LINKED;
+      const leads = await pb.list('leads', { filter: mine ? mineFilter() : '', expand: 'propiedad' });
       const stale = staleLeads(leads, now()).slice(0, limit);
       return json(stale.map(({ lead, hours }) => ({
         ...leadView(lead),
@@ -81,11 +124,14 @@ export function buildTools(ctx) {
       // web, cartel, whatsapp and histórico.
       origin: z.string().min(1).max(40).optional().describe("Only leads from this origin: 'web', 'cartel', 'whatsapp' or 'histórico'"),
       stage: z.enum(STAGES).optional(),
+      mine: mineField,
     }),
-    run: async ({ limit, origin, stage }) => {
+    run: async ({ limit, origin, stage, mine }) => {
+      if (mine && !contact.user_id) return NOT_LINKED;
       const parts = [];
       if (origin) parts.push(`origen = ${pbQuote(origin)}`);
       if (stage) parts.push(`etapa = ${pbQuote(stage)}`);
+      if (mine) parts.push(mineFilter());
       const leads = await pb.list('leads', {
         filter: parts.join(' && '), sort: '-created', expand: 'propiedad', perPage: limit, max: limit,
       });
@@ -99,11 +145,14 @@ export function buildTools(ctx) {
     inputSchema: z.object({
       query: z.string().min(1).max(80).describe('Fragment of the name, phone or email'),
       stage: z.enum(STAGES).optional(),
+      mine: mineField,
     }),
-    run: async ({ query, stage }) => {
+    run: async ({ query, stage, mine }) => {
+      if (mine && !contact.user_id) return NOT_LINKED;
       const q = pbQuote(query);
       const parts = [`(nombre ~ ${q} || telefono ~ ${q} || email ~ ${q})`];
       if (stage) parts.push(`etapa = ${pbQuote(stage)}`);
+      if (mine) parts.push(mineFilter());
       const leads = await pb.list('leads', { filter: parts.join(' && '), expand: 'propiedad', max: 20 });
       return json(leads.map(leadView));
     },
@@ -170,7 +219,7 @@ export function buildTools(ctx) {
       note: z.string().max(2000).optional(),
     }),
     run: async ({ lead_id, kind, note }) => {
-      const stamp = now().toISOString().replace('T', ' ');
+      const stamp = pbStamp(now());
       const row = await pb.create('actividades', {
         lead: lead_id, tipo: kind, direccion: 'saliente', nota: note ?? '', estado_envio: 'registrado',
       });
@@ -189,6 +238,118 @@ export function buildTools(ctx) {
       await pb.update('leads', lead_id, { etapa: stage });
       await audit('lead.stage_changed', { lead_id, from: before.etapa, to: stage });
       return json({ ok: true, from: before.etapa, to: stage });
+    },
+  });
+
+  const createVisit = betaZodTool({
+    name: 'create_visit',
+    description: 'Book a visit for a lead at a Madrid date and time, optionally on one property, with the caller as the agent when they are linked to a CRM user. Writes the visit as pending; it sends nothing to the lead (confirm_visit does, in a later turn). Only after the caller confirmed the lead, the date and the time.',
+    inputSchema: z.object({
+      lead_id: z.string().min(1),
+      propiedad_id: z.string().min(1).optional().describe('The property to visit, when known'),
+      when: z.string().regex(VISIT_WALL_TIME, 'YYYY-MM-DDTHH:mm').describe('Madrid wall time as YYYY-MM-DDTHH:mm, e.g. 2026-10-25T11:00'),
+      notes: z.string().max(2000).optional(),
+    }),
+    run: async ({ lead_id, propiedad_id, when, notes }) => {
+      const at = madridWallToUtc(when);
+      if (!at) return refuse('bad_date', `"${when}" is not a date and time that exists in Madrid. Ask the caller for the day and the hour again.`);
+      if (at.getTime() <= now().getTime()) return refuse('past', `${madridStamp(at)} is already past (now it is ${madridStamp(now())} in Madrid). Ask the caller for a future date.`);
+      let lead;
+      try { lead = await pb.getOne('leads', lead_id); } catch { return refuse('no_lead', `No lead with id ${lead_id}. Search for the lead first.`); }
+      if (propiedad_id) {
+        try { await pb.getOne('propiedades', propiedad_id); } catch { return refuse('no_property', `No property with id ${propiedad_id}. List the properties first.`); }
+      }
+      // The same lead at the same time is the same visit: a repeated call
+      // (a retry, a second yes) returns the row that exists instead of a twin.
+      const twins = await pb.list('visitas', {
+        filter: `lead = ${pbQuote(lead_id)} && cuando = ${pbQuote(pbStamp(at))} && resultado = 'pendiente'`, perPage: 1, max: 1,
+      });
+      if (twins.length) {
+        return json({ ok: true, visit_id: twins[0].id, lead: lead.nombre, when_madrid: madridStamp(at), resultado: 'pendiente', existing: true }); // lang-sweep: allow
+      }
+      const row = await pb.create('visitas', {
+        lead: lead_id,
+        propiedad: propiedad_id || undefined,
+        // The caller when they are a CRM user; else the lead's owner, so a
+        // manager's booking still lands on the right agent's agenda.
+        agente: contact.user_id || lead.asignado || undefined,
+        cuando: at.toISOString(),
+        resultado: 'pendiente',
+        notas: notes ?? '',
+      });
+      createdThisTurn.add(row.id);
+      await audit('visita.created', { visit_id: row.id, lead_id, propiedad_id: propiedad_id ?? null, cuando: at.toISOString() });
+      return json({ ok: true, visit_id: row.id, lead: lead.nombre, when_madrid: madridStamp(at), resultado: 'pendiente' }); // lang-sweep: allow
+    },
+  });
+
+  const confirmVisit = betaZodTool({
+    name: 'confirm_visit',
+    description: 'Send the lead a WhatsApp confirmation of a booked visit from the agency\'s number, in the lead\'s language, and mark the visit confirmed. Refuses a visit booked in this same turn (the caller must see the lead\'s name and the date and say yes in their next message), a visit already confirmed, and a repeat inside the hour.',
+    inputSchema: z.object({ visit_id: z.string().min(1) }),
+    run: async ({ visit_id }) => {
+      let visit;
+      try { visit = await pb.getOne('visitas', visit_id, 'lead,propiedad'); } catch { return refuse('no_visit', `No visit with id ${visit_id}.`); }
+      if (createdThisTurn.has(visit_id)) return refuse('same_turn', 'This visit was booked in this same turn. Tell the caller it is booked, ask whether to send the confirmation, and call this tool only after their next message says yes.');
+      if (sentThisTurn.has(visit_id)) return refuse('already_sent_this_turn', 'A confirmation for this visit already went out in this turn; nothing was sent again.');
+      if (visit.resultado === 'confirmada') return refuse('already_confirmed', 'This visit is already confirmed; nothing was sent again.');
+      const lead = visit.expand?.lead;
+      if (!lead) return refuse('no_lead', 'This visit has no lead attached, so there is nobody to confirm it to.');
+      // Only a number that is unmistakably one phone in one country goes out:
+      // a lead's name and a property title must never reach a stranger.
+      const to = leadPhoneE164(lead.telefono);
+      if (!to) return refuse('no_phone', `The phone on ${lead.nombre}'s lead is not a usable number (it needs a country code, or a 9-digit Spanish number). Ask the caller to fix it on the lead first; nothing was sent.`); // lang-sweep: allow
+      const at = parsePbDate(visit.cuando);
+      if (!at || Number.isNaN(at.getTime())) return refuse('bad_date', 'This visit has no date; fix the visit before confirming it.');
+
+      const locale = lead.idioma === 'en' ? 'en' : 'es';
+      const subject = t(locale, 'visit_confirmation_subject');
+      const text = t(locale, 'visit_confirmation', {
+        nombre: lead.nombre, // PocketBase field names, lang-sweep: allow
+        propiedad: visit.expand?.propiedad?.titulo || t(locale, 'visit_property_fallback'),
+        ...madridWords(at, locale),
+      });
+      // The console prints instead of sending: a "confirmed" visit nobody was
+      // told about would be a lie in the CRM, so it is refused with a preview.
+      if (!transport || transport.name === 'console') {
+        return refuse('no_transport', 'Sending WhatsApp messages is not available from this channel; nothing was sent and the visit is still pending.', { preview: text });
+      }
+      // The same body (it names the date, the hour and the property) inside
+      // the hour is a repeat; another visit of the same lead is not.
+      const since = pbStamp(new Date(now().getTime() - CONFIRMATION_GUARD_MS));
+      const recent = await pb.list('actividades', {
+        filter: `lead = ${pbQuote(lead.id)} && tipo = 'whatsapp' && direccion = 'saliente' && nota = ${pbQuote(text)} && estado_envio != 'error' && created >= ${pbQuote(since)}`,
+        perPage: 1, max: 1,
+      });
+      if (recent.length) return refuse('recently_sent', `${lead.nombre} already received this confirmation less than an hour ago; nothing was sent again.`); // lang-sweep: allow
+
+      // The row exists before the send, so a crash between the send and the
+      // bookkeeping still leaves the guard row and no second message.
+      const activity = await pb.create('actividades', {
+        lead: lead.id, tipo: 'whatsapp', direccion: 'saliente', asunto: subject, nota: text, estado_envio: 'registrado',
+      });
+      sentThisTurn.add(visit_id);
+      let sids;
+      try {
+        sids = await transport.send(to, text);
+      } catch (e) {
+        const error = maskPhones(e?.message ?? e).slice(0, 500);
+        await pb.update('actividades', activity.id, { estado_envio: 'error', nota: error });
+        await audit('visita.confirmation_failed', { visit_id, lead_id: lead.id, activity_id: activity.id, error: error.slice(0, 200), code: twilioCode(e) });
+        return refuse('send_failed', sendFailure(e));
+      }
+      const sid = sids?.[0] ?? '';
+      try {
+        await pb.update('actividades', activity.id, { estado_envio: 'enviado', mensaje_id: sid });
+        await pb.update('visitas', visit_id, { resultado: 'confirmada' });
+        await pb.update('leads', lead.id, { ultimo_contacto: pbStamp(now()) });
+      } catch (e) {
+        // The message is out; the CRM did not take the note. Never send again to fix that.
+        await audit('visita.confirmation_unrecorded', { visit_id, lead_id: lead.id, activity_id: activity.id, mensaje_id: sid, error: maskPhones(e?.message ?? e).slice(0, 200) });
+        return refuse('sent_not_recorded', `The confirmation reached WhatsApp (message ${sid}) but the CRM could not record it (${maskPhones(e?.message ?? e).slice(0, 200)}). Do not send it again; tell the caller to check the visit in the CRM.`);
+      }
+      await audit('visita.confirmacion', { visit_id, lead_id: lead.id, activity_id: activity.id });
+      return json({ ok: true, visit_id, activity_id: activity.id, resultado: 'confirmada', sent_to: lead.nombre, when_madrid: madridStamp(at) }); // lang-sweep: allow
     },
   });
 
@@ -215,7 +376,7 @@ export function buildTools(ctx) {
     },
   });
 
-  return [listStaleLeads, listRecentLeads, searchLeads, getLead, listProperties, addLeadNote, logContact, setLeadStage, requestFeature];
+  return [listStaleLeads, listRecentLeads, searchLeads, getLead, listProperties, addLeadNote, logContact, setLeadStage, createVisit, confirmVisit, requestFeature];
 }
 
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

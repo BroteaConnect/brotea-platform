@@ -55,3 +55,17 @@ export const normalizePhone = (raw) => {
   if (!digits) return null;
   return digits.startsWith('+') ? `+${digits.slice(1).replace(/\+/g, '')}` : `+${digits}`;
 };
+
+/**
+ * A CRM phone, typed by a person, as E.164 — or null when it could be a number
+ * in another country. Accepts +country numbers, bare 9-digit Spanish numbers
+ * (6-9 first) and their 0034/034 spellings; a lead's name must never reach a
+ * stranger because 10 digits happened to be valid somewhere else.
+ */
+export const leadPhoneE164 = (raw) => {
+  const digits = String(raw ?? '').replace(/^whatsapp:/i, '').replace(/[^\d+]/g, '');
+  if (/^\+[1-9]\d{7,14}$/.test(digits)) return digits;
+  if (/^[6789]\d{8}$/.test(digits)) return `+34${digits}`;
+  const spelled = /^0{1,2}34([6789]\d{8})$/.exec(digits);
+  return spelled ? `+34${spelled[1]}` : null;
+};

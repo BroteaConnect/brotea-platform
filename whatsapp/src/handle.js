@@ -36,7 +36,7 @@ export function createHandler({ config, db, agents, notify, log = console.log, p
     await db.saveMessage(contact.id, 'user', body, providerMessageId);
     let reply;
     try {
-      reply = await agents.reply(contact, body, { pb, notify });
+      reply = await agents.reply(contact, body, { pb, notify, transport });
     } catch (e) {
       await db.logEvent('whatsapp.reply_failed', {
         contact_id: contact.id, project_id: contact.project_id, error: String(e.message).slice(0, 500),

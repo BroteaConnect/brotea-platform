@@ -41,7 +41,7 @@ export function createTwilioTransport({ accountSid, authToken, from }, fetchImpl
       signal: AbortSignal.timeout(20_000),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`Twilio ${res.status}: ${data.message ?? 'send failed'}`);
+    if (!res.ok) throw new Error(`Twilio ${res.status}: ${data.message ?? 'send failed'}${data.code ? ` (${data.code})` : ''}`);
     return data.sid;
   };
   return {
