@@ -20,7 +20,8 @@
 //       origin/main and says how many leads are waiting; the latest
 //       lead.unanswered_alert event names an inbound actividades row on its
 //       lead, the alert came ≥ 120 minutes after that inbound, and no outbound
-//       row on that lead sits between the inbound and the alert
+//       row on that lead sits between the inbound and the alert (a refused
+//       send, estado_envio = error, reached nobody and is not a reply)
 //   G2  the poster: /propiedad/<id>/cartel of a published property answers 200
 //       on the deployed site with an inline SVG QR and, in text, the URL the QR
 //       encodes (the property page with origen=cartel); /en/… renders English
@@ -113,7 +114,7 @@ if (selected(argv, 'G1')) {
       const act = await pb.getOne('actividades', ev[1]);
       const inbound = act.lead === ev[0] && act.direccion === 'entrante';
       const waited = (new Date(ev[3]) - new Date(act.created.replace(' ', 'T'))) / 60_000;
-      const replies = await pb.list('actividades', `lead = ${pbQuote(ev[0])} && direccion = "saliente" && created > ${pbQuote(act.created)} && created < ${pbQuote(pbTime(ev[3]))}`, 5);
+      const replies = await pb.list('actividades', `lead = ${pbQuote(ev[0])} && direccion = "saliente" && estado_envio != "error" && created > ${pbQuote(act.created)} && created < ${pbQuote(pbTime(ev[3]))}`, 5);
       check('G1', inbound && waited >= UNANSWERED_MIN && replies.length === 0,
         `alert for lead ${ev[0]} ${Math.round(waited)} min after its inbound ${ev[1]}, no reply in between (${ev[3]})`,
         `alert ${ev[4]}: inbound ${inbound ? 'ok' : `wrong (lead ${act.lead}, direccion ${act.direccion})`}, waited ${Math.round(waited)} min, ${replies.length} outbound row(s) before the alert`);
