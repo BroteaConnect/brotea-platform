@@ -43,7 +43,7 @@ export function selected(argv, id) {
   return argv[i + 1].split(',').map((s) => s.trim()).includes(String(id).replace(/^G/, ''));
 }
 /** Mask anything that looks like a phone number before it reaches a report. */
-export const mask = (s) => String(s).replace(/\+?\d[\d\s]{7,}\d/g, '+…');
+export const mask = (s) => String(s).replace(/[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+/g, '…@…').replace(/\+?\d[\d\s]{7,}\d/g, '+…');
 
 // -- platform DB -------------------------------------------------------------
 /** Rows as arrays of strings, tab separated; the URL never leaves db.sh. */
@@ -77,7 +77,14 @@ export async function pocketbase(slug = SLUG) {
   return {
     url: creds.url,
     collections: async () => (await call('/api/collections?perPage=100')).items,
-    getOne: (collection, id) => call(`/api/collections/${collection}/records/${id}`),
+    getOne: (collection, id) => call(`/api/collections/${collection}/records/${encodeURIComponent(id)}`),
+    /** The newest matching record (server-side sort) and how many match. */
+    newest: async (collection, filter = '') => {
+      const qs = new URLSearchParams({ perPage: '1', sort: '-created' });
+      if (filter) qs.set('filter', filter);
+      const r = await call(`/api/collections/${collection}/records?${qs}`);
+      return { item: r.items?.[0] ?? null, total: Number(r.totalItems ?? 0) };
+    },
     list: async (collection, filter = '', perPage = 50) => {
       const qs = new URLSearchParams({ perPage: String(perPage) });
       if (filter) qs.set('filter', filter);
