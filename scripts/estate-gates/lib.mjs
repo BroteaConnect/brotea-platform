@@ -83,7 +83,35 @@ export async function pocketbase(slug = SLUG) {
       if (filter) qs.set('filter', filter);
       return (await call(`/api/collections/${collection}/records?${qs}`)).items;
     },
+    /** Every matching record, paged through; throws rather than return a truncated list. */
+    listAll: (collection, filter = '', perPage = 500) => pageAll(async (page) => {
+      const qs = new URLSearchParams({ perPage: String(perPage), page: String(page) });
+      if (filter) qs.set('filter', filter);
+      return call(`/api/collections/${collection}/records?${qs}`);
+    }),
   };
+}
+/**
+ * Read every page a PocketBase list answers. `fetchPage(page)` returns the raw
+ * list response ({items, totalItems, totalPages}). `list` above returns one
+ * page and says nothing when there were more — a ledger read that way is a
+ * truncated ledger that looks complete. This throws, naming both counts, when
+ * what was read is not what PocketBase says exists (a row written between two
+ * pages included): a gate may say "I could not read this", never count half.
+ */
+export async function pageAll(fetchPage, maxPages = 100) {
+  const items = [];
+  let totalItems = null;
+  for (let page = 1; page <= maxPages; page++) {
+    const r = await fetchPage(page);
+    const got = Array.isArray(r?.items) ? r.items : [];
+    items.push(...got);
+    if (totalItems === null) totalItems = Number(r?.totalItems);
+    if (!got.length || page >= Number(r?.totalPages ?? 1)) break;
+  }
+  if (!Number.isInteger(totalItems) || totalItems < 0) throw new Error(`PocketBase list did not report totalItems (${totalItems}) — cannot tell whether the read is complete`);
+  if (items.length !== totalItems) throw new Error(`read ${items.length} of ${totalItems} record(s) — the list is truncated or moved while being read`);
+  return items;
 }
 export const pbQuote = (s) => `'${String(s).replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
 
