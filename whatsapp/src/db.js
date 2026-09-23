@@ -15,7 +15,7 @@ export function createDb(databaseUrl) {
   /** The contact behind a phone, with the project it is allowed to talk to. */
   const findContact = async (phone) => {
     const { rows } = await pool.query(
-      `SELECT c.id, c.phone, c.display_name, c.role, c.locale, c.project_id,
+      `SELECT c.id, c.phone, c.display_name, c.role, c.user_id, c.locale, c.project_id,
               p.slug AS project_slug, p.name AS project_name
          FROM whatsapp_contacts c JOIN projects p ON p.id = c.project_id
         WHERE c.phone = $1 AND c.is_active`,

@@ -148,7 +148,8 @@ create table whatsapp_contacts (
   phone        text not null unique,          -- E.164, e.g. +34600000000
   project_id   bigint not null references projects(id) on delete cascade,
   display_name text,
-  role         text not null default 'manager',
+  role         text not null default 'manager', -- 'manager' (the owner) or 'agent'
+  user_id      text,                          -- PocketBase users.id (15 chars) of the agent; no FK, other database
   locale       text not null default 'es',    -- language the agent answers in
   is_active    boolean not null default true,
   created_at   timestamptz not null default now()

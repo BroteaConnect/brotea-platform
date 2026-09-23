@@ -48,6 +48,7 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
 | Tool | Writes | What |
 | --- | --- | --- |
 | `list_stale_leads` | no | leads waiting > 48 h, most abandoned first |
+| `list_recent_leads` | no | the latest leads that arrived, newest first, optional origin and stage |
 | `search_leads` | no | by name, phone or email fragment, optional stage |
 | `get_lead` | no | one lead with its last 15 activities |
 | `list_properties` | no | portfolio, optional status and text filter |
@@ -83,12 +84,22 @@ console):
 PocketBase credentials come from `~/.config/brotea/pb-<slug>.env`, the same
 file the scheduled jobs use. A project without that file has no agent.
 
-Add a contact:
+Add a contact. `role` is `manager` (the owner, the default) or `agent`; an
+agent also carries `user_id`, the PocketBase `users.id` of the person behind
+the phone, so the bot can act as them (visits with `agente` = the caller,
+"my leads" by `leads.asignado`):
 
 ```sql
 insert into whatsapp_contacts (phone, project_id, display_name, locale)
 values ('+34600000000', 14, 'Ana', 'es');
+
+insert into whatsapp_contacts (phone, project_id, display_name, role, user_id, locale)
+values ('+34600000001', 14, 'Luis', 'agent', 'abcdefghijklmno', 'es');
 ```
+
+A user's id is the 15-character `id` of their row in PocketBase admin →
+Collections → `users`, or `pb.collection('users').getFullList()` as a
+superuser.
 
 ## Twilio
 
