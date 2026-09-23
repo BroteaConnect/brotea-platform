@@ -8,3 +8,8 @@ dist
 .DS_Store
 # sello de build (generado en cada build)
 public/version.json
+
+# git worktrees of features in progress (the factory creates them as wt-<feature>
+# inside the repo; a `git add -A` from the root would otherwise commit one whole,
+# node_modules included — it nearly happened once, 2026-08-28)
+wt-*/
