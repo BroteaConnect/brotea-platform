@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { staleLeads, hoursWaiting, chunk, normalizePhone } from './rules.js';
+import { staleLeads, hoursWaiting, chunk, normalizePhone, leadPhoneE164 } from './rules.js';
 
 const now = new Date('2026-09-04T12:00:00Z');
 const at = (h) => new Date(now - h * 3_600_000).toISOString().replace('T', ' ');
@@ -35,4 +35,19 @@ test('phones normalise to E.164 whatever the transport wrapped them in', () => {
   assert.equal(normalizePhone('whatsapp:+34 600 000 000'), '+34600000000');
   assert.equal(normalizePhone('34600000000'), '+34600000000');
   assert.equal(normalizePhone(''), null);
+});
+
+test('a CRM phone goes out only as one unmistakable E.164 number', () => {
+  assert.equal(leadPhoneE164('034-61-2345678'), '+34612345678');
+  assert.equal(leadPhoneE164('611 111 111'), '+34611111111');
+  assert.equal(leadPhoneE164('+34611111111'), '+34611111111');
+  assert.equal(leadPhoneE164('0034611111111'), '+34611111111');
+  assert.equal(leadPhoneE164('whatsapp:+34 611 111 111'), '+34611111111');
+  assert.equal(leadPhoneE164('+1 415 555 0100'), '+14155550100');
+  assert.equal(leadPhoneE164('12345678'), null);
+  assert.equal(leadPhoneE164('611111'), null);
+  assert.equal(leadPhoneE164('34611111111'), null); // no plus: could be anywhere
+  assert.equal(leadPhoneE164('0034511111111'), null); // 5 is not a Spanish mobile or landline
+  assert.equal(leadPhoneE164(''), null);
+  assert.equal(leadPhoneE164(null), null);
 });

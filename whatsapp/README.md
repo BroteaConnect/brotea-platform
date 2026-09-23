@@ -55,8 +55,8 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
 | `add_lead_note` | yes | an `actividades` row of type `nota` |
 | `log_contact` | yes | call, email, WhatsApp or visit; resets `ultimo_contacto` |
 | `set_lead_stage` | yes | moves `etapa` |
-| `create_visit` | yes | a `visitas` row (`pendiente`) at a Madrid wall time, with the linked CRM user as `agente`; sends nothing |
-| `confirm_visit` | yes | sends the lead its confirmation from the agency's number in the lead's language, logs an outbound `actividades` row, marks the visit `confirmada`; refuses from the console, twice within an hour, or outside Twilio's 24-hour window (a template is E5) |
+| `create_visit` | yes | a `visitas` row (`pendiente`) at a Madrid wall time, with the linked CRM user (else the lead's owner) as `agente`; the same lead at the same time returns the existing row; sends nothing |
+| `confirm_visit` | yes | sends the lead its confirmation from the agency's number in the lead's language (only to an unmistakable E.164 number), logs an outbound `actividades` row (`registrado` before the send, `enviado` or `error` after), marks the visit `confirmada`; refuses in the turn that booked the visit, from the console, the same body twice within an hour, and outside Twilio's 24-hour window (a template is E5) |
 | `request_feature` | yes | a `features` row + a note to the project's topic |
 
 ## Run
