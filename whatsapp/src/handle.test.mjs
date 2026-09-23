@@ -222,7 +222,7 @@ const project = { id: 14, name: 'Inmobiliaria', slug: 'inmobiliaria' };
 const stranger = '+34611222333';
 
 /** A CRM in memory: leads found by the last nine digits, settings by key, writes recorded. */
-function fakePb({ leads = [], settings = {}, users = {} } = {}) {
+function fakePb({ leads = [], settings = {}, users = {}, envios = [], campanas = {} } = {}) {
   const writes = [];
   let seq = 0;
   return {
@@ -236,10 +236,23 @@ function fakePb({ leads = [], settings = {}, users = {} } = {}) {
         const digits = /telefono ~ '([^']+)'/.exec(filter)?.[1];
         return leads.filter((l) => String(l.telefono).includes(digits));
       }
+      if (collection === 'envios') {
+        // Honour the clauses the handler writes, so a wrong filter is a failing test.
+        const lead = /lead = '([^']+)'/.exec(filter)?.[1];
+        const canal = /canal = '([^']+)'/.exec(filter)?.[1];
+        const since = /created >= '([^']+)'/.exec(filter)?.[1];
+        const states = [...filter.matchAll(/estado = '([^']+)'/g)].map((m) => m[1]);
+        const withCampaign = filter.includes("campana != ''");
+        return envios
+          .filter((e) => (!lead || e.lead === lead) && (!canal || e.canal === canal) && (!since || e.created >= since)
+            && (!states.length || states.includes(e.estado)) && (!withCampaign || e.campana))
+          .sort((a, b) => b.created.localeCompare(a.created));
+      }
       return [];
     },
     getOne: async (collection, id) => {
       if (collection === 'users' && users[id]) return users[id];
+      if (collection === 'campanas' && campanas[id]) return campanas[id];
       throw new Error(`${collection} ${id}: 404`);
     },
     create: async (collection, body) => {
@@ -264,9 +277,10 @@ function strangerDb({ inbound = [project] } = {}) {
   db.siteUrl = async () => 'https://inmobiliaria.example';
   db.crmUrl = async () => 'https://crm-inmobiliaria.example';
   db.topicFor = async () => 4242;
+  db.agentContact = async () => null;
   // The events this run logged are the record the handler reads back.
-  db.latestEvent = async (type, leadId) => {
-    const e = [...db.events].reverse().find((x) => x.t === type && x.p.lead_id === leadId);
+  db.latestEvent = async (type, leadId, hours, match = {}) => {
+    const e = [...db.events].reverse().find((x) => x.t === type && x.p.lead_id === leadId && Object.entries(match).every(([k, v]) => x.p[k] === v));
     return e ? { payload: e.p, created_at: new Date() } : null;
   };
   return db;
@@ -293,6 +307,10 @@ test('an unknown sender with text becomes a lead, is asked for consent, and the 
 
   const types = db.events.map((e) => e.t);
   assert.deepEqual(types, ['lead.created', 'lead.consent_requested']);
+  // The first message is an inbound activity too: the chassis infers the lead's open window from it.
+  const act = pb.writes.find((w) => w.collection === 'actividades');
+  assert.deepEqual(act.body, { lead: pb.leads[0].id, tipo: 'whatsapp', direccion: 'entrante', nota: 'Hola, busco un piso en el centro <3', estado_envio: 'registrado' });
+  assert.ok(pb.writes.indexOf(act) > pb.writes.findIndex((w) => w.collection === 'leads'));
   for (const e of db.events) { assert.equal(e.p.via, 'whatsapp'); assert.equal(e.p.lead_id, pb.leads[0].id); assert.equal(e.p.project_id, 14); }
   assert.equal(db.events[0].p.origen, 'whatsapp');
   assert.equal(db.events[0].p.assigned, true);
@@ -513,4 +531,184 @@ test('a Telegram failure never costs the stranger their consent request', async 
   const r = await h.handle({ from: stranger, text: 'hola' }, tr);
   assert.match(r, /responde SÍ/);
   assert.deepEqual(db.events.map((e) => e.t), ['lead.created', 'lead.consent_requested']);
+});
+
+// -- A reply to a campaign is linked to it and the agent is told ------------------------------
+
+const NOW = Date.parse('2026-09-23T12:00:00.000Z');
+const HOUR = 3_600_000;
+const stamp = (hoursAgo) => new Date(NOW - hoursAgo * HOUR).toISOString().replace('T', ' ');
+const LEAD_ID = 'lead000000000001';
+const AGENT_ID = 'agentuser000001';
+const envio = (id, hoursAgo, extra = {}) => ({ id, lead: LEAD_ID, campana: 'camp00000000001', canal: 'whatsapp', estado: 'entregado', created: stamp(hoursAgo), ...extra });
+const agentRow = (inboundHoursAgo) => ({ id: 31, phone: '+34699000111', display_name: 'Luis', locale: 'es', user_id: AGENT_ID, last_inbound_at: inboundHoursAgo == null ? null : new Date(NOW - inboundHoursAgo * HOUR) });
+
+function campaignSetup({ envios = [envio('envio0000000001', 3)], lead = {}, settings = {}, contact = agentRow(2), notify = fakeNotify(), transport = fakeTransport() } = {}) {
+  const db = strangerDb();
+  db.agentContact = async (projectId, userId) => (contact && userId === contact.user_id && projectId === 14 ? contact : null);
+  const pb = fakePb({
+    leads: [{ id: LEAD_ID, nombre: 'Ana', telefono: '+34611222333', idioma: 'es', consentimiento: true, asignado: AGENT_ID, ...lead }], // lang-sweep: allow
+    envios, settings, campanas: { camp00000000001: { id: 'camp00000000001', nombre: 'Pisos de otoño' } }, // lang-sweep: allow
+    users: { [AGENT_ID]: { id: AGENT_ID, name: 'Luis' }, guardia00000001: { id: 'guardia00000001', name: 'Marta' } },
+  });
+  const h = createHandler({ config: { ...config, inboundProject: 'inmobiliaria' }, db, pocketBaseFor: () => pb, agents: { reply: async () => { throw new Error('the model must never see a lead'); } }, notify, log: () => {}, warn: () => {}, now: () => NOW });
+  return { db, pb, h, notify, transport, say: (text) => h.handle({ from: stranger, text }, transport) };
+}
+const ev = (db, type) => db.events.filter((e) => e.t === type);
+const noPhone = (db) => { for (const e of db.events) assert.doesNotMatch(JSON.stringify(e.p), /611222333|699000111/); };
+
+test('a reply after a delivered campaign send is linked with the right ids, and the agent in their window is told on WhatsApp', async () => {
+  const { db, pb, say, transport, notify } = campaignSetup();
+  assert.equal(await say('Me interesa el de la calle Mayor'), null);
+  const act = pb.writes.find((w) => w.collection === 'actividades');
+  assert.equal(act.body.campana, 'camp00000000001');
+  assert.equal(act.body.direccion, 'entrante');
+  assert.deepEqual(db.events.map((e) => e.t), ['lead.message_received', 'campana.reply_linked', 'campana.reply_notice']);
+  assert.equal(ev(db, 'lead.message_received')[0].p.campana_id, 'camp00000000001');
+  const linked = ev(db, 'campana.reply_linked')[0].p;
+  assert.deepEqual(linked, {
+    project_id: 14, via: 'whatsapp', lead_id: LEAD_ID, campana_id: 'camp00000000001', envio_id: 'envio0000000001', envio_estado: 'entregado',
+    actividad_id: 'actividades1'.padEnd(15, '0'), hours_since_send: 3, agent_user_id: AGENT_ID, notice_due: true,
+  });
+  const notice = ev(db, 'campana.reply_notice')[0].p;
+  assert.equal(notice.whatsapp, 'sent');
+  assert.equal(notice.telegram, 'not_needed');
+  assert.equal(notice.notified, true);
+  assert.equal(notice.agent_contact_id, 31);
+  assert.equal(notice.actividad_id, linked.actividad_id);
+  assert.deepEqual(transport.sent.map((m) => m.to), ['+34699000111']);
+  assert.match(transport.sent[0].text, /Ana ha respondido a la campaña «Pisos de otoño»: «Me interesa el de la calle Mayor»/); // lang-sweep: allow
+  assert.deepEqual(db.messages.map((m) => [m.id, m.role]), [[31, 'assistant']]);
+  assert.equal(notify.sent.length, 0);
+  noPhone(db);
+});
+
+test('error, registrado, email and eight-day-old sends never link', async () => {
+  for (const e of [envio('e1', 3, { estado: 'error' }), envio('e2', 3, { estado: 'registrado' }), envio('e3', 3, { canal: 'email' }), envio('e4', 8 * 24), envio('e5', 3, { campana: '' })]) {
+    const { db, pb, say, transport, notify } = campaignSetup({ envios: [e] });
+    await say('hola');
+    assert.deepEqual(db.events.map((x) => x.t), ['lead.message_received'], `${e.id} linked`);
+    assert.equal('campana_id' in db.events[0].p, false);
+    assert.equal('campana' in pb.writes.find((w) => w.collection === 'actividades').body, false);
+    assert.equal(transport.sent.length + notify.sent.length, 0);
+  }
+});
+
+test('a newer live send beats a newer simulated one; a simulated one links only alone', async () => {
+  const { db, say } = campaignSetup({ envios: [envio('live00000000001', 30, { estado: 'enviado' }), envio('simu00000000001', 2, { estado: 'simulado' })] });
+  await say('hola');
+  assert.equal(ev(db, 'campana.reply_linked')[0].p.envio_id, 'live00000000001');
+  assert.equal(ev(db, 'campana.reply_linked')[0].p.hours_since_send, 30);
+  const alone = campaignSetup({ envios: [envio('simu00000000001', 2, { estado: 'simulado' })] });
+  await alone.say('hola');
+  assert.equal(ev(alone.db, 'campana.reply_linked')[0].p.envio_estado, 'simulado');
+});
+
+test('outside the agent\'s window no WhatsApp is attempted and Telegram hears it, without the phone', async () => {
+  for (const contact of [agentRow(30), agentRow(null)]) {
+    const { db, say, transport, notify } = campaignSetup({ contact });
+    await say('¿Sigue disponible?'); // lang-sweep: allow
+    assert.equal(transport.sent.length, 0);
+    const notice = ev(db, 'campana.reply_notice')[0].p;
+    assert.equal(notice.whatsapp, 'outside_window');
+    assert.equal(notice.telegram, 'sent');
+    assert.equal(notice.notified, true);
+    assert.equal(notify.sent.length, 1);
+    assert.equal(notify.sent[0].topic, '4242');
+    assert.match(notify.sent[0].text, /<b>Ana<\/b> · campaña <b>Pisos de otoño<\/b> · agente Luis · «¿Sigue disponible\?»/); // lang-sweep: allow
+    assert.match(notify.sent[0].text, /crm-inmobiliaria\.example/);
+    assert.doesNotMatch(notify.sent[0].text, /611222333|699000111/);
+    noPhone(db);
+  }
+});
+
+test('a Telegram that throws is recorded as failed, masked, and the link and the activity stay', async () => {
+  const notify = async () => { throw new Error('TELEGRAM_BOT_TOKEN missing; chat +34611222333 unreachable'); };
+  const { db, pb, say } = campaignSetup({ contact: agentRow(48), notify });
+  assert.equal(await say('hola'), null);
+  assert.equal(pb.writes.find((w) => w.collection === 'actividades').body.campana, 'camp00000000001');
+  assert.equal(ev(db, 'campana.reply_linked').length, 1);
+  const notice = ev(db, 'campana.reply_notice')[0].p;
+  assert.equal(notice.telegram, 'failed');
+  assert.match(notice.telegram_error, /TELEGRAM_BOT_TOKEN/);
+  assert.ok(notice.telegram_error.length <= 200);
+  assert.equal(notice.notified, false);
+  noPhone(db);
+});
+
+test('the console prints the notice, which is not a notification unless Telegram went out', async () => {
+  const printed = []; const transport = { name: 'console', send: async (to, text) => { printed.push(text); } };
+  const run = campaignSetup({ transport, notify: async () => { throw new Error('down'); } });
+  await run.say('hola');
+  let notice = ev(run.db, 'campana.reply_notice')[0].p;
+  assert.equal(notice.whatsapp, 'printed');
+  assert.equal(notice.telegram, 'failed');
+  assert.equal(notice.notified, false);
+  assert.equal(printed.length, 1);
+  assert.deepEqual(run.db.messages.map((m) => m.role), ['assistant']);
+
+  const ok = campaignSetup({ transport });
+  await ok.say('hola');
+  notice = ev(ok.db, 'campana.reply_notice')[0].p;
+  assert.equal(notice.whatsapp, 'printed');
+  assert.equal(notice.telegram, 'sent');
+  assert.equal(notice.notified, true);
+});
+
+test('a second reply within a day is linked but the agent is not told twice', async () => {
+  const { db, pb, say, transport } = campaignSetup();
+  await say('hola');
+  await say('¿me llamas?');
+  assert.equal(pb.writes.filter((w) => w.collection === 'actividades' && w.body.campana === 'camp00000000001').length, 2);
+  const linked = ev(db, 'campana.reply_linked');
+  assert.deepEqual(linked.map((e) => e.p.notice_due), [true, false]);
+  assert.equal(ev(db, 'campana.reply_notice').length, 1);
+  assert.equal(transport.sent.length, 1);
+});
+
+test('SÍ and BAJA after a campaign carry its id and send no notice', async () => {
+  const yes = campaignSetup({ lead: { consentimiento: false } });
+  yes.db.events.push({ t: 'lead.consent_requested', p: { lead_id: LEAD_ID, text: 'asked' } });
+  assert.match(await yes.say('sí'), /Gracias/);
+  assert.deepEqual(yes.db.events.slice(1).map((e) => e.t), ['lead.consent_given']);
+  assert.equal(yes.db.events.at(-1).p.campana_id, 'camp00000000001');
+  assert.equal(yes.notify.sent.length, 0);
+  assert.equal(yes.pb.writes.filter((w) => w.collection === 'actividades').length, 0);
+
+  const off = campaignSetup();
+  assert.equal(await off.say('BAJA'), 'Hecho: no volveremos a escribirte.');
+  assert.deepEqual(off.db.events.map((e) => [e.t, e.p.campana_id]), [['lead.consent_revoked', 'camp00000000001']]);
+  assert.deepEqual(off.transport.sent.map((m) => m.to), [stranger]);
+  assert.equal(off.notify.sent.length, 0);
+});
+
+test('with no assignee and no one on duty the notice is no_agent and goes to Telegram; the on-duty agent stands in otherwise', async () => {
+  const none = campaignSetup({ lead: { asignado: '' } });
+  await none.say('hola');
+  const notice = ev(none.db, 'campana.reply_notice')[0].p;
+  assert.equal(notice.whatsapp, 'no_agent');
+  assert.equal(notice.agent_user_id, null);
+  assert.equal(notice.telegram, 'sent');
+  assert.equal(ev(none.db, 'campana.reply_linked')[0].p.agent_user_id, null);
+  assert.match(none.notify.sent[0].text, /agente nadie/);
+
+  const duty = campaignSetup({ lead: { asignado: '' }, settings: { 'agentes.guardia': { v: 1, text: 'guardia00000001' } } });
+  await duty.say('hola');
+  const n2 = ev(duty.db, 'campana.reply_notice')[0].p;
+  assert.equal(n2.agent_user_id, 'guardia00000001');
+  assert.equal(n2.whatsapp, 'no_contact');
+  assert.match(duty.notify.sent[0].text, /agente Marta/);
+});
+
+test('a WhatsApp notice that fails records the Twilio code and falls back to Telegram', async () => {
+  const transport = { name: 'twilio', send: async () => { throw new Error('Twilio 400: +34699000111 outside window (63016)'); } };
+  const { db, say, notify } = campaignSetup({ transport });
+  await say('hola');
+  const notice = ev(db, 'campana.reply_notice')[0].p;
+  assert.equal(notice.whatsapp, 'failed');
+  assert.equal(notice.whatsapp_code, '63016');
+  assert.equal(notice.telegram, 'sent');
+  assert.equal(notify.sent.length, 1);
+  assert.equal(db.messages.length, 0);
+  noPhone(db);
 });

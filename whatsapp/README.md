@@ -34,7 +34,9 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
   guessed from the first message, `asignado` = the on-duty agent from
   `settings` (`agentes.guardia`) when it names a real user; events
   `lead.created` and `lead.consent_requested` (actor `whatsapp`, `via =
-  whatsapp`); one fixed consent request back (who, why, what is kept, `SÍ` to
+  whatsapp`); the first message is also an inbound `actividades` row
+  (`tipo = whatsapp`, `direccion = entrante`), the row the chassis reads to
+  know the lead's 24-hour window is open; one fixed consent request back (who, why, what is kept, `SÍ` to
   accept, `BAJA` to leave, `<site>/privacidad` for the rest) and one Spanish
   line to the project's Telegram topic without the phone. A later message
   from the same number finds the lead: `SÍ` sets `consentimiento` with the
@@ -52,6 +54,38 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
   record, and a stranger whose first word is the opt-out gets no lead. There
   is still no pairing flow: a stranger gets a CRM row and a consent question,
   never the agent.
+- **A reply to a campaign is linked and the agent is told**: a message from
+  a lead is a campaign reply when an `envios` row for that lead with a
+  `campana`, `canal = whatsapp`, created in the last 168 h
+  (`CAMPAIGN_REPLY_WINDOW_HOURS`) and `estado` in `enviado`, `entregado`,
+  `abierto`, `click` or `simulado` exists. The newest live send wins; the
+  newest `simulado` one links only when there is no live one; `error` and
+  `registrado` never link (they reached no one). A plain message then gets
+  `campana` on its inbound `actividades` row, `campana_id` on
+  `lead.message_received`, and `campana.reply_linked` `{project_id, via,
+  lead_id, campana_id, envio_id, envio_estado, actividad_id,
+  hours_since_send, agent_user_id, notice_due}`, all before anyone is told.
+  `SÍ` and `BAJA` only gain `campana_id` on `lead.consent_given` /
+  `lead.consent_revoked` (no activity, no notice). The agent is the lead's
+  `asignado`, else the on-duty agent; their active `whatsapp_contacts` row
+  with `role = agent` and that `user_id` gets the `campaign_reply_notice`
+  line on WhatsApp only inside their own 24-hour window (their last inbound
+  turn with a Twilio `provider_message_id`, so a console turn never opens
+  it; the notice is saved as an assistant turn). Whenever the WhatsApp
+  notice did not really go out, the project's Telegram topic gets one
+  Spanish line (lead, campaign, agent or "nadie", a 200-char preview, the
+  CRM link, never a phone). One notice per lead and campaign per 24 h;
+  every message is still linked. The outcome is always
+  `campana.reply_notice` `{project_id, via, lead_id, campana_id,
+  actividad_id, agent_user_id, agent_contact_id, whatsapp, whatsapp_code?,
+  telegram, telegram_error?, notified}` with `whatsapp` one of `sent`,
+  `printed` (the console transport), `outside_window` (Twilio is not
+  called), `no_contact`, `no_agent`, `failed` (with the Twilio code when
+  there is one); `telegram` one of `sent`, `failed` (with the error, masked,
+  200 chars; e.g. no `TELEGRAM_BOT_TOKEN` in the service env), `no_topic`,
+  `not_needed` (WhatsApp went out); `notified` is true only when one of the
+  two really reached someone. A notice failure never throws and never
+  undoes the link.
 - **Voice notes are heard as text**: an inbound from a known contact whose
   first media item is `audio/*` is downloaded from Twilio with the account
   credentials (the 307 to storage is followed without them, 16 MB cap) and

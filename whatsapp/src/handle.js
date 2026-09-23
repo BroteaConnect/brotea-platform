@@ -31,6 +31,23 @@ const CONSENT_REMINDER_HOURS = 24;
 // A voice note is a message, not a dictation: what goes to the model and into
 // the history is cut here (a long file is still logged with its full size).
 export const TRANSCRIPT_CHARS_MAX = 4000;
+// A lead's message is a reply to a campaign when a WhatsApp send of that
+// campaign reached them in the last week. Only sends that went out (or were
+// simulated) link: an error or a row still `registrado` never reached anyone.
+export const CAMPAIGN_REPLY_WINDOW_HOURS = 168;
+const LIVE_SEND_STATES = ['enviado', 'entregado', 'abierto', 'click'];
+const SIMULATED_SEND_STATE = 'simulado';
+// One notice per lead and campaign per day: a chatty lead is linked on every
+// message but the agent hears about the reply once.
+const CAMPAIGN_NOTICE_DEDUPE_HOURS = 24;
+// WhatsApp lets a business write freely only inside 24 h of the person's last message.
+const AGENT_WINDOW_HOURS = 24;
+const NOTICE_PREVIEW_CHARS = 200;
+const TELEGRAM_ERROR_CHARS = 200;
+/** PocketBase's datetime form, for filters. */
+const pbStamp = (ms) => new Date(ms).toISOString().replace('T', ' ');
+/** Twilio's five-digit error code when the message carries one, else null. */
+const twilioCode = (e) => (/\b(\d{5})\b/.exec(String(e?.message ?? e)) || [])[1] ?? null;
 
 export function createHandler({ config, db, agents, notify, transcriber = { enabled: false }, log = console.log, warn = console.warn, pocketBaseFor = createPocketBase, now = () => Date.now() }) {
   // One conversation at a time per phone: two messages typed quickly must be
@@ -148,6 +165,103 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
     }
   };
 
+  /**
+   * The campaign send this lead's message answers: a WhatsApp `envios` row of
+   * a campaign, created in the last CAMPAIGN_REPLY_WINDOW_HOURS, that went out.
+   * The newest live send wins; the newest simulated one only when there is
+   * no live one. Null when nothing links.
+   */
+  const recentCampaignSend = async (pb, leadId) => {
+    const since = pbStamp(now() - CAMPAIGN_REPLY_WINDOW_HOURS * MS_HOUR);
+    const states = [...LIVE_SEND_STATES, SIMULATED_SEND_STATE].map((x) => `estado = ${pbQuote(x)}`).join(' || ');
+    const rows = await pb.list('envios', {
+      filter: `lead = ${pbQuote(leadId)} && campana != '' && canal = 'whatsapp' && created >= ${pbQuote(since)} && (${states})`,
+      sort: '-created', perPage: 50, max: 50,
+    });
+    const newest = (pick) => rows.filter(pick).sort((a, b) => String(b.created).localeCompare(String(a.created)))[0] ?? null;
+    return newest((r) => LIVE_SEND_STATES.includes(r.estado)) ?? newest((r) => r.estado === SIMULATED_SEND_STATE);
+  };
+
+  /** The agent a campaign reply is for: the lead's assignee, else the on-duty agent; null when neither. */
+  const agentFor = async (pb, lead) => {
+    const id = String(lead.asignado ?? '');
+    if (!USER_ID.test(id)) return onDuty(pb);
+    try {
+      const u = await pb.getOne('users', id);
+      return { id, name: String(u?.name ?? '').trim() };
+    } catch { return { id, name: '' }; }
+  };
+
+  const campaignName = async (pb, campanaId) => {
+    try {
+      const c = await pb.getOne('campanas', campanaId);
+      return String(c?.nombre ?? '').trim() || campanaId;
+    } catch { return campanaId; }
+  };
+
+  /**
+   * Tell the agent a lead answered a campaign. Inside the agent's own 24-hour
+   * window (their last real WhatsApp message) the notice goes to them on
+   * WhatsApp; outside it Twilio is never called. Whenever the WhatsApp notice
+   * did not really go out, the project's Telegram topic hears it (Spanish, no
+   * phone). The outcome is always an event, whatever failed.
+   */
+  const notifyCampaignReply = async ({ pb, project, lead, agent, send, actividadId, body, transport }) => {
+    let contact = null;
+    let lookupError = null;
+    try {
+      if (agent) contact = await db.agentContact(project.id, agent.id);
+    } catch (e) { lookupError = e; }
+    const leadName = String(lead.nombre ?? '').trim() || lead.id;
+    const campaign = await campaignName(pb, send.campana);
+    const preview = body.slice(0, NOTICE_PREVIEW_CHARS);
+    const out = {
+      project_id: project.id, via: 'whatsapp', lead_id: lead.id, campana_id: send.campana, actividad_id: actividadId,
+      agent_user_id: agent?.id ?? null, agent_contact_id: contact?.id ?? null,
+    };
+    if (!agent) out.whatsapp = 'no_agent';
+    else if (lookupError) {
+      out.whatsapp = 'failed';
+      log(`agent contact lookup failed for lead ${lead.id}: ${maskPhones(lookupError.message)}`);
+    } else if (!contact) out.whatsapp = 'no_contact';
+    else if (!contact.last_inbound_at || new Date(contact.last_inbound_at).getTime() <= now() - AGENT_WINDOW_HOURS * MS_HOUR) out.whatsapp = 'outside_window';
+    else {
+      const text = t(LOCALES.has(contact.locale) ? contact.locale : 'es', 'campaign_reply_notice', { nombre: leadName, campana: campaign, mensaje: preview }); // lang-sweep: allow
+      try {
+        await transport.send(contact.phone, text);
+        await db.saveMessage(contact.id, 'assistant', text);
+        out.whatsapp = transport.name === 'console' ? 'printed' : 'sent';
+      } catch (e) {
+        out.whatsapp = 'failed';
+        const code = twilioCode(e);
+        if (code) out.whatsapp_code = code;
+        log(`campaign reply notice failed for lead ${lead.id}: ${maskPhones(e.message)}`);
+      }
+    }
+    if (out.whatsapp === 'sent') out.telegram = 'not_needed';
+    else {
+      try {
+        const topic = await db.topicFor(project.id);
+        if (!topic) out.telegram = 'no_topic';
+        else {
+          if (!notify) throw new Error('no Telegram notifier configured');
+          const crm = await db.crmUrl(project.id);
+          const who = agent ? escapeHtml(agent.name || contact?.display_name || agent.id) : 'nadie';
+          // Telegram is where the team reads, and they read Spanish. No phone here.
+          await notify(String(topic), `📣 Respuesta a campaña: <b>${escapeHtml(leadName)}</b> · campaña <b>${escapeHtml(campaign)}</b> · agente ${who} · «${escapeHtml(preview)}»${crm ? ` · <a href="${crm}">CRM</a>` : ''}`); // lang-sweep: allow
+          out.telegram = 'sent';
+        }
+      } catch (e) {
+        out.telegram = 'failed';
+        out.telegram_error = maskPhones(String(e?.message ?? e)).slice(0, TELEGRAM_ERROR_CHARS);
+        log(`telegram campaign reply notice failed for lead ${lead.id}: ${out.telegram_error}`);
+      }
+    }
+    out.notified = out.whatsapp === 'sent' || out.telegram === 'sent';
+    await db.logEvent('campana.reply_notice', out);
+    return out;
+  };
+
   const createLead = async ({ pb, project, phone, body, profileName }, transport) => {
     const n = overLeadLimit();
     if (n) {
@@ -165,6 +279,14 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
     leadsToday.n++;
     const ids = { project_id: project.id, via: 'whatsapp', lead_id: lead.id };
     await db.logEvent('lead.created', { ...ids, origen: 'whatsapp', contact_id: null, assigned: !!guardia });
+    // The first message is an inbound activity like every later one: the
+    // chassis reads exactly such a row to know the lead's 24-hour window is open.
+    try {
+      await pb.create('actividades', { lead: lead.id, tipo: 'whatsapp', direccion: 'entrante', nota: body.slice(0, 2000), estado_envio: 'registrado' });
+    } catch (e) {
+      await db.logEvent('whatsapp.activity_failed', { ...ids, error: maskPhones(e.message).slice(0, 500) });
+      log(`inbound activity not written for lead ${lead.id}: ${maskPhones(e.message)}`);
+    }
     // The team hears about the lead whether or not the request went out: a
     // row in the CRM with no message behind it is exactly what they must see.
     try {
@@ -185,6 +307,8 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
     const locale = LOCALES.has(lead.idioma) ? lead.idioma : guessLocale(body); // lang-sweep: allow
     const ids = { project_id: project.id, via: 'whatsapp', lead_id: lead.id };
     const at = new Date(now()).toISOString();
+    const send = await recentCampaignSend(pb, lead.id);
+    const campaignIds = send ? { ...ids, campana_id: send.campana } : ids;
     if (isConsentYes(body) && !lead.consentimiento) {
       // Only a yes to a request on record flips the flag, with the exact text
       // that was shown; a record already true keeps its own evidence.
@@ -192,22 +316,48 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
       if (asked) {
         const consentimiento_texto = String(asked.payload?.text || await consentCopy(pb, project, locale)).slice(0, CONSENT_TEXT_MAX);
         await pb.update('leads', lead.id, { consentimiento: true, consentimiento_en: at, consentimiento_texto });
-        await db.logEvent('lead.consent_given', ids);
+        await db.logEvent('lead.consent_given', campaignIds);
         return sendFixed(transport, phone, t(locale, 'consent_thanks'), ids);
       }
     }
     if (isOptOut(body)) {
       // The same place every opt-out ends: the flag, when, and what they wrote.
       await pb.update('leads', lead.id, { consentimiento: false, consentimiento_en: at, consentimiento_texto: body.slice(0, CONSENT_TEXT_MAX) });
-      await db.logEvent('lead.consent_revoked', ids);
+      await db.logEvent('lead.consent_revoked', campaignIds);
       return sendFixed(transport, phone, t(locale, 'consent_revoked'), ids);
     }
-    await pb.create('actividades', { lead: lead.id, tipo: 'whatsapp', direccion: 'entrante', nota: body.slice(0, 2000), estado_envio: 'registrado' });
-    await db.logEvent('lead.message_received', ids);
-    if (!lead.consentimiento && !(await db.latestEvent('lead.consent_requested', lead.id, CONSENT_REMINDER_HOURS))) {
-      return requestConsent(transport, phone, t(locale, 'consent_pending'), ids);
+    const actividad = await pb.create('actividades', {
+      lead: lead.id, tipo: 'whatsapp', direccion: 'entrante', nota: body.slice(0, 2000), estado_envio: 'registrado',
+      ...(send ? { campana: send.campana } : {}),
+    });
+    await db.logEvent('lead.message_received', campaignIds);
+    let notice = null;
+    if (send) {
+      // The link is on record before anyone is told, so a notice that fails
+      // never costs the reply its campaign.
+      const agent = await agentFor(pb, lead);
+      const noticeDue = !(await db.latestEvent('campana.reply_notice', lead.id, CAMPAIGN_NOTICE_DEDUPE_HOURS, { campana_id: send.campana }));
+      const sentAt = Date.parse(String(send.created).replace(' ', 'T'));
+      await db.logEvent('campana.reply_linked', {
+        ...campaignIds, envio_id: send.id, envio_estado: send.estado, actividad_id: actividad?.id ?? null,
+        hours_since_send: Number.isFinite(sentAt) ? Math.round((now() - sentAt) / MS_HOUR * 10) / 10 : null,
+        agent_user_id: agent?.id ?? null, notice_due: noticeDue,
+      });
+      if (noticeDue) notice = { lead, agent, send, actividadId: actividad?.id ?? null };
     }
-    return null;
+    let reply = null;
+    if (!lead.consentimiento && !(await db.latestEvent('lead.consent_requested', lead.id, CONSENT_REMINDER_HOURS))) {
+      reply = await requestConsent(transport, phone, t(locale, 'consent_pending'), ids);
+    }
+    if (notice) {
+      try {
+        await notifyCampaignReply({ pb, project, body, transport, ...notice });
+      } catch (e) {
+        // Only the event write itself can land here; the link is already on record.
+        log(`campaign reply notice not recorded for lead ${lead.id}: ${maskPhones(e.message)}`);
+      }
+    }
+    return reply;
   };
 
   const handleStranger = async ({ phone, body, profileName }, transport) => {

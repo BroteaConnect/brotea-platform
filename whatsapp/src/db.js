@@ -90,20 +90,44 @@ export function createDb(databaseUrl) {
   /** The project's CRM, for the team's links; null when nothing succeeded yet. */
   const crmUrl = (projectId) => deployedUrl(projectId, true);
 
-  /** The latest event of a type this service left for a lead in the last `hours`: { payload, created_at } or null. */
-  const latestEvent = async (eventType, leadId, hours) => {
+  /**
+   * The latest event of a type this service left for a lead in the last
+   * `hours`: { payload, created_at } or null. `match` narrows it to payloads
+   * containing those keys and values (e.g. { campana_id }).
+   */
+  const latestEvent = async (eventType, leadId, hours, match = {}) => {
     const { rows } = await pool.query(
       `SELECT payload, created_at FROM events
         WHERE actor = 'whatsapp' AND event_type = $1 AND payload->>'lead_id' = $2
           AND created_at > now() - make_interval(hours => $3)
+          AND payload @> $4::jsonb
         ORDER BY id DESC LIMIT 1`,
-      [eventType, String(leadId), hours],
+      [eventType, String(leadId), hours, JSON.stringify(match)],
+    );
+    return rows[0] ?? null;
+  };
+
+  /**
+   * The active agent contact behind a CRM user, with the time of their last
+   * real inbound: only a Twilio turn (provider_message_id set) opens the
+   * 24-hour window, so a console rehearsal can never fake one. Null when the
+   * user has no active agent contact in the project.
+   */
+  const agentContact = async (projectId, userId) => {
+    const { rows } = await pool.query(
+      `SELECT c.id, c.phone, c.display_name, c.locale, c.user_id,
+              (SELECT max(m.created_at) FROM whatsapp_messages m
+                WHERE m.contact_id = c.id AND m.role = 'user' AND m.provider_message_id IS NOT NULL) AS last_inbound_at
+         FROM whatsapp_contacts c
+        WHERE c.project_id = $1 AND c.user_id = $2 AND c.role = 'agent' AND c.is_active
+        ORDER BY c.id LIMIT 1`,
+      [projectId, userId],
     );
     return rows[0] ?? null;
   };
 
   return {
     pool, logEvent, findContact, loadHistory, saveMessage, createFeature, topicFor,
-    projectBySlug, contactsPerProject, siteUrl, crmUrl, latestEvent, end: () => pool.end(),
+    projectBySlug, contactsPerProject, siteUrl, crmUrl, latestEvent, agentContact, end: () => pool.end(),
   };
 }
