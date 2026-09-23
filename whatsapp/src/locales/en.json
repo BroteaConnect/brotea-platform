@@ -14,5 +14,6 @@
   "consent_revoked": "Done: we will not write to you again.",
   "consent_pending": "To handle your enquiry we need your consent: reply YES to go on, or STOP and we will not write again.",
   "lead_placeholder_name": "WhatsApp contact",
-  "campaign_reply_notice": "{nombre} replied to the campaign \"{campana}\": \"{mensaje}\". It is in the CRM; answer within 24 hours to write without a template."
+  "campaign_reply_notice": "{nombre} replied to the campaign \"{campana}\": \"{mensaje}\". It is in the CRM; answer within 24 hours to write without a template.",
+  "campaign_reply_history": "I told you {nombre} replied to the campaign \"{campana}\"."
 }

@@ -14,5 +14,6 @@
   "consent_revoked": "Hecho: no volveremos a escribirte.",
   "consent_pending": "Para atender tu consulta necesitamos tu conformidad: responde SÍ y seguimos, o BAJA y no te escribimos más.",
   "lead_placeholder_name": "Contacto de WhatsApp",
-  "campaign_reply_notice": "{nombre} ha respondido a la campaña «{campana}»: «{mensaje}». Lo tienes en el CRM; contéstale en las próximas 24 h para escribirle sin plantilla."
+  "campaign_reply_notice": "{nombre} ha respondido a la campaña «{campana}»: «{mensaje}». Lo tienes en el CRM; contéstale en las próximas 24 h para escribirle sin plantilla.",
+  "campaign_reply_history": "Te avisé de que {nombre} respondió a la campaña «{campana}»."
 }

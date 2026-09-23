@@ -64,25 +64,33 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
   `campana` on its inbound `actividades` row, `campana_id` on
   `lead.message_received`, and `campana.reply_linked` `{project_id, via,
   lead_id, campana_id, envio_id, envio_estado, actividad_id,
-  hours_since_send, agent_user_id, notice_due}`, all before anyone is told.
+  hours_since_send, agent_user_id, notice_due}`, all before anyone is told
+  (the consent reminder, when due, goes out first). An `envios` read that
+  fails leaves `campana.link_failed` `{project_id, lead_id, error}` and the
+  turn goes on unlinked: an opt-out, the activity and the reminder never
+  depend on it.
   `SÍ` and `BAJA` only gain `campana_id` on `lead.consent_given` /
   `lead.consent_revoked` (no activity, no notice). The agent is the lead's
   `asignado`, else the on-duty agent; their active `whatsapp_contacts` row
   with `role = agent` and that `user_id` gets the `campaign_reply_notice`
   line on WhatsApp only inside their own 24-hour window (their last inbound
   turn with a Twilio `provider_message_id`, so a console turn never opens
-  it; the notice is saved as an assistant turn). Whenever the WhatsApp
+  it; the agent's history gets `campaign_reply_history`, the lead's name
+  and the campaign, never the lead's words). Whenever the WhatsApp
   notice did not really go out, the project's Telegram topic gets one
   Spanish line (lead, campaign, agent or "nadie", a 200-char preview, the
-  CRM link, never a phone). One notice per lead and campaign per 24 h;
-  every message is still linked. The outcome is always
+  CRM link, never a phone). One notice that reached someone
+  (`notified: true`) per lead and campaign per 24 h; every message is still
+  linked, and a notice that reached nobody is tried again on the next one. The outcome is always
   `campana.reply_notice` `{project_id, via, lead_id, campana_id,
   actividad_id, agent_user_id, agent_contact_id, whatsapp, whatsapp_code?,
   telegram, telegram_error?, notified}` with `whatsapp` one of `sent`,
   `printed` (the console transport), `outside_window` (Twilio is not
   called), `no_contact`, `no_agent`, `failed` (with the Twilio code when
-  there is one); `telegram` one of `sent`, `failed` (with the error, masked,
-  200 chars; e.g. no `TELEGRAM_BOT_TOKEN` in the service env), `no_topic`,
+  there is one); `telegram` one of `sent`, `failed` (with `telegram_error` one of
+  `not_configured`, e.g. no `TELEGRAM_BOT_TOKEN` in the service env,
+  `timeout`, `exit_<n>` or `spawn_error`; never the script's message, which
+  quotes its command line), `no_topic`,
   `not_needed` (WhatsApp went out); `notified` is true only when one of the
   two really reached someone. A notice failure never throws and never
   undoes the link.
