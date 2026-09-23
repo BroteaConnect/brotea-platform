@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { staleLeads, hoursWaiting, chunk, normalizePhone, leadPhoneE164, guessLocale, isConsentYes, isOptOut } from './rules.js';
+import { staleLeads, hoursWaiting, chunk, normalizePhone, leadPhoneE164, guessLocale, isConsentYes, isOptOut, maskPhones } from './rules.js';
 
 const now = new Date('2026-09-04T12:00:00Z');
 const at = (h) => new Date(now - h * 3_600_000).toISOString().replace('T', ' ');
@@ -66,4 +66,9 @@ test('a consent yes and an opt-out are whole messages, not words inside one', ()
   for (const s of ['sí, pero', 'no', 'yes please', '']) assert.equal(isConsentYes(s), false, s); // lang-sweep: allow
   for (const s of ['BAJA', 'baja.', 'stop', 'no quiero', 'no me escribas', 'Unsubscribe!']) assert.equal(isOptOut(s), true, s);
   for (const s of ['no quiero un piso caro', 'stop by tomorrow', 'sí']) assert.equal(isOptOut(s), false, s);
+});
+
+test('a provider error loses its phone numbers before it is logged', () => {
+  assert.equal(maskPhones('To number +34 600 000 000 is not valid (63003)'), 'To number +… is not valid (63003)');
+  assert.equal(maskPhones('code 21211'), 'code 21211');
 });

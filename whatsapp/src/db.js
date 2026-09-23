@@ -90,19 +90,20 @@ export function createDb(databaseUrl) {
   /** The project's CRM, for the team's links; null when nothing succeeded yet. */
   const crmUrl = (projectId) => deployedUrl(projectId, true);
 
-  /** How many events of a type this service left for a lead in the last `hours`. */
-  const recentEventCount = async (eventType, leadId, hours) => {
+  /** The latest event of a type this service left for a lead in the last `hours`: { payload, created_at } or null. */
+  const latestEvent = async (eventType, leadId, hours) => {
     const { rows } = await pool.query(
-      `SELECT count(*)::int AS n FROM events
+      `SELECT payload, created_at FROM events
         WHERE actor = 'whatsapp' AND event_type = $1 AND payload->>'lead_id' = $2
-          AND created_at > now() - make_interval(hours => $3)`,
+          AND created_at > now() - make_interval(hours => $3)
+        ORDER BY id DESC LIMIT 1`,
       [eventType, String(leadId), hours],
     );
-    return rows[0].n;
+    return rows[0] ?? null;
   };
 
   return {
     pool, logEvent, findContact, loadHistory, saveMessage, createFeature, topicFor,
-    projectBySlug, contactsPerProject, siteUrl, crmUrl, recentEventCount, end: () => pool.end(),
+    projectBySlug, contactsPerProject, siteUrl, crmUrl, latestEvent, end: () => pool.end(),
   };
 }

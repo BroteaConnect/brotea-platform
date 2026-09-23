@@ -11,6 +11,10 @@ test('the consent request fits consentimiento_texto (300) in both languages with
     assert.match(s, new RegExp(`${vars.url}/privacidad`));
     assert.match(s, /BAJA|STOP/);
     assert.match(s, /SÍ|YES/);
+    const bare = t(locale, 'consent_request_nourl', { agencia: vars.agencia });
+    assert.ok(bare.length <= 300, `${locale} without url: ${bare.length} chars`);
+    assert.doesNotMatch(bare, /\{\w+\}|privacidad/);
+    assert.match(bare, /BAJA|STOP/);
   }
 });
 

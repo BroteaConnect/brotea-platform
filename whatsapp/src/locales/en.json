@@ -7,6 +7,7 @@
   "visit_confirmation_subject": "Visit confirmation",
   "visit_property_fallback": "the property",
   "consent_request": "Hi, this is {agencia}. We keep your number and this message to handle your enquiry and suggest homes that fit. If you agree, reply YES. If not, send STOP and we will not write again. More: {url}/privacidad",
+  "consent_request_nourl": "Hi, this is {agencia}. We keep your number and this message to handle your enquiry and suggest homes that fit. If you agree, reply YES. If not, send STOP and we will not write again.",
   "consent_thanks": "Thanks. Noted; we will write as soon as we have something that fits.",
   "consent_revoked": "Done: we will not write to you again.",
   "consent_pending": "To handle your enquiry we need your consent: reply YES to go on, or STOP and we will not write again.",

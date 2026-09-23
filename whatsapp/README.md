@@ -43,8 +43,13 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
   handled turns per phone per hour and 50 new leads per process per day, over
   them `whatsapp.unknown_rate_limited` and silence. Media-only or empty
   messages, and a service with no inbound project, drop the sender in silence
-  and log `whatsapp.unknown_sender`, as before. There is still no pairing
-  flow: a stranger gets a CRM row and a consent question, never the agent.
+  and log `whatsapp.unknown_sender`, as before (a slug that names no project
+  or two projects with contacts is said once per process as
+  `whatsapp.inbound_project_unknown` / `whatsapp.inbound_project_ambiguous`).
+  A yes or an opt-out is never rate-limited; a yes only answers a request on
+  record, and a stranger whose first word is the opt-out gets no lead. There
+  is still no pairing flow: a stranger gets a CRM row and a consent question,
+  never the agent.
 - **Memory**: every turn is a row in `whatsapp_messages`; the last
   `WHATSAPP_HISTORY_TURNS` (30) are replayed as context. A restart loses
   nothing.

@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pbQuote } from './pocketbase.js';
-import { staleLeads, leadPhoneE164, ALERT_DAYS, STALE_HOURS } from './rules.js';
+import { staleLeads, leadPhoneE164, maskPhones, ALERT_DAYS, STALE_HOURS } from './rules.js';
 import { madridWallToUtc, madridStamp, madridWords } from './clock.js';
 import { t, escapeHtml } from './copy.js';
 
@@ -54,7 +54,6 @@ const parsePbDate = (s) => (s ? new Date(String(s).replace(' ', 'T')) : null);
 const pbStamp = (d) => d.toISOString().replace('T', ' ');
 
 /** Digit runs long enough to be a phone become "+…": provider errors quote the number they refused. */
-const maskPhones = (s) => String(s).replace(/\+?\d[\d\s-]{6,}\d/g, '+…');
 /** Twilio's five-digit error code when the message carries one, else null. */
 const twilioCode = (e) => (/\b(\d{5})\b/.exec(String(e?.message ?? e)) || [])[1] ?? null;
 

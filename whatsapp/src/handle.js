@@ -4,7 +4,7 @@
 // and is asked for consent with fixed copy; otherwise it is dropped in
 // silence (an allowlist that replies advertises itself) and logged so a
 // contact can be added on purpose.
-import { normalizePhone, leadPhoneE164, guessLocale, isConsentYes, isOptOut } from './rules.js';
+import { normalizePhone, leadPhoneE164, guessLocale, isConsentYes, isOptOut, maskPhones } from './rules.js';
 import { createPocketBase, pbQuote } from './pocketbase.js';
 import { t, escapeHtml } from './copy.js';
 
@@ -20,14 +20,18 @@ const AGENCY_NAME_MAX = 30;
 const CONSENT_TEXT_MAX = 300;
 const USER_ID = /^[a-z0-9]{15}$/;
 const LOCALES = new Set(['es', 'en']);
+// A yes to a request nobody remembers is not consent: the request must be on record.
+const CONSENT_REQUEST_WINDOW_HOURS = 30 * 24;
+const CONSENT_REMINDER_HOURS = 24;
 
-export function createHandler({ config, db, agents, notify, log = console.log, pocketBaseFor = createPocketBase, now = () => Date.now() }) {
+export function createHandler({ config, db, agents, notify, log = console.log, warn = console.warn, pocketBaseFor = createPocketBase, now = () => Date.now() }) {
   // One conversation at a time per phone: two messages typed quickly must be
   // answered in order, and the second must see the first in the history.
   const queues = new Map();
   const pbs = new Map();
   const strangerTurns = new Map(); // phone → timestamps within the last hour
   let leadsToday = { day: '', n: 0 };
+  const warnedOnce = new Set(); // inbound-project problems are said once per process
 
   const pbFor = (slug) => {
     if (!pbs.has(slug)) pbs.set(slug, pocketBaseFor(slug));
@@ -50,11 +54,24 @@ export function createHandler({ config, db, agents, notify, log = console.log, p
     return leadsToday.n >= STRANGER_LEADS_PER_DAY ? leadsToday.n + 1 : 0;
   };
 
+  const warnOnce = async (eventType, payload, message) => {
+    if (warnedOnce.has(eventType)) return;
+    warnedOnce.add(eventType);
+    await db.logEvent(eventType, payload);
+    warn(message);
+  };
+
   /** The project a stranger belongs to: configured, or the only one with contacts; null otherwise. */
   const inboundProject = async () => {
-    if (config.inboundProject) return db.projectBySlug(config.inboundProject);
+    if (config.inboundProject) {
+      const project = await db.projectBySlug(config.inboundProject);
+      if (!project) await warnOnce('whatsapp.inbound_project_unknown', { slug: config.inboundProject }, `WHATSAPP_INBOUND_PROJECT=${config.inboundProject} names no project: unknown senders are dropped`);
+      return project;
+    }
     const rows = await db.contactsPerProject();
-    return rows.length === 1 ? { id: rows[0].id, name: rows[0].name, slug: rows[0].slug } : null;
+    if (rows.length === 1) return { id: rows[0].id, name: rows[0].name, slug: rows[0].slug };
+    if (rows.length > 1) await warnOnce('whatsapp.inbound_project_ambiguous', { project_ids: rows.map((r) => r.id) }, `${rows.length} projects have WhatsApp contacts: set WHATSAPP_INBOUND_PROJECT or unknown senders are dropped`);
+    return null;
   };
 
   const settingText = async (pb, key) => {
@@ -81,8 +98,8 @@ export function createHandler({ config, db, agents, notify, log = console.log, p
    */
   const consentCopy = async (pb, project, locale) => {
     const agencia = ((await settingText(pb, 'negocio.razonSocial')) || String(project.name).split(' — ')[0]).trim().slice(0, AGENCY_NAME_MAX);
-    const url = (await db.siteUrl(project.id)) ?? '';
-    return t(locale, 'consent_request', { agencia, url }).slice(0, CONSENT_TEXT_MAX);
+    const url = await db.siteUrl(project.id);
+    return t(locale, url ? 'consent_request' : 'consent_request_nourl', { agencia, url }).slice(0, CONSENT_TEXT_MAX);
   };
 
   /**
@@ -102,8 +119,8 @@ export function createHandler({ config, db, agents, notify, log = console.log, p
     try {
       await transport.send(phone, text);
     } catch (e) {
-      await db.logEvent('whatsapp.reply_failed', { ...ids, error: String(e.message).slice(0, 500) });
-      log(`reply failed for lead ${ids.lead_id}: ${e.message}`);
+      await db.logEvent('whatsapp.reply_failed', { ...ids, error: maskPhones(e.message).slice(0, 500) });
+      log(`reply failed for lead ${ids.lead_id}: ${maskPhones(e.message)}`);
       return null;
     }
     return text;
@@ -140,21 +157,36 @@ export function createHandler({ config, db, agents, notify, log = console.log, p
     leadsToday.n++;
     const ids = { project_id: project.id, via: 'whatsapp', lead_id: lead.id };
     await db.logEvent('lead.created', { ...ids, origen: 'whatsapp', contact_id: null, assigned: !!guardia });
-    await db.logEvent('lead.consent_requested', ids);
-    const reply = await sendFixed(transport, phone, await consentCopy(pb, project, locale), ids);
-    await notifyNewLead({ project, lead: { ...lead, nombre }, guardia, body });
-    return reply;
+    // The team hears about the lead whether or not the request went out: a
+    // row in the CRM with no message behind it is exactly what they must see.
+    try {
+      return await requestConsent(transport, phone, await consentCopy(pb, project, locale), ids);
+    } finally {
+      await notifyNewLead({ project, lead: { ...lead, nombre }, guardia, body });
+    }
+  };
+
+  /** Send the consent request and put it on record only when it went out; the record carries the text shown. */
+  const requestConsent = async (transport, phone, text, ids) => {
+    const sent = await sendFixed(transport, phone, text, ids);
+    if (sent) await db.logEvent('lead.consent_requested', { ...ids, text: sent });
+    return sent;
   };
 
   const answerLead = async ({ pb, project, lead, phone, body }, transport) => {
     const locale = LOCALES.has(lead.idioma) ? lead.idioma : guessLocale(body); // lang-sweep: allow
     const ids = { project_id: project.id, via: 'whatsapp', lead_id: lead.id };
     const at = new Date(now()).toISOString();
-    if (isConsentYes(body)) {
-      const consentimiento_texto = await consentCopy(pb, project, locale);
-      await pb.update('leads', lead.id, { consentimiento: true, consentimiento_en: at, consentimiento_texto });
-      await db.logEvent('lead.consent_given', ids);
-      return sendFixed(transport, phone, t(locale, 'consent_thanks'), ids);
+    if (isConsentYes(body) && !lead.consentimiento) {
+      // Only a yes to a request on record flips the flag, with the exact text
+      // that was shown; a record already true keeps its own evidence.
+      const asked = await db.latestEvent('lead.consent_requested', lead.id, CONSENT_REQUEST_WINDOW_HOURS);
+      if (asked) {
+        const consentimiento_texto = String(asked.payload?.text || await consentCopy(pb, project, locale)).slice(0, CONSENT_TEXT_MAX);
+        await pb.update('leads', lead.id, { consentimiento: true, consentimiento_en: at, consentimiento_texto });
+        await db.logEvent('lead.consent_given', ids);
+        return sendFixed(transport, phone, t(locale, 'consent_thanks'), ids);
+      }
     }
     if (isOptOut(body)) {
       // The same place every opt-out ends: the flag, when, and what they wrote.
@@ -164,9 +196,8 @@ export function createHandler({ config, db, agents, notify, log = console.log, p
     }
     await pb.create('actividades', { lead: lead.id, tipo: 'whatsapp', direccion: 'entrante', nota: body.slice(0, 2000), estado_envio: 'registrado' });
     await db.logEvent('lead.message_received', ids);
-    if (!lead.consentimiento && !(await db.recentEventCount('lead.consent_requested', lead.id, 24))) {
-      await db.logEvent('lead.consent_requested', ids);
-      return sendFixed(transport, phone, t(locale, 'consent_pending'), ids);
+    if (!lead.consentimiento && !(await db.latestEvent('lead.consent_requested', lead.id, CONSENT_REMINDER_HOURS))) {
+      return requestConsent(transport, phone, t(locale, 'consent_pending'), ids);
     }
     return null;
   };
@@ -180,7 +211,10 @@ export function createHandler({ config, db, agents, notify, log = console.log, p
     if (!phone || !body) return drop();
     const project = await inboundProject();
     if (!project) return drop();
-    const n = overTurnLimit(phone);
+    // A yes or an opt-out never calls the model or creates a lead, and an
+    // ignored opt-out is the one thing this path may never do.
+    const control = isOptOut(body) || isConsentYes(body);
+    const n = control ? 0 : overTurnLimit(phone);
     if (n) {
       await db.logEvent('whatsapp.unknown_rate_limited', { n, limit: 'turns_per_hour', project_id: project.id });
       log('unknown sender over the hourly ceiling, ignored');
@@ -193,7 +227,9 @@ export function createHandler({ config, db, agents, notify, log = console.log, p
     }
     const lead = await findLead(pb, phone);
     const turn = { pb, project, phone, body, profileName };
-    return lead ? answerLead({ ...turn, lead }, transport) : createLead(turn, transport);
+    if (lead) return answerLead({ ...turn, lead }, transport);
+    // "BAJA" from a number the CRM has never seen: nothing to leave, nothing to create.
+    return isOptOut(body) ? drop() : createLead(turn, transport);
   };
 
   const handleOne = async ({ from, text, providerMessageId, hasMedia, profileName }, transport) => {

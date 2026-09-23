@@ -84,6 +84,9 @@ export const guessLocale = (text) => {
   return en > 0 && en > es ? 'en' : 'es';
 };
 
+/** Phone numbers out of a provider's error text before it reaches a log or an event. */
+export const maskPhones = (s) => String(s).replace(/\+?\d[\d\s-]{6,}\d/g, '+…');
+
 /** The whole message is a yes to the consent request. */
 export const isConsentYes = (text) => /^\s*(s[ií]|acepto|yes|ok|accept)\s*[.!]?\s*$/i.test(String(text ?? ''));
 

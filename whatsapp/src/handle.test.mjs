@@ -122,19 +122,23 @@ function fakePb({ leads = [], settings = {}, users = {} } = {}) {
   };
 }
 
-function strangerDb({ inbound = [project], consentRequests = 0 } = {}) {
+function strangerDb({ inbound = [project] } = {}) {
   const db = fakeDb();
   db.projectBySlug = async (slug) => (slug === project.slug ? project : null);
   db.contactsPerProject = async () => inbound.map((p) => ({ ...p, contacts: 2 }));
   db.siteUrl = async () => 'https://inmobiliaria.example';
   db.crmUrl = async () => 'https://crm-inmobiliaria.example';
   db.topicFor = async () => 4242;
-  db.recentEventCount = async () => consentRequests;
+  // The events this run logged are the record the handler reads back.
+  db.latestEvent = async (type, leadId) => {
+    const e = [...db.events].reverse().find((x) => x.t === type && x.p.lead_id === leadId);
+    return e ? { payload: e.p, created_at: new Date() } : null;
+  };
   return db;
 }
 const fakeNotify = () => { const sent = []; const fn = async (topic, text) => { sent.push({ topic, text }); }; fn.sent = sent; return fn; };
 const strangerHandler = ({ db, pb, notify, cfg = { ...config, inboundProject: 'inmobiliaria' } }) =>
-  createHandler({ config: cfg, db, pocketBaseFor: () => pb, agents: { reply: async () => { throw new Error('the model must never see a stranger'); } }, notify, log: () => {} });
+  createHandler({ config: cfg, db, pocketBaseFor: () => pb, agents: { reply: async () => { throw new Error('the model must never see a stranger'); } }, notify, log: () => {}, warn: () => {} });
 
 test('an unknown sender with text becomes a lead, is asked for consent, and the team hears', async () => {
   const db = strangerDb(); const tr = fakeTransport(); const notify = fakeNotify();
@@ -158,6 +162,7 @@ test('an unknown sender with text becomes a lead, is asked for consent, and the 
   assert.equal(db.events[0].p.origen, 'whatsapp');
   assert.equal(db.events[0].p.assigned, true);
   assert.equal(db.events[0].p.contact_id, null);
+  assert.equal(db.events[1].p.text, r);
 
   assert.equal(tr.sent.length, 1);
   assert.equal(tr.sent[0].to, stranger);
@@ -191,7 +196,6 @@ test('the second message finds the lead, and SÍ turns consent on with the text 
   const db = strangerDb(); const tr = fakeTransport(); const notify = fakeNotify(); const pb = fakePb();
   const h = strangerHandler({ db, pb, notify });
   await h.handle({ from: stranger, text: 'hola, busco piso' }, tr);
-  db.recentEventCount = async () => 1;
   await h.handle({ from: stranger, text: ' sí. ' }, tr);
   assert.equal(pb.writes.filter((w) => w.op === 'create' && w.collection === 'leads').length, 1);
   const upd = pb.writes.find((w) => w.op === 'update').body;
@@ -220,7 +224,8 @@ test('BAJA from a known lead turns consent off and confirms in one line', async 
 });
 
 test('a plain message from a lead is logged as an inbound activity; consent is asked again only after a day', async () => {
-  const db = strangerDb({ consentRequests: 1 }); const tr = fakeTransport();
+  const db = strangerDb(); const tr = fakeTransport();
+  db.latestEvent = async () => ({ payload: { text: 'asked an hour ago' } });
   const pb = fakePb({ leads: [{ id: 'lead000000000001', nombre: 'Ana', telefono: '+34611222333', idioma: 'en', consentimiento: false }] }); // lang-sweep: allow
   const h = strangerHandler({ db, pb, notify: fakeNotify() });
   assert.equal(await h.handle({ from: stranger, text: 'any news?' }, tr), null);
@@ -229,10 +234,72 @@ test('a plain message from a lead is logged as an inbound activity; consent is a
   assert.deepEqual(db.events.map((e) => e.t), ['lead.message_received']);
   assert.equal(tr.sent.length, 0);
 
-  db.recentEventCount = async () => 0;
+  db.latestEvent = async () => null;
   const r = await h.handle({ from: stranger, text: 'hello?' }, tr);
   assert.match(r, /reply YES/);
   assert.equal(db.events.at(-1).t, 'lead.consent_requested');
+  assert.equal(db.events.at(-1).p.text, r);
+});
+
+test('a yes from a lead who was never asked, or who already consented, is a plain message, not a consent record', async () => {
+  const db = strangerDb(); const tr = fakeTransport();
+  const pb = fakePb({ leads: [
+    { id: 'lead000000000001', nombre: 'Ana', telefono: '+34611222333', idioma: 'es', consentimiento: true, consentimiento_texto: 'web form evidence' }, // lang-sweep: allow
+    { id: 'lead000000000002', nombre: 'Bea', telefono: '+34611222444', idioma: 'es', consentimiento: false }, // lang-sweep: allow
+  ] });
+  const h = strangerHandler({ db, pb, notify: fakeNotify() });
+  await h.handle({ from: stranger, text: 'sí' }, tr);
+  assert.equal(pb.writes.filter((w) => w.op === 'update').length, 0);
+  assert.equal(pb.leads[0].consentimiento_texto, 'web form evidence');
+  assert.deepEqual(db.events.map((e) => e.t), ['lead.message_received']);
+  assert.equal(tr.sent.length, 0);
+
+  const r = await h.handle({ from: '+34611222444', text: 'ok' }, tr);
+  assert.equal(pb.writes.filter((w) => w.op === 'update').length, 0);
+  assert.deepEqual(db.events.slice(1).map((e) => e.t), ['lead.message_received', 'lead.consent_requested']);
+  assert.match(r, /responde SÍ/);
+  assert.equal(await h.handle({ from: '+34611222444', text: 'sí' }, tr), 'Gracias. Tomamos nota y te escribimos en cuanto tengamos algo que encaje contigo.'); // lang-sweep: allow
+  assert.equal(pb.leads[1].consentimiento, true);
+  assert.equal(pb.leads[1].consentimiento_texto, r);
+});
+
+test('a send that fails leaves the lead and the team line but no consent request on record, and no phone in the error', async () => {
+  const db = strangerDb(); const notify = fakeNotify(); const pb = fakePb();
+  const tr = { send: async () => { throw new Error('Twilio 400: To number +34611222333 is not a valid WhatsApp user (63003)'); } };
+  const h = strangerHandler({ db, pb, notify });
+  assert.equal(await h.handle({ from: stranger, text: 'hola' }, tr), null);
+  assert.equal(pb.leads.length, 1);
+  assert.deepEqual(db.events.map((e) => e.t), ['lead.created', 'whatsapp.reply_failed']);
+  assert.doesNotMatch(db.events[1].p.error, /611222333/);
+  assert.match(db.events[1].p.error, /\+…/);
+  assert.equal(notify.sent.length, 1);
+});
+
+test('the consent request without a public site drops the where-to-read sentence', async () => {
+  const db = strangerDb(); const tr = fakeTransport(); const pb = fakePb();
+  db.siteUrl = async () => null;
+  const h = strangerHandler({ db, pb, notify: fakeNotify() });
+  const r = await h.handle({ from: stranger, text: 'hola' }, tr);
+  assert.doesNotMatch(r, /privacidad|\{url\}/);
+  assert.match(r, /responde SÍ/);
+});
+
+test('two projects with contacts and no configured slug: strangers are dropped and the ambiguity is said once', async () => {
+  const db = strangerDb({ inbound: [project, { id: 15, name: 'Other', slug: 'other' }] }); const tr = fakeTransport(); const pb = fakePb();
+  const warnings = [];
+  const h = createHandler({ config: { ...config, inboundProject: null }, db, pocketBaseFor: () => pb, agents: { reply: async () => 'x' }, log: () => {}, warn: (m) => warnings.push(m) });
+  await h.handle({ from: stranger, text: 'hola' }, tr);
+  await h.handle({ from: '+34611222444', text: 'hola' }, tr);
+  assert.deepEqual(db.events.map((e) => e.t), ['whatsapp.inbound_project_ambiguous', 'whatsapp.unknown_sender', 'whatsapp.unknown_sender']);
+  assert.deepEqual(db.events[0].p.project_ids, [14, 15]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /WHATSAPP_INBOUND_PROJECT/);
+
+  const db2 = strangerDb();
+  const h2 = createHandler({ config: { ...config, inboundProject: 'nope' }, db: db2, pocketBaseFor: () => pb, agents: { reply: async () => 'x' }, log: () => {}, warn: () => {} });
+  await h2.handle({ from: stranger, text: 'hola' }, tr);
+  assert.deepEqual(db2.events.map((e) => e.t), ['whatsapp.inbound_project_unknown', 'whatsapp.unknown_sender']);
+  assert.equal(db2.events[0].p.slug, 'nope');
 });
 
 test('a lead whose phone only matches on its tail is not the same person', async () => {
@@ -250,7 +317,7 @@ test('with no inbound project, a stranger is dropped as before', async () => {
   assert.equal(await h.handle({ from: stranger, text: 'hola' }, tr), null);
   assert.equal(pb.writes.length, 0);
   assert.equal(tr.sent.length, 0);
-  assert.deepEqual(db.events.map((e) => e.t), ['whatsapp.unknown_sender']);
+  assert.deepEqual(db.events.map((e) => e.t), ['whatsapp.inbound_project_ambiguous', 'whatsapp.unknown_sender']);
 });
 
 test('with exactly one project holding contacts, that project takes the stranger', async () => {
@@ -273,6 +340,18 @@ test('the fourth message in an hour from a stranger is silence and a rate-limit 
   assert.equal(ev.t, 'whatsapp.unknown_rate_limited');
   assert.equal(ev.p.n, 4);
   assert.equal(JSON.stringify(ev.p).includes('611222333'), false);
+
+  // An opt-out is never rate-limited away: the fourth message being BAJA still lands.
+  const r = await h.handle({ from: stranger, text: 'BAJA' }, tr);
+  assert.equal(r, 'Hecho: no volveremos a escribirte.');
+  assert.equal(db.events.at(-1).t, 'lead.consent_revoked');
+  assert.equal(pb.leads[0].consentimiento, false);
+  // And a stranger the CRM never saw who writes only "STOP" gets no lead.
+  const pb2 = fakePb(); const db2 = strangerDb();
+  const h2 = strangerHandler({ db: db2, pb: pb2, notify: fakeNotify() });
+  assert.equal(await h2.handle({ from: '+34611222555', text: 'STOP' }, tr), null);
+  assert.equal(pb2.leads.length, 0);
+  assert.deepEqual(db2.events.map((e) => e.t), ['whatsapp.unknown_sender']);
 });
 
 test('a media-only or empty message from a stranger stays silent, and the model is never called', async () => {
