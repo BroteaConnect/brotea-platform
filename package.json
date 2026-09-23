@@ -7,7 +7,7 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "node --test scripts/metrics/*.test.mjs",
+    "test": "node --test scripts/metrics/*.test.mjs jobs/*.test.mjs",
     "metrics": "node scripts/measure-fleet.mjs"
   },
   "keywords": [],
