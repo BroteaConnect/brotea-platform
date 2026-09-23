@@ -278,9 +278,12 @@ function strangerDb({ inbound = [project] } = {}) {
   db.crmUrl = async () => 'https://crm-inmobiliaria.example';
   db.topicFor = async () => 4242;
   db.agentContact = async () => null;
-  // The events this run logged are the record the handler reads back.
+  // The events this run logged are the record the handler reads back. An
+  // event with `a` came from another actor; like db.js (pinned by
+  // db.test.mjs) only the campaign job's agent events count.
+  const counts = (x) => (x.a ?? 'whatsapp') === 'whatsapp' || (x.a === 'agent' && x.p.via === 'campaign' && x.p.job === 'campanas');
   db.latestEvent = async (type, leadId, hours, match = {}) => {
-    const e = [...db.events].reverse().find((x) => x.t === type && x.p.lead_id === leadId && Object.entries(match).every(([k, v]) => x.p[k] === v));
+    const e = [...db.events].reverse().find((x) => counts(x) && x.t === type && x.p.lead_id === leadId && Object.entries(match).every(([k, v]) => x.p[k] === v));
     return e ? { payload: e.p, created_at: new Date() } : null;
   };
   return db;
@@ -749,6 +752,43 @@ test('SÍ and BAJA after a campaign carry its id and send no notice', async () =
   assert.deepEqual(off.db.events.map((e) => [e.t, e.p.campana_id]), [['lead.consent_revoked', 'camp00000000001']]);
   assert.deepEqual(off.transport.sent.map((m) => m.to), [stranger]);
   assert.equal(off.notify.sent.length, 0);
+});
+
+// What the campaign runner (run-jobs.mjs record()) leaves after the CU-15 request.
+const campaignRequest = (extra = {}) => ({ a: 'agent', t: 'lead.consent_requested', p: {
+  slug: 'inmobiliaria', job: 'campanas', project_id: 14, via: 'campaign', lead_id: LEAD_ID, campana_id: 'camp00000000001',
+  text: 'Casas del Sur: ¿quieres recibir nuestras novedades por WhatsApp? Responde SÍ.', ...extra, // lang-sweep: allow
+} });
+
+test('a SÍ to the consent request a campaign sent turns consent on with the campaign\'s exact text', async () => {
+  const s = campaignSetup({ lead: { consentimiento: false } });
+  const asked = campaignRequest();
+  s.db.events.push(asked);
+  assert.match(await s.say('sí'), /Gracias/);
+  const upd = s.pb.writes.find((w) => w.op === 'update' && w.collection === 'leads').body;
+  assert.equal(upd.consentimiento, true);
+  assert.equal(upd.consentimiento_texto, asked.p.text);
+  assert.equal(s.pb.leads[0].consentimiento, true);
+  assert.deepEqual(s.db.events.slice(1).map((e) => e.t), ['lead.consent_given']);
+});
+
+test('a campaign consent request within 24 h holds the reminder back', async () => {
+  const s = campaignSetup({ lead: { consentimiento: false } });
+  s.db.events.push(campaignRequest());
+  await s.say('hola');
+  assert.equal(ev(s.db, 'lead.consent_requested').length, 1);
+  assert.equal(s.transport.sent.filter((m) => m.to === stranger).length, 0);
+});
+
+test('an agent event that is not the campaign job\'s is no consent request: SÍ is a plain message and the request goes out', async () => {
+  for (const extra of [{ via: 'crm' }, { job: 'other' }]) {
+    const s = campaignSetup({ lead: { consentimiento: false } });
+    s.db.events.push(campaignRequest(extra));
+    await s.say('sí');
+    assert.equal(s.pb.writes.filter((w) => w.op === 'update' && w.collection === 'leads').length, 0);
+    assert.equal(s.pb.leads[0].consentimiento, false);
+    assert.deepEqual(s.db.events.slice(1).map((e) => e.t).filter((t) => t.startsWith('lead.')), ['lead.message_received', 'lead.consent_requested']);
+  }
 });
 
 test('with no assignee and no one on duty the notice is no_agent and goes to Telegram; the on-duty agent stands in otherwise', async () => {

@@ -2,8 +2,8 @@
 // whatsapp_messages) live in schema.sql next to the rest of the platform.
 import pg from 'pg';
 
-export function createDb(databaseUrl) {
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 5 });
+// `pool` is for tests: anything with pg's query(text, params).
+export function createDb(databaseUrl, { pool = new pg.Pool({ connectionString: databaseUrl, max: 5 }) } = {}) {
 
   const logEvent = async (eventType, payload) => {
     await pool.query(
@@ -91,14 +91,20 @@ export function createDb(databaseUrl) {
   const crmUrl = (projectId) => deployedUrl(projectId, true);
 
   /**
-   * The latest event of a type this service left for a lead in the last
-   * `hours`: { payload, created_at } or null. `match` narrows it to payloads
-   * containing those keys and values (e.g. { campana_id }).
+   * The latest event of a type left for a lead in the last `hours`:
+   * { payload, created_at } or null. `match` narrows it to payloads
+   * containing those keys and values (e.g. { campana_id }). The events are
+   * this service's, plus the ones the estate campaign job leaves through
+   * scripts/run-jobs.mjs (actor 'agent', payload via 'campaign' and job
+   * 'campanas'): its CU-15 consent request is a request on record too, so a
+   * yes to it counts and the reminder waits. No other agent event counts.
    */
   const latestEvent = async (eventType, leadId, hours, match = {}) => {
     const { rows } = await pool.query(
       `SELECT payload, created_at FROM events
-        WHERE actor = 'whatsapp' AND event_type = $1 AND payload->>'lead_id' = $2
+        WHERE (actor = 'whatsapp'
+               OR (actor = 'agent' AND payload->>'via' = 'campaign' AND payload->>'job' = 'campanas'))
+          AND event_type = $1 AND payload->>'lead_id' = $2
           AND created_at > now() - make_interval(hours => $3)
           AND payload @> $4::jsonb
         ORDER BY id DESC LIMIT 1`,
