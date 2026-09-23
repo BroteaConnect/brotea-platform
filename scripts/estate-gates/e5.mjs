@@ -45,8 +45,19 @@
 //   G9  delivery 2 — a one-recipient campaign completed with its report event
 //       (campanas row estado completada + informe, event campana.completada);
 //       reported "not started" by name while no campaign and no jobs/campanas.mjs exist
-//   G10 delivery 2 — CU-15 (the consent campaign) left an events trail
-//       (event_type like 'campana.%'); "not started" by name until then
+//   G10 delivery 2 — CU-15 (the consent campaign against the 216 imported real
+//       leads) has genuinely SENT: its campanas row exists, at least one
+//       campana.* event names its id and at least one envios row names it as
+//       its campana. A CU-15 row in borrador with no send is reported by name
+//       as armed and unrun, awaiting the owner's yes in Telegram topic 331 —
+//       CU-15 is a reserved owner decision and the gate never asks for it. No
+//       row at all is "delivery 2 not started". Only a CU-15 in a sending
+//       state (programada, en_curso, pausada, completada) that left no trail
+//       fails: that is a real inconsistency. Counting every campana.* event
+//       instead — what this gate used to do — makes a one-recipient rehearsal
+//       campaign (G9) read as "CU-15 left a trail", which is a lie about the
+//       one campaign nobody may run by accident. The total is still reported,
+//       as information, not as an assertion.
 //   G11 both apps serve origin/main and the chassis /health is 200
 //
 // Contracts the gate reads (an implementation that prints something else fails):
@@ -58,6 +69,12 @@
 //   events (actor brevo)      email.event_received {event, message_id}
 //   events (whatsapp|chassis) lead.consent_revoked {lead_id, via}
 //   events                    campana.completada {campana_id, informe}
+//   campanas.nombre           CU-15 IS the row whose nombre contains 'CU-15' (lang-sweep: allow)
+//                             (case-insensitive) — the gate's only handle on
+//                             the consent campaign, so whoever creates it must
+//                             name it that way or G10 will not see it
+//   envios.campana            the campaign a send belongs to; a campaign with
+//                             no envios row has sent nothing, whatever its estado
 //   twilio-status signature   X-Twilio-Signature over `${CHASSIS_URL}/twilio-status`
 //
 // Usage: node scripts/estate-gates/e5.mjs [--only 1,2,7]
@@ -96,7 +113,7 @@ async function post(url, body, headers = {}) {
 }
 
 // Every PocketBase-backed gate fails on its own line when the instance does not answer.
-const PB_GATES = ['G1', 'G4', 'G5', 'G6', 'G7', 'G9'].filter((g) => selected(argv, g));
+const PB_GATES = ['G1', 'G4', 'G5', 'G6', 'G7', 'G9', 'G10'].filter((g) => selected(argv, g));
 let pb = null;
 if (PB_GATES.length) {
   try { pb = await pocketbase(); } catch (e) { for (const g of PB_GATES) fail(g, `not verifiable: ${e.message}`); }
@@ -307,10 +324,37 @@ if (pb && selected(argv, 'G9')) {
     check('G9', Boolean(job) && done.length >= 1 && Number(ev) >= 1, `${done.length} campaign(s) completada with a report and ${ev} campana.completada event(s); jobs/campanas.mjs on origin/main`, `jobs/campanas.mjs ${job ? 'present' : 'missing'}; ${rows.length} campanas row(s), ${done.length} completada with a report, ${ev} report event(s)`);
   }
 }
-if (selected(argv, 'G10')) {
-  const n = one("select count(*) from events where event_type like 'campana.%'");
-  if (Number(n) === 0) note('G10', 'delivery 2 not started: no campana.* event (CU-15 has not run)');
-  else pass('G10', `${n} campana.* event(s) — CU-15 left a trail`);
+// CU-15 is identified by its name and nothing else: the row carries no flag the
+// gate could read, so the contract is the literal marker 'CU-15' in `nombre`,
+// case-insensitive and nothing looser — 'CU15' is a different name.
+const CU15 = /cu-15/i;
+// A campaign in one of these has claimed to be sending; the others (borrador,
+// cancelada) never claimed anything, so silence from them is not a failure.
+const SENDING = new Set(['programada', 'en_curso', 'pausada', 'completada']);
+if (pb && selected(argv, 'G10')) {
+  const total = one("select count(*) from events where event_type like 'campana.%'");
+  let rows = [];
+  try { rows = await pb.list('campanas', '', 200); } catch (e) { fail('G10', `campanas not readable: ${e.message}`); }
+  const cu15 = rows.find((c) => CU15.test(String(c.nombre ?? '')));
+  // Information, not an assertion: the rehearsal campaign's trail stays visible
+  // without being counted as evidence about CU-15.
+  note('G10', `${total} campana.* event(s) in total across every campaign (${rows.length} campanas row(s)) — this line asserts nothing about CU-15`);
+  if (!cu15) note('G10', 'delivery 2 not started: no campanas row whose nombre contains CU-15 (the consent campaign does not exist yet)');
+  else {
+    const id = String(cu15.id).replace(/'/g, '');
+    const name = String(cu15.nombre).slice(0, 60);
+    const ev = Number(one(`select count(*) from events where event_type like 'campana.%' and payload->>'campana_id'='${id}'`));
+    let envios = [];
+    try { envios = await pb.list('envios', `campana = "${id}"`, 200); } catch (e) { fail('G10', `envios of ${name} not readable: ${e.message}`); }
+    const sent = envios.length;
+    // The segmento json is READ, never evaluated: running the query that turns
+    // it into recipients is the campaign's job and the owner's decision.
+    const segment = cu15.segmento && typeof cu15.segmento === 'object' && Object.keys(cu15.segmento).length ? `segmento set (${Object.keys(cu15.segmento).length} criterion/criteria, not evaluated here)` : 'no segmento set';
+    if (ev >= 1 && sent >= 1) pass('G10', `CU-15 "${name}" (${id}, estado ${cu15.estado}) has sent: ${sent} envios row(s) and ${ev} campana.* event(s) naming it`);
+    else if (cu15.estado === 'borrador') note('G10', `CU-15 "${name}" (${id}) is armed and unrun: estado borrador, ${sent} envios row(s), ${ev} campana.* event(s), ${segment} — it waits for the owner's yes in Telegram topic 331 and the gate never asks for it`);
+    else if (SENDING.has(cu15.estado)) fail('G10', `CU-15 "${name}" (${id}) says estado ${cu15.estado} but left no trail: ${sent} envios row(s), ${ev} campana.* event(s) naming it`);
+    else note('G10', `CU-15 "${name}" (${id}) is estado ${cu15.estado} with no send (${sent} envios row(s), ${ev} campana.* event(s)) — nothing to assert`);
+  }
 }
 
 // -- G11: deployed = merged -----------------------------------------------------------------------------
