@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { pbQuote } from './pocketbase.js';
 import { staleLeads, leadPhoneE164, ALERT_DAYS, STALE_HOURS } from './rules.js';
 import { madridWallToUtc, madridStamp, madridWords } from './clock.js';
-import { t } from './copy.js';
+import { t, escapeHtml } from './copy.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -378,8 +378,6 @@ export function buildTools(ctx) {
 
   return [listStaleLeads, listRecentLeads, searchLeads, getLead, listProperties, addLeadNote, logContact, setLeadStage, createVisit, confirmVisit, requestFeature];
 }
-
-const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Send to a Telegram topic through the factory's script (Spanish payloads, HTML). */
 export const telegramNotify = (topic, text) => new Promise((resolve, reject) => {

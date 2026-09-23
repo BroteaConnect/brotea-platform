@@ -1,6 +1,9 @@
-// `node src/console.js +34600000000` — talk to the agent as that contact from
-// the terminal. Same handler, same database, same PocketBase; only the
-// transport differs. Needs DATABASE_URL and Anthropic credentials.
+// `node src/console.js +34600000000 [display name]` — talk to the agent as
+// that contact from the terminal. Same handler, same database, same
+// PocketBase; only the transport differs. A phone with no contact row walks
+// the unknown-sender path (a lead, when the inbound project is known); the
+// optional name plays the WhatsApp profile name. Needs DATABASE_URL and
+// Anthropic credentials.
 import { createInterface } from 'node:readline';
 import { loadConfig } from './config.js';
 import { createDb } from './db.js';
@@ -10,7 +13,8 @@ import { createConsoleTransport } from './transports/console.js';
 import { telegramNotify } from './tools.js';
 
 const phone = process.argv[2];
-if (!phone) { console.error('usage: node src/console.js <phone in E.164>'); process.exit(2); }
+const profileName = process.argv[3] ?? null;
+if (!phone) { console.error('usage: node src/console.js <phone in E.164> [display name]'); process.exit(2); }
 
 const config = loadConfig({ ...process.env, WHATSAPP_PROVIDER: 'console' });
 const db = createDb(config.databaseUrl);
@@ -24,7 +28,7 @@ let pending = Promise.resolve();
 rl.prompt();
 rl.on('line', (line) => {
   if (!line.trim()) return rl.prompt();
-  pending = handler.handle({ from: phone, text: line, providerMessageId: null, hasMedia: false }, transport)
+  pending = handler.handle({ from: phone, text: line, providerMessageId: null, hasMedia: false, profileName }, transport)
     .catch((e) => console.error(`error: ${e.message}`))
     .then(() => rl.prompt());
   return pending;

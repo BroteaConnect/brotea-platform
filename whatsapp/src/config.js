@@ -38,5 +38,9 @@ export function loadConfig(env = process.env) {
     // the whole thread is not the context, the recent part is.
     historyTurns: Number(env.WHATSAPP_HISTORY_TURNS || 30),
     maxIterations: Number(env.WHATSAPP_MAX_ITERATIONS || 8),
+    // The project an unknown sender becomes a lead of (a slug). Unset: the
+    // one project that has WhatsApp contacts, if there is exactly one;
+    // otherwise strangers are dropped as before.
+    inboundProject: env.WHATSAPP_INBOUND_PROJECT || null,
   };
 }

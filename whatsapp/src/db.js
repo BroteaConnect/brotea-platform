@@ -58,5 +58,51 @@ export function createDb(databaseUrl) {
     return rows[0]?.topic_id ?? null;
   };
 
-  return { pool, logEvent, findContact, loadHistory, saveMessage, createFeature, topicFor, end: () => pool.end() };
+  const projectBySlug = async (slug) => {
+    const { rows } = await pool.query('SELECT id, name, slug FROM projects WHERE slug = $1', [slug]);
+    return rows[0] ?? null;
+  };
+
+  /** Every project with WhatsApp contacts, with how many; one row means strangers have an obvious home. */
+  const contactsPerProject = async () => {
+    const { rows } = await pool.query(
+      `SELECT p.id, p.name, p.slug, count(*)::int AS contacts
+         FROM whatsapp_contacts c JOIN projects p ON p.id = c.project_id
+        GROUP BY p.id, p.name, p.slug ORDER BY p.id`,
+    );
+    return rows;
+  };
+
+  // The public site and the CRM are two deployments of the same project; the
+  // URL tells them apart. Latest succeeded first, an unfinished row last.
+  const deployedUrl = async (projectId, crm) => {
+    const { rows } = await pool.query(
+      `SELECT url FROM deployments
+        WHERE project_id = $1 AND status = 'succeeded' AND url IS NOT NULL
+          AND (url ILIKE '%crm%') = $2
+        ORDER BY finished_at DESC NULLS LAST, id DESC LIMIT 1`,
+      [projectId, crm],
+    );
+    return rows[0]?.url ?? null;
+  };
+  /** The project's public site, where /privacidad lives; null when nothing succeeded yet. */
+  const siteUrl = (projectId) => deployedUrl(projectId, false);
+  /** The project's CRM, for the team's links; null when nothing succeeded yet. */
+  const crmUrl = (projectId) => deployedUrl(projectId, true);
+
+  /** How many events of a type this service left for a lead in the last `hours`. */
+  const recentEventCount = async (eventType, leadId, hours) => {
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n FROM events
+        WHERE actor = 'whatsapp' AND event_type = $1 AND payload->>'lead_id' = $2
+          AND created_at > now() - make_interval(hours => $3)`,
+      [eventType, String(leadId), hours],
+    );
+    return rows[0].n;
+  };
+
+  return {
+    pool, logEvent, findContact, loadHistory, saveMessage, createFeature, topicFor,
+    projectBySlug, contactsPerProject, siteUrl, crmUrl, recentEventCount, end: () => pool.end(),
+  };
 }
