@@ -69,3 +69,26 @@ export const leadPhoneE164 = (raw) => {
   const spelled = /^0{1,2}34([6789]\d{8})$/.exec(digits);
   return spelled ? `+34${spelled[1]}` : null;
 };
+
+// A stranger's first message is the only signal of the language to answer
+// in. Counting a few unmistakable words each way beats a library: the copy
+// is fixed, and a wrong guess costs one message in the other language.
+const EN_MARKERS = /\b(hi|hello|please|looking|flats?|apartments?|price|bedrooms?|houses?)\b/gi;
+const ES_MARKERS = /\b(hola|busco|pisos?|precio|habitaci[oó]n(?:es)?|casa|vivienda|quiero|gracias|buenas|buenos)\b/gi;
+
+/** 'en' when the text leans on English words more than Spanish ones, else 'es'. */
+export const guessLocale = (text) => {
+  const s = String(text ?? '');
+  const en = (s.match(EN_MARKERS) ?? []).length;
+  const es = (s.match(ES_MARKERS) ?? []).length;
+  return en > 0 && en > es ? 'en' : 'es';
+};
+
+/** Phone numbers out of a provider's error text before it reaches a log or an event. */
+export const maskPhones = (s) => String(s).replace(/\+?\d[\d\s-]{6,}\d/g, '+…');
+
+/** The whole message is a yes to the consent request. */
+export const isConsentYes = (text) => /^\s*(s[ií]|acepto|yes|ok|accept)\s*[.!]?\s*$/i.test(String(text ?? ''));
+
+/** The whole message is an opt-out: BAJA, STOP and their plain spellings. */
+export const isOptOut = (text) => /^\s*(baja|stop|no quiero|no me escribas|unsubscribe)\s*[.!]?\s*$/i.test(String(text ?? ''));

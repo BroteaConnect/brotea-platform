@@ -5,5 +5,11 @@
   "media_only": "Solo leo texto por ahora. Cuéntame en un mensaje qué necesitas.",
   "visit_confirmation": "Hola {nombre}, te confirmamos la visita a {propiedad} el {fecha} a las {hora}. Si necesitas cambiarla, responde a este mensaje.",
   "visit_confirmation_subject": "Confirmación de visita",
-  "visit_property_fallback": "la vivienda"
+  "visit_property_fallback": "la vivienda",
+  "consent_request": "Hola, somos {agencia}. Guardamos tu número y este mensaje para atender tu consulta y proponerte viviendas que encajen. Si estás de acuerdo, responde SÍ. Si no, escribe BAJA y dejamos de escribirte. Más info: {url}/privacidad",
+  "consent_request_nourl": "Hola, somos {agencia}. Guardamos tu número y este mensaje para atender tu consulta y proponerte viviendas que encajen. Si estás de acuerdo, responde SÍ. Si no, escribe BAJA y dejamos de escribirte.",
+  "consent_thanks": "Gracias. Tomamos nota y te escribimos en cuanto tengamos algo que encaje contigo.",
+  "consent_revoked": "Hecho: no volveremos a escribirte.",
+  "consent_pending": "Para atender tu consulta necesitamos tu conformidad: responde SÍ y seguimos, o BAJA y no te escribimos más.",
+  "lead_placeholder_name": "Contacto de WhatsApp"
 }

@@ -24,9 +24,32 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
 ```
 
 - **Who may talk**: a row in `whatsapp_contacts` (phone in E.164, project,
-  language). Any other phone is dropped in silence and logged as
-  `whatsapp.unknown_sender`. There is no pairing flow on purpose: a bot that
-  answers strangers advertises itself.
+  language) gets the agent. Any other phone never reaches the model. When the
+  inbound project is known (`WHATSAPP_INBOUND_PROJECT`, or the one project
+  that has contacts when there is exactly one) a stranger who writes text
+  becomes a lead in that project's CRM: `leads` row with `origen = whatsapp`,
+  `etapa = nuevo`, the WhatsApp profile name (or a placeholder), the language
+  guessed from the first message, `asignado` = the on-duty agent from
+  `settings` (`agentes.guardia`) when it names a real user; events
+  `lead.created` and `lead.consent_requested` (actor `whatsapp`, `via =
+  whatsapp`); one fixed consent request back (who, why, what is kept, `SÍ` to
+  accept, `BAJA` to leave, `<site>/privacidad` for the rest) and one Spanish
+  line to the project's Telegram topic without the phone. A later message
+  from the same number finds the lead: `SÍ` sets `consentimiento` with the
+  date and the exact text shown (`lead.consent_given`), `BAJA` clears it
+  (`lead.consent_revoked`) and confirms in one line, anything else is an
+  inbound `actividades` row (`lead.message_received`) and, if consent is still
+  missing and was not asked in the last 24 h, the request again. Ceilings: 3
+  handled turns per phone per hour and 50 new leads per process per day, over
+  them `whatsapp.unknown_rate_limited` and silence. Media-only or empty
+  messages, and a service with no inbound project, drop the sender in silence
+  and log `whatsapp.unknown_sender`, as before (a slug that names no project
+  or two projects with contacts is said once per process as
+  `whatsapp.inbound_project_unknown` / `whatsapp.inbound_project_ambiguous`).
+  A yes or an opt-out is never rate-limited; a yes only answers a request on
+  record, and a stranger whose first word is the opt-out gets no lead. There
+  is still no pairing flow: a stranger gets a CRM row and a consent question,
+  never the agent.
 - **Memory**: every turn is a row in `whatsapp_messages`; the last
   `WHATSAPP_HISTORY_TURNS` (30) are replayed as context. A restart loses
   nothing.
@@ -65,6 +88,7 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
 npm install
 npm test                       # no credentials needed
 node src/console.js +34600000000   # talk as that contact from the terminal
+node src/console.js +34600000009 "Nombre"   # a phone with no contact row walks the unknown-sender path
 npm start                      # the Twilio webhook on 127.0.0.1:8790
 ```
 
@@ -82,6 +106,7 @@ console):
 | `PORT` | default 8790 |
 | `LISTEN_HOST` | default `127.0.0.1`; `10.0.0.1` (docker0) in production so the Coolify proxy reaches it |
 | `WHATSAPP_MODEL` | default `claude-opus-5` |
+| `WHATSAPP_INBOUND_PROJECT` | slug of the project an unknown sender becomes a lead of; unset, the one project with contacts when there is exactly one, else strangers are dropped |
 
 PocketBase credentials come from `~/.config/brotea/pb-<slug>.env`, the same
 file the scheduled jobs use. A project without that file has no agent.

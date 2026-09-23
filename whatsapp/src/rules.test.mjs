@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { staleLeads, hoursWaiting, chunk, normalizePhone, leadPhoneE164 } from './rules.js';
+import { staleLeads, hoursWaiting, chunk, normalizePhone, leadPhoneE164, guessLocale, isConsentYes, isOptOut, maskPhones } from './rules.js';
 
 const now = new Date('2026-09-04T12:00:00Z');
 const at = (h) => new Date(now - h * 3_600_000).toISOString().replace('T', ' ');
@@ -50,4 +50,25 @@ test('a CRM phone goes out only as one unmistakable E.164 number', () => {
   assert.equal(leadPhoneE164('0034511111111'), null); // 5 is not a Spanish mobile or landline
   assert.equal(leadPhoneE164(''), null);
   assert.equal(leadPhoneE164(null), null);
+});
+
+test('the language of a first message is guessed from a few unmistakable words, Spanish by default', () => {
+  assert.equal(guessLocale('Hi, I am looking for a flat with two bedrooms near the beach'), 'en');
+  assert.equal(guessLocale('hello please price?'), 'en');
+  assert.equal(guessLocale('Hola, busco un piso de dos habitaciones'), 'es');
+  assert.equal(guessLocale('hola, me interesa el apartment del anuncio'), 'es');
+  assert.equal(guessLocale('¿?'), 'es');
+  assert.equal(guessLocale(''), 'es');
+});
+
+test('a consent yes and an opt-out are whole messages, not words inside one', () => {
+  for (const s of ['sí', 'SI', ' Sí. ', 'acepto', 'yes!', 'OK', 'accept']) assert.equal(isConsentYes(s), true, s); // lang-sweep: allow
+  for (const s of ['sí, pero', 'no', 'yes please', '']) assert.equal(isConsentYes(s), false, s); // lang-sweep: allow
+  for (const s of ['BAJA', 'baja.', 'stop', 'no quiero', 'no me escribas', 'Unsubscribe!']) assert.equal(isOptOut(s), true, s);
+  for (const s of ['no quiero un piso caro', 'stop by tomorrow', 'sí']) assert.equal(isOptOut(s), false, s);
+});
+
+test('a provider error loses its phone numbers before it is logged', () => {
+  assert.equal(maskPhones('To number +34 600 000 000 is not valid (63003)'), 'To number +… is not valid (63003)');
+  assert.equal(maskPhones('code 21211'), 'code 21211');
 });

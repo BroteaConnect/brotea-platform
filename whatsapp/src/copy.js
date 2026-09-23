@@ -17,3 +17,6 @@ export const t = (locale, key, vars) => {
   if (!vars) return s;
   return s.replace(/\{(\w+)\}/g, (m, name) => (vars[name] == null ? m : String(vars[name])));
 };
+
+/** Telegram messages are HTML; anything a person typed goes through this first. */
+export const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

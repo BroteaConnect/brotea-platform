@@ -14,6 +14,7 @@ async function withServer(fn) {
   const db = {
     logEvent: async (t, p) => { events.push({ t, p }); },
     findContact: async () => null,
+    contactsPerProject: async () => [],
     loadHistory: async () => [], saveMessage: async () => {},
   };
   const app = buildApp(config, { db, agents: { reply: async () => 'x' }, transport: { send: async () => {} }, log: () => {} });
