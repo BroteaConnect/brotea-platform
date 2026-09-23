@@ -15,5 +15,9 @@
   "consent_pending": "Para atender tu consulta necesitamos tu conformidad: responde SÍ y seguimos, o BAJA y no te escribimos más.",
   "lead_placeholder_name": "Contacto de WhatsApp",
   "campaign_reply_notice": "{nombre} ha respondido a la campaña «{campana}»: «{mensaje}». Lo tienes en el CRM; contéstale en las próximas 24 h para escribirle sin plantilla.",
-  "campaign_reply_history": "Te avisé de que {nombre} respondió a la campaña «{campana}»."
+  "campaign_reply_history": "Te avisé de que {nombre} respondió a la campaña «{campana}».",
+  "feature_progress_started": "Tu petición #{id} «{titulo}» ya está en marcha: la estamos construyendo.",
+  "feature_progress_live": "Tu petición #{id} «{titulo}» ya está disponible: {url}",
+  "feature_progress_live_nourl": "Tu petición #{id} «{titulo}» ya está disponible.",
+  "feature_progress_rejected": "Tu petición #{id} «{titulo}» no se va a hacer por ahora; si quieres, cuéntame otra forma de plantearla."
 }

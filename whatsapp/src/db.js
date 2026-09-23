@@ -137,8 +137,52 @@ export function createDb(databaseUrl, { pool = new pg.Pool({ connectionString: d
     return rows[0] ?? null;
   };
 
+  /**
+   * Features a WhatsApp contact asked for (a `feature.proposed` event, actor
+   * and via whatsapp, from `since` on) whose status is past the proposal,
+   * one row per feature and contact, with what the contact has already been
+   * told. The ids in those payloads are read as text (older ones store
+   * contact_id as a JSON string) and cast only when they are digits, so a
+   * malformed payload drops its row instead of failing the query.
+   *
+   * Each row: feature_id, title, status, pr_url, project_id, contact_id,
+   * phone, display_name, locale, last_inbound_at (the last real inbound:
+   * a user turn with a Twilio id, so a console turn never opens the 24-hour
+   * window) and told, an array of 'stage:channel' from the ledger
+   * (`feature.progress_notified`). `contactId` narrows it to one contact.
+   */
+  const pendingProgress = async ({ since, contactId = null }) => {
+    const { rows } = await pool.query(
+      `WITH asked AS (
+         SELECT DISTINCT
+                CASE WHEN e.payload->>'feature_id' ~ '^[0-9]{1,18}$' THEN (e.payload->>'feature_id')::bigint END AS feature_id,
+                CASE WHEN e.payload->>'contact_id' ~ '^[0-9]{1,18}$' THEN (e.payload->>'contact_id')::bigint END AS contact_id
+           FROM events e
+          WHERE e.actor = 'whatsapp' AND e.event_type = 'feature.proposed'
+            AND e.payload->>'via' = 'whatsapp' AND e.created_at >= $1::timestamptz
+       )
+       SELECT f.id::int AS feature_id, f.title, f.status::text AS status, f.pr_url, f.project_id::int AS project_id,
+              c.id::int AS contact_id, c.phone, c.display_name, c.locale,
+              (SELECT max(m.created_at) FROM whatsapp_messages m
+                WHERE m.contact_id = c.id AND m.role = 'user' AND m.provider_message_id IS NOT NULL) AS last_inbound_at,
+              coalesce((SELECT array_agg(DISTINCT (n.payload->>'stage') || ':' || (n.payload->>'channel'))
+                          FROM events n
+                         WHERE n.actor = 'whatsapp' AND n.event_type = 'feature.progress_notified'
+                           AND n.payload->>'feature_id' = f.id::text AND n.payload->>'contact_id' = c.id::text), '{}') AS told
+         FROM asked a
+         JOIN features f ON f.id = a.feature_id
+         JOIN whatsapp_contacts c ON c.id = a.contact_id
+        WHERE c.is_active AND c.project_id = f.project_id
+          AND f.status::text NOT IN ('proposed', 'awaiting_approval')
+          AND ($2::bigint IS NULL OR c.id = $2::bigint)
+        ORDER BY c.id, f.id`,
+      [since, contactId],
+    );
+    return rows;
+  };
+
   return {
-    pool, logEvent, findContact, loadHistory, saveMessage, createFeature, topicFor,
+    pool, logEvent, pendingProgress, findContact, loadHistory, saveMessage, createFeature, topicFor,
     projectBySlug, contactsPerProject, siteUrl, crmUrl, latestEvent, agentContact, end: () => pool.end(),
   };
 }

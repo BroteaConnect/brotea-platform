@@ -15,5 +15,9 @@
   "consent_pending": "To handle your enquiry we need your consent: reply YES to go on, or STOP and we will not write again.",
   "lead_placeholder_name": "WhatsApp contact",
   "campaign_reply_notice": "{nombre} replied to the campaign \"{campana}\": \"{mensaje}\". It is in the CRM; answer within 24 hours to write without a template.",
-  "campaign_reply_history": "I told you {nombre} replied to the campaign \"{campana}\"."
+  "campaign_reply_history": "I told you {nombre} replied to the campaign \"{campana}\".",
+  "feature_progress_started": "Your request #{id} “{titulo}” is under way: we are building it.",
+  "feature_progress_live": "Your request #{id} “{titulo}” is now available: {url}",
+  "feature_progress_live_nourl": "Your request #{id} “{titulo}” is now available.",
+  "feature_progress_rejected": "Your request #{id} “{titulo}” won't be done for now; if you like, tell me another way to put it."
 }

@@ -491,3 +491,15 @@ test('mine without a linked CRM user is answered with the reason, not an empty l
   }
   assert.equal(pb.calls.length, 0);
 });
+
+test('request_feature records feature and contact ids as numbers, whatever pg handed back', async () => {
+  const events = [];
+  const db = {
+    logEvent: async (t, p) => { events.push({ t, p }); },
+    createFeature: async () => '102', // bigint comes back from pg as a string
+    topicFor: async () => null,
+  };
+  const tool = toolNamed(buildTools({ pb: fakePb([]), db, contact: { ...contact, id: '7' } }), 'request_feature');
+  await tool.run({ title: 'Export leads', description: 'A button that exports the leads to Excel' });
+  assert.deepEqual(events, [{ t: 'feature.proposed', p: { feature_id: 102, project_id: 14, contact_id: 7, via: 'whatsapp' } }]);
+});

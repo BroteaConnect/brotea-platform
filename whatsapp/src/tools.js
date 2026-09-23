@@ -470,7 +470,7 @@ export function buildTools(ctx) {
     run: async ({ title, description }) => {
       const id = await db.createFeature(contact.project_id, title, description);
       await db.logEvent('feature.proposed', {
-        feature_id: id, project_id: contact.project_id, contact_id: contact.id, via: 'whatsapp',
+        feature_id: Number(id), project_id: contact.project_id, contact_id: Number(contact.id), via: 'whatsapp',
       });
       const topic = await db.topicFor(contact.project_id);
       if (topic && ctx.notify) {
