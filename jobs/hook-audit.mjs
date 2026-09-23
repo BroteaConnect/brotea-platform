@@ -15,6 +15,11 @@
 // answer the day the first one throws.
 import { execFileSync } from 'node:child_process';
 
+// The hourly cron runs from $HOME, not from the checkout: `scripts/…` resolved
+// against process.cwd() answered MODULE_NOT_FOUND every night from 2026-09-16,
+// and the eight lines of that stack trace were reported as eight open rules.
+const ROOT = new URL('../', import.meta.url).pathname.replace(/\/$/, '');
+
 export const when = { daily: '05:45' }; // after rule-audit; two docker sweeps, not one
 
 const esc = (v) => String(v).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -23,7 +28,7 @@ export async function run({ alert, event, log }) {
   let report;
   try {
     const out = execFileSync('node', ['scripts/pb-hooks.mjs', '--all', '--check', '--json'], {
-      cwd: process.cwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+      cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
     });
     report = JSON.parse(out);
   } catch (err) {

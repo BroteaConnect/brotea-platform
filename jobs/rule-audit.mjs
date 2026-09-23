@@ -10,6 +10,11 @@
 // wolf. Only drift alerts.
 import { execFileSync } from 'node:child_process';
 
+// The hourly cron runs from $HOME, not from the checkout: `scripts/…` resolved
+// against process.cwd() answered MODULE_NOT_FOUND every night from 2026-09-16,
+// and the eight lines of that stack trace were reported as eight open rules.
+const ROOT = new URL('../', import.meta.url).pathname.replace(/\/$/, '');
+
 export const when = { daily: '05:30' };
 
 export async function run({ alert, event, log }) {
@@ -17,7 +22,7 @@ export async function run({ alert, event, log }) {
   let clean = true;
   try {
     out = execFileSync('node', ['scripts/audit-rules.mjs', '--check'], {
-      cwd: process.cwd(), encoding: 'utf8',
+      cwd: ROOT, encoding: 'utf8',
     });
   } catch (err) {
     clean = false;
