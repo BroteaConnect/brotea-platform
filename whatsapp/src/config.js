@@ -3,8 +3,9 @@
 const required = ['DATABASE_URL'];
 
 const PROVIDERS = new Set(['twilio', 'console']);
-// The day feature progress shipped: no WhatsApp request before it is followed.
-const DEFAULT_PROGRESS_SINCE = '2026-09-24T00:00:00Z';
+// The day feature progress was built: no WhatsApp request before it is
+// followed (there are none), and a rehearsal requested that day is.
+const DEFAULT_PROGRESS_SINCE = '2026-09-23T00:00:00Z';
 
 export function loadConfig(env = process.env) {
   const missing = required.filter((k) => !env[k]);

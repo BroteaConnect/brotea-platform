@@ -136,29 +136,40 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
   `awaiting_approval` are not news. Each stage is told once per contact and
   channel; statuses that change between two checks collapse, because a check
   only sees the current one. `src/progress.js` runs every
-  `FEATURE_PROGRESS_POLL_MS` (60 s) inside the service, in the contact's
-  phone queue so it never lands in the middle of a turn, and again right
-  after each reply. Inside the contact's 24-hour window (their last Twilio
-  inbound, less than 23.5 h ago) they get `feature_progress_<stage>` in their
-  language, saved to their history. The `live` notice links the CRM (or the
-  site) and falls back to `feature_progress_live_nourl`. It never links the
-  PR, because the repositories are private. Outside the window, or when Twilio
-  answers 63016, Twilio is not called (again). Instead the project's Telegram topic gets one
+  `FEATURE_PROGRESS_POLL_MS` (60 s) inside the service, and again right
+  after each reply. The WhatsApp send runs in the contact's phone queue, so
+  it never lands in the middle of a turn; the Telegram line goes out after
+  the queue is released. Inside the contact's 24-hour window (their last
+  Twilio inbound, less than 23.5 h ago) they get `feature_progress_<stage>`
+  in their language, saved to their history. The `live` notice links the CRM
+  (or the site) and falls back to `feature_progress_live_nourl`. It never
+  links the PR, because the repositories are private. Outside the window
+  Twilio is not called. Instead the project's Telegram topic gets one
   Spanish line for that stage (feature, title, status, PR and app links, who
   asked by name and never by phone, "se le avisará por WhatsApp en su próximo <!-- lang-sweep: allow -->
   mensaje"), and the WhatsApp notice waits for the contact's next message.
+  The 23.5 h check is the real guard. Twilio normally reports 63016 (outside
+  the window) later, in the message's status, after the send was accepted,
+  and nothing here reads that status. So a notice sent near the edge can be
+  dropped by WhatsApp while its ledger row says `whatsapp`. Only when the send
+  itself fails with 63016 does the notice switch to the Telegram path.
   The ledger is `feature.progress_notified` `{feature_id, contact_id,
-  project_id, status, stage, channel, via: 'whatsapp'}`, ids as numbers,
-  `channel` one of `whatsapp`, `telegram` or `printed` (the console
+  project_id, status, stage, channel, via: 'whatsapp', uncertain?}`, ids as
+  numbers, `channel` one of `whatsapp`, `telegram` or `printed` (the console
   transport; the E6 gate G4 does not count it). Nothing else is a channel.
-  A failure is `feature.progress_notice_failed` `{feature_id, contact_id,
-  project_id, status, stage, channel, code}`. `code` is Twilio's number or
-  `send_failed` for WhatsApp, and `not_configured`, `no_topic`, `timeout`,
-  `exit_<n>` or `spawn_error` for Telegram. It is written once per feature,
-  stage and channel per process, it leaves no ledger row, and it is retried on
-  the next check. Known limits: a feature that stalls stays `started` (there
-  is no "still working on it"), and delivery is at least once: a send whose
-  ledger row fails to write goes out again on the next check. The console
+  A send that timed out (Twilio's 20 s abort, the Telegram script killed at
+  35 s) may have gone out: it gets its ledger row with `uncertain: true` and
+  is never repeated. A failure is `feature.progress_notice_failed`
+  `{feature_id, contact_id, project_id, status, stage, channel, code}`.
+  `code` is Twilio's number or `send_failed` for WhatsApp, and
+  `not_configured`, `no_topic`, `exit_<n>` or `spawn_error` for Telegram.
+  The event is written once per feature, contact, stage and channel per
+  process, and it leaves no ledger row. The notice is tried again after 1, 5
+  and 30 minutes, three attempts in all, and then left alone until the service
+  restarts. Known limits: a feature that stalls stays `started` (there is no
+  "still working on it"); delivery is at least once, because a send whose
+  ledger row fails to write goes out again; and a failure on a non-zero exit
+  after Telegram did post can repeat the line, up to three times. The console
   prints what is owed after each reply but never runs the poller.
 - **Same rules as the digest**: "unattended" means what
   `projects/inmobiliaria/jobs/lib.mjs` means (48 h, `nutriendo` and `vendido`
@@ -235,7 +246,7 @@ console):
 | `WHATSAPP_INBOUND_PROJECT` | slug of the project an unknown sender becomes a lead of; unset, the one project with contacts when there is exactly one, else strangers are dropped |
 | `GROQ_API_KEY` | optional; turns voice notes into text through Groq. Unset, an audio inbound gets the fixed "I can't listen to voice notes yet" line and a `whatsapp.audio_unavailable` event, never a crash |
 | `CHASSIS_URL` | optional, with `OUTBOUND_SECRET`: the project's chassis (requirements-api), e.g. `https://api.brotea.dev`; `confirm_visit` and `send_template` post to its `/send-whatsapp`. Either one unset: no chassis, and the boot line says `chassis off` |
-| `FEATURE_PROGRESS_SINCE` | ISO date; only WhatsApp feature requests from then on are followed (default `2026-09-24T00:00:00Z`, the day it shipped, so a first boot sends no burst of old news) |
+| `FEATURE_PROGRESS_SINCE` | ISO date; only WhatsApp feature requests from then on are followed (default `2026-09-23T00:00:00Z`, the day it was built: no request before it exists, so a first boot sends no burst of old news, and a rehearsal requested that day is followed) |
 | `FEATURE_PROGRESS_POLL_MS` | how often feature progress is checked, default `60000`, at least `1000` |
 | `OUTBOUND_SECRET` | the chassis's outbound secret (the same value its `OUTBOUND_SECRET` holds); it travels only in the query string of that request |
 
@@ -283,7 +294,7 @@ service runs with `LISTEN_HOST=10.0.0.1`. `*.brotea.dev` already points at
 the box, and the certificate is issued by the proxy's `letsencrypt` resolver.
 
 The boot line reports what is on: `voice notes on|off`, `chassis on|off`,
-`feature progress on (every 60s since 2026-09-24)`.
+`feature progress on (every 60s since 2026-09-23)`.
 
 Persistent: `brotea-whatsapp.service`, env from `/etc/brotea/whatsapp.env`,
 logs via `journalctl -u brotea-whatsapp`. Do NOT put tokens or any credentials

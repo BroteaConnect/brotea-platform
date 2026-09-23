@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createProgress, PROGRESS_WINDOW_HOURS } from './progress.js';
+import { createProgress, PROGRESS_WINDOW_HOURS, MAX_ATTEMPTS } from './progress.js';
 import { createHandler } from './handle.js';
 
 const NOW = Date.parse('2026-10-01T12:00:00Z');
@@ -166,17 +166,87 @@ test('(h) Twilio 63016 is the window shut: Telegram instead, and Twilio is not t
   assert.deepEqual(notified(db).map((e) => e.p.channel), ['telegram', 'whatsapp']);
 });
 
-test('another Twilio failure is one failure event and a retry on the next tick, no Telegram', async () => {
+test('another Twilio failure is one failure event, retried after 1, 5 and 30 minutes, then left alone; never Telegram', async () => {
   const db = fakeDb(); const tg = notifier();
+  let clock = NOW;
   let tries = 0;
   const tr = { name: 'twilio', send: async () => { tries++; throw new Error('Twilio 500: boom +34600000000 (20500)'); } };
-  const p = make(db, tg.notify);
+  const p = make(db, tg.notify, { now: () => clock });
   await p.tick(tr);
+  assert.equal(tries, 1);
+  await p.tick(tr); // same minute: backing off
+  assert.equal(tries, 1);
+  clock += 60_000;
   await p.tick(tr);
   assert.equal(tries, 2);
+  clock += 4 * 60_000;
+  await p.tick(tr); // 4 of the 5 minutes
+  assert.equal(tries, 2);
+  clock += 60_000;
+  await p.tick(tr);
+  assert.equal(tries, MAX_ATTEMPTS);
+  clock += 2 * HOUR; // well past the 30-minute wait, still inside the window
+  await p.tick(tr);
+  assert.equal(tries, MAX_ATTEMPTS, 'three attempts, then no more');
   assert.deepEqual(failures(db).map((e) => [e.p.channel, e.p.code]), [['whatsapp', '20500']]);
   assert.equal(tg.posts.length, 0);
   assert.equal(notified(db).length, 0);
+});
+
+test('a Telegram failure is capped at three attempts too', async () => {
+  const db = fakeDb({ lastInboundAt: NOW - 30 * HOUR }); const tr = twilio();
+  let clock = NOW; let posts = 0;
+  const notify = async () => { posts++; throw Object.assign(new Error('curl failed'), { code: 7 }); };
+  const p = make(db, notify, { now: () => clock });
+  for (let i = 0; i < 10; i++) { await p.tick(tr); clock += HOUR; }
+  assert.equal(posts, MAX_ATTEMPTS);
+  assert.deepEqual(failures(db).map((e) => e.p.code), ['exit_7']);
+  assert.equal(notified(db).length, 0);
+});
+
+test('a Twilio send that timed out may have gone out: an uncertain ledger row, never a second send', async () => {
+  const db = fakeDb(); let clock = NOW; let tries = 0;
+  const tr = { name: 'twilio', send: async () => { tries++; throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); } };
+  const p = make(db, notifier().notify, { now: () => clock });
+  await p.tick(tr);
+  clock += HOUR;
+  await p.tick(tr);
+  assert.equal(tries, 1);
+  assert.deepEqual(notified(db).map((e) => e.p), [{ feature_id: 102, contact_id: 7, project_id: 14, status: 'analyzing', stage: 'started', channel: 'whatsapp', via: 'whatsapp', uncertain: true }]);
+  assert.equal(failures(db).length, 0);
+  // An abort reads the same way.
+  const db2 = fakeDb();
+  await make(db2, null).tick({ name: 'twilio', send: async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); } });
+  assert.equal(notified(db2)[0].p.uncertain, true);
+});
+
+test('a Telegram script killed on its timeout may have posted: an uncertain telegram row, never a second post', async () => {
+  const db = fakeDb({ lastInboundAt: NOW - 30 * HOUR }); const tr = twilio();
+  let clock = NOW; let posts = 0;
+  const notify = async () => { posts++; throw Object.assign(new Error('killed'), { killed: true, signal: 'SIGTERM' }); };
+  const p = make(db, notify, { now: () => clock });
+  await p.tick(tr);
+  clock += HOUR;
+  await p.tick(tr);
+  assert.equal(posts, 1);
+  assert.deepEqual(notified(db).map((e) => [e.p.channel, e.p.uncertain]), [['telegram', true]]);
+  assert.equal(failures(db).length, 0);
+});
+
+test('a link with a double quote cannot leave its href', async () => {
+  const db = fakeDb({ lastInboundAt: NOW - 30 * HOUR }); const tg = notifier();
+  db.feature.pr_url = 'https://example.test/pr"><b>x';
+  await make(db, tg.notify).tick(twilio());
+  assert.match(tg.posts[0].text, /href="https:\/\/example\.test\/pr&quot;&gt;&lt;b&gt;x"/);
+});
+
+test('the Telegram line goes out after the phone\'s queue is released', async () => {
+  const db = fakeDb({ lastInboundAt: NOW - 30 * HOUR });
+  const order = [];
+  const runFor = async (phone, fn) => { order.push('queue in'); const r = await fn(); order.push('queue out'); return r; };
+  const notify = async () => { order.push('telegram'); };
+  await make(db, notify).tick(twilio(), runFor);
+  assert.deepEqual(order, ['queue in', 'queue out', 'telegram']);
 });
 
 test('(i) proposed and awaiting_approval are not news', async () => {
