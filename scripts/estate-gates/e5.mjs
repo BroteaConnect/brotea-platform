@@ -101,11 +101,28 @@ let pb = null;
 if (PB_GATES.length) {
   try { pb = await pocketbase(); } catch (e) { for (const g of PB_GATES) fail(g, `not verifiable: ${e.message}`); }
 }
-/** Ids of the leads whose phone is an active WhatsApp contact of the project: the only leads a rehearsal may write to. */
+/**
+ * Ids of the leads a rehearsal may write to. Two kinds, and never any other:
+ *   - a lead whose phone is an active WhatsApp contact of the project (an
+ *     agent or the manager writing to themselves), and
+ *   - a lead the factory itself created for a rehearsal, marked in its name
+ *     with `(borrar)` — the convention every estate rehearsal already uses
+ *     ("Prueba E4 (gate G5, borrar)").
+ * The second kind exists because the unknown-sender path — the only way to
+ * exercise consent end to end — creates a lead with NO contact row, so the
+ * first rule could never see the very lead the rehearsal had just made. The
+ * safety property is unchanged: one of the 216 imported clients is neither a
+ * contact nor named `(borrar)`, so it stays out of reach.
+ */
+const REHEARSAL_NAME = /\(borrar\)/i;
 async function testLeadIds() {
   const phones = sql("select phone from whatsapp_contacts where project_id=14 and is_active").map((r) => normPhone(r[0]));
   const leads = await pb.list('leads', 'telefono != ""', 500);
-  return leads.filter((l) => { const p = normPhone(l.telefono); return p && phones.some((c) => c === p || c === `+34${p}` || `+34${p}` === c); }).map((l) => l.id);
+  return leads.filter((l) => {
+    if (REHEARSAL_NAME.test(String(l.nombre ?? ''))) return true;
+    const p = normPhone(l.telefono);
+    return p && phones.some((c) => c === p || c === `+34${p}` || `+34${p}` === c);
+  }).map((l) => l.id);
 }
 /** The latest envios row of one channel on any test lead, newest first. */
 async function latestEnvio(canal, ids) {
