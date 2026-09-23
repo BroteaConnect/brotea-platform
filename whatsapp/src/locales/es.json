@@ -2,5 +2,8 @@
   "refused": "No puedo ayudarte con eso desde aquí. Si es sobre la agencia, dime qué necesitas y lo miro.",
   "error": "Ahora mismo no puedo responder. Vuelve a intentarlo en un momento.",
   "empty": "No he entendido el mensaje. ¿Me lo repites?",
-  "media_only": "Solo leo texto por ahora. Cuéntame en un mensaje qué necesitas."
+  "media_only": "Solo leo texto por ahora. Cuéntame en un mensaje qué necesitas.",
+  "visit_confirmation": "Hola {nombre}, te confirmamos la visita a {propiedad} el {fecha} a las {hora}. Si necesitas cambiarla, responde a este mensaje.",
+  "visit_confirmation_subject": "Confirmación de visita",
+  "visit_property_fallback": "la vivienda"
 }

@@ -57,6 +57,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 /** One Anthropic client for the process; the PocketBase client arrives with the contact. */
 export function createAgentRouter(config, db, client = new Anthropic()) {
   return {
-    reply: (contact, text, { pb, notify }) => createAgent({ config, db, pb, notify, client }).reply(contact, text),
+    reply: (contact, text, { pb, notify, transport }) => createAgent({ config, db, pb, notify, transport, client }).reply(contact, text),
   };
 }

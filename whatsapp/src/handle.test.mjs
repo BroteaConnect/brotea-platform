@@ -70,3 +70,12 @@ test('an empty or media-only message gets the fixed answer without a model call'
   assert.equal(called, 0);
   assert.equal(tr.sent.length, 1);
 });
+
+test('the transport that answers the turn is the one the agent gets to send with', async () => {
+  const db = fakeDb(); const tr = fakeTransport();
+  let seen;
+  const h = createHandler({ config, db, pocketBaseFor, agents: { reply: async (c, text, deps) => { seen = deps; return 'x'; } }, log: () => {} });
+  await h.handle({ from: contact.phone, text: 'hola' }, tr);
+  assert.equal(seen.transport, tr);
+  assert.deepEqual(seen.pb, { slug: 'inmobiliaria' });
+});
