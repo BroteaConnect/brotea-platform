@@ -15,8 +15,8 @@
 // Then it compares with its own previous answer (the `platform.remaining_audited`
 // event) so the report opens with what changed since yesterday. It computes
 // nothing the gates do not: `scripts/estate-gates/e*.mjs` are the truth, this
-// is the messenger. The report goes to Slack when a webhook is configured and
-// to the Herramientas topic otherwise, so the answer is never lost in silence.
+// is the messenger. The report goes to the Herramientas topic — and to Slack
+// as well when a webhook is configured — so the answer is never lost in silence.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -204,9 +204,10 @@ export async function run({ notify, event, log, dryRun, now }) {
   const slackText = render(lines, 'slack');
   if (dryRun) { console.log(`--- remaining-audit → slack (dry-run) ---\n${slackText}\n---`); }
   let channel = 'slack';
+  // Telegram is the channel the team reads; Slack is an optional extra, not a
+  // missing one, so its absence is never announced in the report.
   if (!dryRun && !sendSlack(slackText)) {
     channel = 'telegram';
-    lines.push('', 'Slack sin configurar: escribe SLACK_WEBHOOK_URL en ~/.config/brotea/slack.env.'); // lang-sweep: allow
     notify(render(lines, 'telegram'));
   }
   const summary = `${current.current ?? 'todo cerrado'} · ${pending.length} features abiertas · ${channel}`; // lang-sweep: allow
