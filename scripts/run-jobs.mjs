@@ -154,9 +154,11 @@ const isDue = (job, now, history) => {
 // It is populated under --dry-run as well, so a rehearsal can decide "I have
 // no chassis credentials, I would refuse" instead of pretending it could send.
 // That is safe precisely because a dry run writes nothing and sends nothing.
+// Read FORGIVINGLY: this file is typed by hand, so quotes, a stray comment and
+// a trailing space are the author's punctuation, not part of the key.
 const jobEnvs = new Map();
 const jobEnv = (slug) => {
-  if (!jobEnvs.has(slug)) jobEnvs.set(slug, Object.freeze(readEnvFile(configPath(`jobs-${slug}.env`))));
+  if (!jobEnvs.has(slug)) jobEnvs.set(slug, Object.freeze(readEnvFile(configPath(`jobs-${slug}.env`), { tolerant: true })));
   return jobEnvs.get(slug);
 };
 
@@ -164,6 +166,12 @@ const jobEnv = (slug) => {
 const pbClient = (slug) => {
   const f = configPath(`pb-${slug}.env`);
   if (!existsSync(f)) return null;
+  // Read LITERALLY, the `^KEY=(.*)$` every other tool that opens pb-*.env uses
+  // (the gates, pb-schema, the WhatsApp front door, provisioning). This file is
+  // machine-written and must have exactly ONE reading: a cleverer one here
+  // would truncate a hand-rotated password at a ` #` or eat its quotes, and
+  // then only the cron would fail superuser auth while every other tool
+  // reported the credentials fine — the worst kind of bug to diagnose.
   const creds = readEnvFile(f);
   const url = creds.PB_URL;
   // Memoise the PROMISE, not the resolved token. Caching the token only helps
