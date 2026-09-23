@@ -37,7 +37,13 @@
 //     call used to publish its first argument and drop the message
 //   · ctx.alert(text) sends to Alertas — for a platform job whose finding is
 //     not news for one project but a problem for the fleet
-//   · --dry-run prints what would be sent and writes nothing anywhere
+//   · --dry-run neutralises ctx.event, ctx.notify and ctx.alert — AND NOTHING
+//     ELSE. It is NOT a sandbox. ctx.pb is still a live superuser client
+//     against the project's production PocketBase, and ctx.env still holds
+//     the real chassis secrets (deliberately: a rehearsal has to be able to
+//     decide "I have credentials"). A job that sends or writes must therefore
+//     check ctx.dryRun ITSELF, at every write and every outbound call. The
+//     runner cannot do it for you.
 //
 // Usage:
 //   node scripts/run-jobs.mjs [--slug <slug>] [--force[=<name>]] [--dry-run] [--list]

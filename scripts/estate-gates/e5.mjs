@@ -44,7 +44,17 @@
 //       reported when one exists
 //   G9  delivery 2 — a one-recipient campaign completed with its report event
 //       (campanas row estado completada + informe, event campana.completada);
-//       reported "not started" by name while no campaign and no jobs/campanas.mjs exist
+//       reported "not started" by name while no campaign and no jobs/campanas.mjs exist.
+//       AND (G9b) the report agrees with the ledger it describes: the gate
+//       recomputes how many leads the campaign actually reached from the
+//       `envios` rows themselves and refuses to take `informe.alcanzados` on
+//       trust. This half exists because the chassis writes the `envios` row
+//       BEFORE it calls Twilio and patches it to `error` when the provider
+//       refuses — so a row linking a lead to a campaign proves only that a
+//       send was ATTEMPTED, and an accounting query that ignores `estado`
+//       reports somebody who was never messaged as contacted. See
+//       ./campaign-accounting.mjs, where the verdict is a pure function and
+//       every branch is tested without writing to production PocketBase.
 //   G10 delivery 2 — CU-15 (the consent campaign against the 216 imported real
 //       leads) has genuinely SENT: exactly one campanas row carries the CU-15
 //       marker, at least one campana.* event names its id and at least one
@@ -95,6 +105,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { APPS, ROOT, check, deployedEquals, fail, fetchStatus, mask, one, originMain, pass, pocketbase, selected, sql, summary, withWhatsappEnv } from './lib.mjs';
 import { cu15Verdict, findCu15 } from './cu15.mjs';
+import { accountingVerdict } from './campaign-accounting.mjs';
 
 const argv = process.argv.slice(2);
 const CHASSIS = 'https://api.brotea.dev';
@@ -325,13 +336,34 @@ if (selected(argv, 'G8')) {
 if (pb && selected(argv, 'G9')) {
   originMain(APPS.landing.repo);
   const job = onMain(APPS.landing.repo, 'jobs/campanas.mjs');
-  let rows = [];
+  // null means NOT READ; [] would mean read and empty. The two must never be
+  // confused — reporting a network blip as "no campaign exists" is the same
+  // lie G10 was already hardened against.
+  let rows = null;
   try { rows = await pb.list('campanas', '', 50); } catch (e) { fail('G9', `campanas not readable: ${e.message}`); }
-  if (!job && rows.length === 0) note('G9', 'delivery 2 not started: no jobs/campanas.mjs on origin/main and no campanas row');
-  else {
-    const done = rows.filter((c) => c.estado === 'completada' && c.informe && Object.keys(c.informe).length);
-    const ev = done.length ? one(`select count(*) from events where event_type='campana.completada' and payload->>'campana_id' in (${done.map((c) => `'${c.id}'`).join(',')})`) : '0';
-    check('G9', Boolean(job) && done.length >= 1 && Number(ev) >= 1, `${done.length} campaign(s) completada with a report and ${ev} campana.completada event(s); jobs/campanas.mjs on origin/main`, `jobs/campanas.mjs ${job ? 'present' : 'missing'}; ${rows.length} campanas row(s), ${done.length} completada with a report, ${ev} report event(s)`);
+  if (rows) {
+    if (!job && rows.length === 0) note('G9', 'delivery 2 not started: no jobs/campanas.mjs on origin/main and no campanas row');
+    else {
+      const done = rows.filter((c) => c.estado === 'completada' && c.informe && Object.keys(c.informe).length);
+      const ev = done.length ? one(`select count(*) from events where event_type='campana.completada' and payload->>'campana_id' in (${done.map((c) => `'${c.id}'`).join(',')})`) : '0';
+      check('G9', Boolean(job) && done.length >= 1 && Number(ev) >= 1, `${done.length} campaign(s) completada with a report and ${ev} campana.completada event(s); jobs/campanas.mjs on origin/main`, `jobs/campanas.mjs ${job ? 'present' : 'missing'}; ${rows.length} campanas row(s), ${done.length} completada with a report, ${ev} report event(s)`);
+
+      // G9b — the report must agree with the ledger it describes.
+      //
+      // The assertion above only asks that a report EXISTS. That is what let a
+      // campaign count a lead it never messaged: the chassis writes the
+      // `envios` row before it calls Twilio, so a refused send still leaves a
+      // row naming the lead and the campaign. Here the gate recomputes the
+      // number from the ledger and refuses to take the report's word for it.
+      for (const c of done) {
+        const id = String(c.id).replace(/'/g, '');
+        let envios = null;
+        try { envios = await pb.list('envios', `campana = "${id}"`, 500); } catch (e) { fail('G9', `envios of campaign ${id} not readable: ${e.message}`); }
+        if (!envios) continue;
+        const { level, message } = accountingVerdict(c, envios);
+        ({ pass, fail, note })[level]('G9', mask(message));
+      }
+    }
   }
 }
 // The CU-15 verdict is a pure function in ./cu15.mjs: it takes the row, the
