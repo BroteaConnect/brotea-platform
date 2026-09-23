@@ -50,6 +50,24 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
   record, and a stranger whose first word is the opt-out gets no lead. There
   is still no pairing flow: a stranger gets a CRM row and a consent question,
   never the agent.
+- **Voice notes are heard as text**: an inbound from a known contact whose
+  first media item is `audio/*` is downloaded from Twilio with the account
+  credentials (the 307 to storage is followed without them, 16 MB cap) and
+  transcribed through Groq's OpenAI-compatible audio endpoint
+  (`whisper-large-v3-turbo`, `language` = the contact's locale) in
+  `src/transcribe.js`; the words then walk the normal text path, so the
+  agent answers them and `whatsapp.replied` follows. Events (actor
+  `whatsapp`, ids only, never the words): `whatsapp.transcribed`
+  `{contact_id, project_id, via, chars, seconds, content_type}`;
+  `whatsapp.audio_unavailable` when `GROQ_API_KEY` is unset (the contact
+  gets `audio_unavailable`, "not yet, write it to me", no model call);
+  `whatsapp.audio_failed` `{…, error, status}` when the download or the
+  transcription fails (the contact gets `audio_failed`). The stored user
+  turn is prefixed `🎤 ` so the history reads as what it was. Images and
+  documents still get `media_only`; a stranger's audio is dropped like any
+  media-only message. The console transport carries no media, so a voice
+  note cannot be rehearsed from `src/console.js`: only a real WhatsApp
+  turn exercises this path.
 - **Memory**: every turn is a row in `whatsapp_messages`; the last
   `WHATSAPP_HISTORY_TURNS` (30) are replayed as context. A restart loses
   nothing.
@@ -107,6 +125,7 @@ console):
 | `LISTEN_HOST` | default `127.0.0.1`; `10.0.0.1` (docker0) in production so the Coolify proxy reaches it |
 | `WHATSAPP_MODEL` | default `claude-opus-5` |
 | `WHATSAPP_INBOUND_PROJECT` | slug of the project an unknown sender becomes a lead of; unset, the one project with contacts when there is exactly one, else strangers are dropped |
+| `GROQ_API_KEY` | optional; turns voice notes into text through Groq. Unset, an audio inbound gets the fixed "I can't listen to voice notes yet" line and a `whatsapp.audio_unavailable` event, never a crash |
 
 PocketBase credentials come from `~/.config/brotea/pb-<slug>.env`, the same
 file the scheduled jobs use. A project without that file has no agent.

@@ -4,6 +4,11 @@
 // and is asked for consent with fixed copy; otherwise it is dropped in
 // silence (an allowlist that replies advertises itself) and logged so a
 // contact can be added on purpose.
+//
+// A voice note from a known contact is heard: downloaded through the
+// transport, transcribed, and then handled as the text it says. Without a
+// transcriber (no GROQ_API_KEY) the contact is told so in their language;
+// a stranger's audio is dropped as any media-only message.
 import { normalizePhone, leadPhoneE164, guessLocale, isConsentYes, isOptOut, maskPhones } from './rules.js';
 import { createPocketBase, pbQuote } from './pocketbase.js';
 import { t, escapeHtml } from './copy.js';
@@ -24,7 +29,7 @@ const LOCALES = new Set(['es', 'en']);
 const CONSENT_REQUEST_WINDOW_HOURS = 30 * 24;
 const CONSENT_REMINDER_HOURS = 24;
 
-export function createHandler({ config, db, agents, notify, log = console.log, warn = console.warn, pocketBaseFor = createPocketBase, now = () => Date.now() }) {
+export function createHandler({ config, db, agents, notify, transcriber = { enabled: false }, log = console.log, warn = console.warn, pocketBaseFor = createPocketBase, now = () => Date.now() }) {
   // One conversation at a time per phone: two messages typed quickly must be
   // answered in order, and the second must see the first in the history.
   const queues = new Map();
@@ -232,20 +237,68 @@ export function createHandler({ config, db, agents, notify, log = console.log, w
     return isOptOut(body) ? drop() : createLead(turn, transport);
   };
 
-  const handleOne = async ({ from, text, providerMessageId, hasMedia, profileName }, transport) => {
+  /** The first media item when it is audio; images and documents stay "text only". */
+  const audioOf = (media) => {
+    const first = Array.isArray(media) ? media[0] : null;
+    return first && /^audio\//i.test(String(first.contentType ?? '')) ? first : null;
+  };
+
+  /**
+   * A voice note becomes the words of the turn. Without a transcriber the
+   * contact is told so; a download or transcription that fails is said the
+   * same way and logged with the error, never with the audio or the words.
+   * Resolves `{ text, seconds }`, or `{ reply }` when the turn ended in a
+   * fixed answer.
+   */
+  const hear = async (contact, audio, transport) => {
+    const ids = { contact_id: contact.id, project_id: contact.project_id, via: 'whatsapp' };
+    const said = async (key) => {
+      const reply = t(contact.locale, key);
+      await transport.send(contact.phone, reply);
+      return { reply };
+    };
+    if (!transcriber?.enabled) {
+      await db.logEvent('whatsapp.audio_unavailable', ids);
+      return said('audio_unavailable');
+    }
+    try {
+      if (typeof transport.fetchMedia !== 'function') throw new Error(`the ${transport.name ?? 'current'} transport cannot fetch media`);
+      const { bytes, contentType } = await transport.fetchMedia(audio.url);
+      const type = contentType || audio.contentType || '';
+      const { text, seconds } = await transcriber.transcribe({ bytes, contentType: type, language: contact.locale || 'es' });
+      if (!text) throw new Error('empty transcript');
+      await db.logEvent('whatsapp.transcribed', { ...ids, chars: text.length, seconds: seconds ?? null, content_type: type });
+      return { text };
+    } catch (e) {
+      await db.logEvent('whatsapp.audio_failed', { ...ids, error: maskPhones(e.message).slice(0, 300), status: e.status ?? null });
+      log(`audio failed for contact ${contact.id}: ${maskPhones(e.message)}`);
+      return said('audio_failed');
+    }
+  };
+
+  const handleOne = async ({ from, text, providerMessageId, hasMedia, media, profileName }, transport) => {
     const phone = normalizePhone(from);
     const contact = phone && await db.findContact(phone);
-    const body = String(text ?? '').trim();
+    let body = String(text ?? '').trim();
     if (!contact) return handleStranger({ phone, body, profileName }, transport);
+    const audio = audioOf(media);
+    // The stored turn keeps a mark so the history reads as what it was.
+    let stored = body;
+    if (audio) {
+      const heard = await hear(contact, audio, transport);
+      if (heard.reply !== undefined) return heard.reply;
+      body = [body, heard.text].filter(Boolean).join('\n');
+      stored = [stored, `🎤 ${heard.text}`].filter(Boolean).join('\n');
+    }
     if (!body) {
-      const reply = t(contact.locale, hasMedia ? 'media_only' : 'empty');
+      const reply = t(contact.locale, hasMedia || (media?.length ?? 0) > 0 ? 'media_only' : 'empty');
       await transport.send(contact.phone, reply);
       return reply;
     }
     const pb = pbFor(contact.project_slug);
     if (!pb) throw new Error(`no PocketBase credentials for project ${contact.project_slug}`);
 
-    await db.saveMessage(contact.id, 'user', body, providerMessageId);
+    await db.saveMessage(contact.id, 'user', stored, providerMessageId);
     let reply;
     try {
       reply = await agents.reply(contact, body, { pb, notify, transport });

@@ -81,6 +81,106 @@ test('the transport that answers the turn is the one the agent gets to send with
   assert.deepEqual(seen.pb, { slug: 'inmobiliaria' });
 });
 
+// -- Voice notes are heard as text -----------------------------------------------------------------
+
+const voice = { url: 'https://api.twilio.com/2010-04-01/Accounts/AC1/Messages/MM1/Media/ME1', contentType: 'audio/ogg' };
+const audioTransport = (bytes = Buffer.from('OggS')) => {
+  const tr = fakeTransport();
+  tr.fetched = [];
+  tr.fetchMedia = async (url) => { tr.fetched.push(url); return { bytes, contentType: 'audio/ogg' }; };
+  return tr;
+};
+const fakeTranscriber = (text = 'quiero ver los leads de hoy') => {
+  const calls = [];
+  return { calls, enabled: true, transcribe: async (input) => { calls.push(input); return { text, seconds: 4.2 }; } };
+};
+
+test('a voice note with no transcriber gets the "not yet" line and an event, and the model is never called', async () => {
+  const db = fakeDb(); const tr = audioTransport();
+  let called = 0;
+  const h = createHandler({ config, db, pocketBaseFor, agents: { reply: async () => { called++; return 'x'; } }, log: () => {} });
+  const r = await h.handle({ from: contact.phone, text: '', hasMedia: true, media: [voice] }, tr);
+  assert.equal(r, 'Todavía no puedo escuchar notas de voz; escríbeme el mensaje y lo atiendo.'); // lang-sweep: allow
+  assert.deepEqual(tr.sent, [{ to: contact.phone, text: r }]);
+  assert.equal(called, 0);
+  assert.equal(tr.fetched.length, 0);
+  assert.deepEqual(db.events.map((e) => e.t), ['whatsapp.audio_unavailable']);
+  assert.deepEqual(db.events[0].p, { contact_id: 7, project_id: 14, via: 'whatsapp' });
+  assert.equal(db.messages.length, 0);
+});
+
+test('a voice note is transcribed, logged by size only, then answered as the text it says', async () => {
+  const db = fakeDb(); const tr = audioTransport(); const transcriber = fakeTranscriber();
+  const agents = { reply: async (c, text) => `eco: ${text}` };
+  const h = createHandler({ config, db, pocketBaseFor, agents, transcriber, log: () => {} });
+  const r = await h.handle({ from: contact.phone, text: '', providerMessageId: 'MM1', hasMedia: true, media: [voice] }, tr);
+  assert.equal(r, 'eco: quiero ver los leads de hoy');
+  assert.deepEqual(tr.fetched, [voice.url]);
+  assert.equal(transcriber.calls.length, 1);
+  assert.equal(transcriber.calls[0].language, 'es');
+  assert.equal(transcriber.calls[0].contentType, 'audio/ogg');
+  assert.deepEqual(db.events.map((e) => e.t), ['whatsapp.transcribed', 'whatsapp.replied']);
+  assert.deepEqual(db.events[0].p, { contact_id: 7, project_id: 14, via: 'whatsapp', chars: 27, seconds: 4.2, content_type: 'audio/ogg' });
+  assert.equal(JSON.stringify(db.events).includes('quiero'), false);
+  assert.equal(db.events[1].p.contact_id, 7);
+  assert.equal(db.events[1].p.chars_in, 27);
+  assert.deepEqual(db.messages.map((m) => [m.role, m.content]), [['user', '🎤 quiero ver los leads de hoy'], ['assistant', r]]);
+  assert.deepEqual(tr.sent, [{ to: contact.phone, text: r }]);
+});
+
+test('a download or transcription failure is said in one line and logged without the words', async () => {
+  const db = fakeDb();
+  let called = 0;
+  const agents = { reply: async () => { called++; return 'x'; } };
+  const down = audioTransport();
+  down.fetchMedia = async () => { throw new Error('Twilio media 404: download failed for +34600000000'); };
+  const h = createHandler({ config, db, pocketBaseFor, agents, transcriber: fakeTranscriber(), log: () => {} });
+  const r = await h.handle({ from: contact.phone, text: '', hasMedia: true, media: [voice] }, down);
+  assert.equal(r, 'No he podido escuchar la nota de voz; ¿me lo escribes?');
+  assert.deepEqual(down.sent, [{ to: contact.phone, text: r }]);
+  assert.equal(db.events.at(-1).t, 'whatsapp.audio_failed');
+  assert.match(db.events.at(-1).p.error, /Twilio media 404/);
+  assert.doesNotMatch(db.events.at(-1).p.error, /600000000/);
+  assert.equal(db.events.at(-1).p.status, null);
+
+  const tr = audioTransport();
+  const broken = { enabled: true, transcribe: async () => { throw Object.assign(new Error('Groq 429: rate limited'), { status: 429 }); } };
+  const h2 = createHandler({ config, db, pocketBaseFor, agents, transcriber: broken, log: () => {} });
+  await h2.handle({ from: contact.phone, text: '', hasMedia: true, media: [voice] }, tr);
+  assert.equal(db.events.at(-1).t, 'whatsapp.audio_failed');
+  assert.equal(db.events.at(-1).p.status, 429);
+  const silent = { enabled: true, transcribe: async () => ({ text: '' }) };
+  const h3 = createHandler({ config, db, pocketBaseFor, agents, transcriber: silent, log: () => {} });
+  assert.match(await h3.handle({ from: contact.phone, text: '', hasMedia: true, media: [voice] }, tr), /No he podido escuchar/);
+  assert.match(db.events.at(-1).p.error, /empty transcript/);
+  assert.equal(called, 0);
+  assert.equal(db.messages.length, 0);
+});
+
+test('a transport with no media download (the console) fails the audio turn softly', async () => {
+  const db = fakeDb(); const tr = fakeTransport();
+  const h = createHandler({ config, db, pocketBaseFor, agents: { reply: async () => 'x' }, transcriber: fakeTranscriber(), log: () => {} });
+  assert.match(await h.handle({ from: contact.phone, text: '', media: [voice] }, tr), /No he podido escuchar/);
+  assert.equal(db.events.at(-1).t, 'whatsapp.audio_failed');
+  assert.match(db.events.at(-1).p.error, /cannot fetch media/);
+});
+
+test('a picture or a document from a contact still gets the text-only line; a stranger\'s voice note is dropped', async () => {
+  const db = fakeDb(); const tr = audioTransport(); const transcriber = fakeTranscriber();
+  const h = createHandler({ config, db, pocketBaseFor, agents: { reply: async () => 'x' }, transcriber, log: () => {} });
+  const r = await h.handle({ from: contact.phone, text: '', hasMedia: true, media: [{ url: voice.url, contentType: 'image/jpeg' }] }, tr);
+  assert.equal(r, 'Solo leo texto por ahora. Cuéntame en un mensaje qué necesitas.'); // lang-sweep: allow
+  assert.equal(tr.fetched.length, 0);
+  assert.equal(transcriber.calls.length, 0);
+  assert.equal(db.events.length, 0);
+
+  const s = await h.handle({ from: 'whatsapp:+10000000000', text: '', hasMedia: true, media: [voice] }, tr);
+  assert.equal(s, null);
+  assert.equal(tr.fetched.length, 0);
+  assert.equal(transcriber.calls.length, 0);
+  assert.deepEqual(db.events.map((e) => e.t), ['whatsapp.unknown_sender']);
+});
+
 // -- Unknown senders become leads when the inbound project is known ---------------------------
 
 const project = { id: 14, name: 'Inmobiliaria', slug: 'inmobiliaria' };
