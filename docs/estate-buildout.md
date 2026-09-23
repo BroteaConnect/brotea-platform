@@ -273,6 +273,48 @@ It predates the `landing` brick 2.0 and has no indexable property page.
   in `visitas`; a matcher run against the live data returns ≥ 1 candidate
   for a published property; an inbound from a test number created a lead.
 
+> **Progress 2026-09-23 (E4 open, 8/9 runnable):** the gate came first —
+> [#108](https://github.com/BroteaConnect/brotea-platform/pull/108) (baseline
+> 2/10), hardened in [#114](https://github.com/BroteaConnect/brotea-platform/pull/114)
+> and [#115](https://github.com/BroteaConnect/brotea-platform/pull/115). Then,
+> each its own row and PR: visits as data — the bot books and confirms visits
+> (platform [#110](https://github.com/BroteaConnect/brotea-platform/pull/110)
+> agent contacts, [#112](https://github.com/BroteaConnect/brotea-platform/pull/112)
+> `create_visit`/`confirm_visit`/`mine`), the 09:00 agenda lists today's
+> visits and the `users` rule opens for the agent picker (landing
+> [#42](https://github.com/BroteaConnect/inmobiliaria/pull/42); E1 gate follows
+> in [#111](https://github.com/BroteaConnect/brotea-platform/pull/111)), the CRM
+> creates visits and edits the owner (CRM
+> [#48](https://github.com/BroteaConnect/inmobiliaria-crm/pull/48), docs
+> [#49](https://github.com/BroteaConnect/inmobiliaria-crm/pull/49)); an owner per
+> lead — the chassis assigns web leads to the on-duty agent (requirements-api
+> [#10](https://github.com/BroteaConnect/brotea-requirements-api/pull/10),
+> `settings.agentes.guardia`); the matcher (landing
+> [#43](https://github.com/BroteaConnect/inmobiliaria/pull/43)); an unknown
+> sender becomes a lead with a consent request (platform
+> [#113](https://github.com/BroteaConnect/brotea-platform/pull/113)); voice notes
+> through Groq behind `GROQ_API_KEY` (platform
+> [#116](https://github.com/BroteaConnect/brotea-platform/pull/116)). Gate
+> evidence on 2026-09-23: `E4: 8/9 assertions` — G1 visit `3y1232j6qwazdjj`
+> booked from the console as the agent contact, agenda `0 visit(s) today`;
+> G2 `2 candidate(s)` for a Madrid listing (12 scored); G3 lead
+> `2e42eklbqjkrlap` with `origen = whatsapp` and its consent request; G5 one
+> active agent contact and web lead `fi2luedavpyxawj` assigned by rule
+> `agentes.guardia`; G4 **not runnable** by name (`GROQ_API_KEY` missing from
+> the service env — the code and tests are on main). Regression: E0 11/11,
+> E2 6/6, E3 8/8. **Open:** G1's `visita.confirmacion` — Twilio refuses
+> free-form text outside the lead's own 24-hour window (63016), so a
+> confirmation can only be rehearsed after the owner writes to the sender
+> (asked in topic 331); every proactive message the plan lists (confirmations
+> to cold leads, "new lead in five minutes" to the agent, briefings,
+> close-outs, the matcher's "sí") needs E5's Content templates — until then
+> the deliverable proactive channel is Telegram. Gap noted: the service env
+> carries no `TELEGRAM_BOT_TOKEN`, so the agent's own Telegram notices fail
+> in production (incident recorded, alerts topic told); the historical leads
+> name Dubai buildings, not a municipio, so the matcher stays nearly silent
+> until the importer maps them; the `users` rule now lists colleagues'
+> names to every signed-in operator (by design).
+
 ### E5 — The message repository, deliveries 1 and 2
 
 **Why:** the Repertorio. Delivery 1 is individual sends with real tracking;
