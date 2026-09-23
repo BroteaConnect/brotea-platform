@@ -281,6 +281,157 @@ test('confirm_visit refuses a second send of the same body inside the hour, and 
   assert.match(transport.sent[0].text, /lunes, 26 de octubre/); // lang-sweep: allow
 });
 
+// -- E5: the chassis sends ---------------------------------------------------------------
+
+// A chassis that remembers what it was asked and answers, or throws, a fixed way.
+const fakeChassis = (answer) => {
+  const posted = [];
+  return { name: 'chassis', posted, sendWhatsapp: async (p) => { posted.push(p); if (answer instanceof Error) throw answer; return answer; } };
+};
+const chassisRefusal = (code, text, status = 422) => Object.assign(new Error(`chassis ${status}: ${code}`), { name: 'ChassisError', code, text, status, body: { ok: false, error: { code, text } } });
+const SENT = { ok: true, envio_id: 'env1', actividad_id: 'actividades1', mensaje_id: 'SM9', estado: 'enviado', via: 'content' };
+
+test('with a chassis, confirm_visit posts exactly the template payload with its own activity, marks the visit confirmed and audits the envio', async () => {
+  const pb = fakeStore({ ...seed(), visitas: [pendingVisit] }); const db = eventsDb();
+  const transport = fakeTransport(); const chassis = fakeChassis(SENT);
+  const out = JSON.parse(await confirmTool({ pb, db, transport, chassis }).run({ visit_id: 'v1' }));
+
+  assert.equal(out.ok, true);
+  assert.equal(out.envio_id, 'env1');
+  assert.equal(out.via, 'content');
+  assert.equal(out.resultado, 'confirmada');
+  // The transport is not used when the chassis is there.
+  assert.equal(transport.sent.length, 0);
+  assert.equal(chassis.posted.length, 1);
+  assert.deepEqual(chassis.posted[0], {
+    lead_id: 'lead1',
+    plantilla: 'visita.confirmacion', // lang-sweep: allow
+    variables: { nombre: 'Laura', propiedad: 'Ático en Chamberí', fecha: 'domingo, 25 de octubre', hora: '11:00' }, // lang-sweep: allow
+    actividad_id: out.activity_id,
+  });
+  // The registered activity still goes first (the hour guard and the crash guard) and is the one the chassis is told about.
+  const activityWrites = pb.writes.filter((w) => w.collection === 'actividades');
+  assert.deepEqual(activityWrites, [{ op: 'create', collection: 'actividades', body: { lead: 'lead1', tipo: 'whatsapp', direccion: 'saliente', asunto: 'Confirmación de visita', nota: ES_TEXT, estado_envio: 'registrado' } }]); // lang-sweep: allow
+  assert.equal(pb.rows.visitas.get('v1').resultado, 'confirmada');
+  // The chassis owns the activity's enviado and the lead's ultimo_contacto; the bot does not write them twice.
+  assert.equal(pb.rows.leads.get('lead1').ultimo_contacto, undefined);
+  assert.deepEqual(db.events.map((e) => e.t), ['visita.confirmacion']);
+  assert.deepEqual(db.events[0].p, { project_id: 14, contact_id: 8, via: 'content', visit_id: 'v1', lead_id: 'lead1', activity_id: out.activity_id, envio_id: 'env1' });
+  const guard = pb.lists.find((l) => l.collection === 'actividades');
+  assert.match(guard.filter, /nota = '/);
+});
+
+test('the chassis speaks the lead language too: the English lead gets English variables', async () => {
+  const pb = fakeStore({ leads: [{ ...lead, idioma: 'en' }], propiedades: [property], visitas: [pendingVisit] }); // lang-sweep: allow
+  const chassis = fakeChassis({ ...SENT, via: 'free_text' });
+  const out = JSON.parse(await confirmTool({ pb, db: eventsDb(), transport: fakeTransport(), chassis }).run({ visit_id: 'v1' }));
+  assert.equal(out.ok, true);
+  assert.deepEqual(chassis.posted[0].variables, { nombre: 'Laura', propiedad: 'Ático en Chamberí', fecha: 'Sunday 25 October', hora: '11:00' }); // lang-sweep: allow
+  assert.equal(out.via, 'free_text');
+});
+
+test('a chassis 422 template_not_approved leaves the visit pending, turns the activity into an error and says the template is not approved', async () => {
+  const pb = fakeStore({ ...seed(), visitas: [pendingVisit] }); const db = eventsDb();
+  const transport = fakeTransport();
+  const chassis = fakeChassis(chassisRefusal('template_not_approved', 'visita.confirmacion: content_estado=pending for es')); // lang-sweep: allow
+  const out = JSON.parse(await confirmTool({ pb, db, transport, chassis }).run({ visit_id: 'v1' }));
+
+  assert.equal(out.ok, false);
+  assert.equal(out.reason, 'send_failed');
+  assert.match(out.message, /not yet approved by Twilio/);
+  assert.match(out.message, /24 hours/);
+  assert.equal(transport.sent.length, 0);
+  assert.equal(pb.rows.visitas.get('v1').resultado, 'pendiente');
+  const activities = [...pb.rows.actividades.values()];
+  assert.equal(activities.length, 1);
+  assert.equal(activities[0].estado_envio, 'error');
+  assert.equal(activities[0].nota, 'visita.confirmacion: content_estado=pending for es'); // lang-sweep: allow
+  assert.deepEqual(db.events.map((e) => e.t), ['visita.confirmation_failed']);
+  assert.deepEqual(db.events[0].p, { project_id: 14, contact_id: 8, via: 'whatsapp', visit_id: 'v1', lead_id: 'lead1', activity_id: activities[0].id, code: 'template_not_approved', error: 'visita.confirmacion: content_estado=pending for es' }); // lang-sweep: allow
+  // outside_window reads the same to the model; a Twilio code or no_phone names its reason and masks numbers.
+  const window = JSON.parse(await confirmTool({ pb: fakeStore({ ...seed(), visitas: [pendingVisit] }), db: eventsDb(), transport, chassis: fakeChassis(chassisRefusal('outside_window', 'no inbound in 24 h')) }).run({ visit_id: 'v1' }));
+  assert.match(window.message, /not yet approved by Twilio/);
+  const twilio = JSON.parse(await confirmTool({ pb: fakeStore({ ...seed(), visitas: [pendingVisit] }), db: eventsDb(), transport, chassis: fakeChassis(chassisRefusal('63024', 'Invalid To number +34611111111', 502)) }).run({ visit_id: 'v1' }));
+  assert.match(twilio.message, /63024/);
+  assert.doesNotMatch(twilio.message, /611111111/);
+  assert.match(twilio.message, /still pending/);
+});
+
+test('with a chassis the console still refuses before anything is posted, and the guards keep their order', async () => {
+  const chassis = fakeChassis(SENT);
+  const consoleOnly = JSON.parse(await confirmTool({ pb: fakeStore({ ...seed(), visitas: [pendingVisit] }), db: eventsDb(), transport: { name: 'console', send: async () => ['console'] }, chassis }).run({ visit_id: 'v1' }));
+  assert.equal(consoleOnly.reason, 'no_transport');
+  const done = JSON.parse(await confirmTool({ pb: fakeStore({ ...seed(), visitas: [{ ...pendingVisit, resultado: 'confirmada' }] }), db: eventsDb(), transport: fakeTransport(), chassis }).run({ visit_id: 'v1' }));
+  assert.equal(done.reason, 'already_confirmed');
+  const noPhone = JSON.parse(await confirmTool({ pb: fakeStore({ leads: [{ ...lead, telefono: '12345678' }], visitas: [pendingVisit] }), db: eventsDb(), transport: fakeTransport(), chassis }).run({ visit_id: 'v1' }));
+  assert.equal(noPhone.reason, 'no_phone');
+  const recent = { id: 'act0', lead: 'lead1', __match: (f) => f.includes(`nota = '${ES_TEXT}'`) };
+  const repeat = JSON.parse(await confirmTool({ pb: fakeStore({ ...seed(), visitas: [pendingVisit], actividades: [recent] }), db: eventsDb(), transport: fakeTransport(), chassis }).run({ visit_id: 'v1' }));
+  assert.equal(repeat.reason, 'recently_sent');
+  assert.equal(chassis.posted.length, 0);
+});
+
+test('a PocketBase failure after the chassis sent never sends again and names the envio', async () => {
+  const pb = fakeStore({ ...seed(), visitas: [pendingVisit] }, { failUpdate: (c) => c === 'visitas' });
+  const db = eventsDb(); const chassis = fakeChassis(SENT);
+  const tools = buildTools({ pb, db, contact: agentContact, transport: fakeTransport(), chassis, now: () => NOW });
+  const out = JSON.parse(await toolNamed(tools, 'confirm_visit').run({ visit_id: 'v1' }));
+  assert.equal(out.reason, 'sent_not_recorded');
+  assert.match(out.message, /SM9/);
+  assert.equal(chassis.posted.length, 1);
+  assert.equal(db.events[0].t, 'visita.confirmation_unrecorded');
+  assert.equal(db.events[0].p.envio_id, 'env1');
+  const retry = JSON.parse(await toolNamed(tools, 'confirm_visit').run({ visit_id: 'v1' }));
+  assert.equal(retry.reason, 'already_sent_this_turn');
+  assert.equal(chassis.posted.length, 1);
+});
+
+test('send_template posts the key and the variables without an activity, audits the envio and returns the chassis body', async () => {
+  const pb = fakeStore(seed()); const db = eventsDb(); const chassis = fakeChassis(SENT);
+  const tool = toolNamed(buildTools({ pb, db, contact: agentContact, transport: fakeTransport(), chassis, now: () => NOW }), 'send_template');
+  const out = JSON.parse(await tool.run({ lead_id: 'lead1', clave: 'visita.recordatorio', variables: { hora: '11:00' } })); // lang-sweep: allow
+  assert.deepEqual(out, SENT);
+  assert.deepEqual(chassis.posted, [{ lead_id: 'lead1', plantilla: 'visita.recordatorio', variables: { hora: '11:00' } }]); // lang-sweep: allow
+  // The repeat guard reads the chassis's envios rows for this lead and key inside the hour.
+  assert.equal(pb.lists.length, 1);
+  assert.equal(pb.lists[0].collection, 'envios');
+  assert.equal(pb.lists[0].filter, "lead = 'lead1' && plantilla.clave = 'visita.recordatorio' && estado != 'error' && created >= '2026-09-23 11:00:00.000Z'"); // lang-sweep: allow
+  // The bot writes nothing: the chassis owns the activity and the envio.
+  assert.equal(pb.writes.length, 0);
+  assert.deepEqual(db.events, [{ t: 'plantilla.sent', p: { project_id: 14, contact_id: 8, via: 'content', lead_id: 'lead1', clave: 'visita.recordatorio', envio_id: 'env1' } }]); // lang-sweep: allow
+  const bare = JSON.parse(await tool.run({ lead_id: 'lead1', clave: 'lead.nuevo' }));
+  assert.equal(bare.ok, true);
+  assert.deepEqual(chassis.posted[1].variables, {});
+});
+
+test('send_template refuses without a chassis, from the console and a repeat inside the hour, posting nothing', async () => {
+  const chassis = fakeChassis(SENT);
+  const run = (deps) => toolNamed(buildTools({ contact: agentContact, now: () => NOW, db: eventsDb(), ...deps }), 'send_template').run({ lead_id: 'lead1', clave: 'lead.nuevo' });
+  const none = JSON.parse(await run({ pb: fakeStore(seed()), transport: fakeTransport() }));
+  assert.equal(none.reason, 'no_chassis');
+  const consoleOnly = JSON.parse(await run({ pb: fakeStore(seed()), transport: { name: 'console', send: async () => ['console'] }, chassis }));
+  assert.equal(consoleOnly.reason, 'no_transport');
+  const noTransport = JSON.parse(await run({ pb: fakeStore(seed()), chassis }));
+  assert.equal(noTransport.reason, 'no_transport');
+  const sentBefore = { id: 'env0', lead: 'lead1', __match: (f) => f.includes("plantilla.clave = 'lead.nuevo'") }; // lang-sweep: allow
+  const repeat = JSON.parse(await run({ pb: fakeStore({ ...seed(), envios: [sentBefore] }), transport: fakeTransport(), chassis }));
+  assert.equal(repeat.reason, 'recently_sent');
+  assert.equal(chassis.posted.length, 0);
+});
+
+test('a chassis refusal of a template is audited with its code and told to the model', async () => {
+  const db = eventsDb();
+  const run = (chassis) => toolNamed(buildTools({ pb: fakeStore(seed()), db, contact: agentContact, transport: fakeTransport(), chassis, now: () => NOW }), 'send_template').run({ lead_id: 'lead1', clave: 'lead.nuevo' });
+  const consent = JSON.parse(await run(fakeChassis(chassisRefusal('no_consent', 'marketing needs consent'))));
+  assert.equal(consent.reason, 'send_failed');
+  assert.equal(consent.code, 'no_consent');
+  assert.match(consent.message, /no_consent: marketing needs consent/);
+  const approval = JSON.parse(await run(fakeChassis(chassisRefusal('template_not_approved', 'content_estado=pending for es'))));
+  assert.match(approval.message, /not yet approved by Twilio/);
+  assert.deepEqual(db.events.map((e) => [e.t, e.p.code]), [['plantilla.send_failed', 'no_consent'], ['plantilla.send_failed', 'template_not_approved']]); // lang-sweep: allow
+  assert.deepEqual(db.events[0].p, { project_id: 14, contact_id: 8, via: 'whatsapp', lead_id: 'lead1', clave: 'lead.nuevo', code: 'no_consent' });
+});
+
 test('mine narrows the three list tools to the leads assigned to the caller', async () => {
   const pb = fakePb([]);
   const tools = buildTools({ pb, db: fakeDb(), contact: agentContact, now: () => NOW });

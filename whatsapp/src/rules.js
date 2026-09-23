@@ -90,5 +90,11 @@ export const maskPhones = (s) => String(s).replace(/\+?\d[\d\s-]{6,}\d/g, '+…'
 /** The whole message is a yes to the consent request. */
 export const isConsentYes = (text) => /^\s*(s[ií]|acepto|yes|ok|accept)\s*[.!]?\s*$/i.test(String(text ?? ''));
 
-/** The whole message is an opt-out: BAJA, STOP and their plain spellings. */
-export const isOptOut = (text) => /^\s*(baja|stop|no quiero|no me escribas|unsubscribe)\s*[.!]?\s*$/i.test(String(text ?? ''));
+/**
+ * The whole message is an opt-out: BAJA, STOP, their plain spellings, and the
+ * sentences a person types for the same thing, with or without a trailing
+ * "más" / "más mensajes": "no me escribas más", "no quiero más mensajes". // lang-sweep: allow
+ * A request that names something else ("no me escribas el precio") is a
+ * message, not an opt-out.
+ */
+export const isOptOut = (text) => /^\s*(baja|stop|unsubscribe|no quiero(?: m[aá]s(?: mensajes)?)?|no me escrib(?:as|áis)(?: m[aá]s)?)\s*[.!]?\s*$/i.test(String(text ?? '')); // lang-sweep: allow

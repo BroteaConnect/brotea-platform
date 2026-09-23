@@ -98,4 +98,24 @@ test('createAgent hands the transport to the tools, and without one the confirm 
   const names = client.requests[0].tools.map((t) => t.name);
   assert.ok(names.includes('create_visit'));
   assert.ok(names.includes('confirm_visit'));
+  assert.ok(names.includes('send_template'));
+});
+
+test('createAgent hands the chassis to the tools: without one send_template refuses, with one it posts', async () => {
+  const db = { loadHistory: async () => [], logEvent: async () => {} };
+  const transport = { name: 'twilio', send: async () => ['SM1'] };
+  const posted = [];
+  const chassis = { name: 'chassis', sendWhatsapp: async (p) => { posted.push(p); return { ok: true, envio_id: 'e1', via: 'content' }; } };
+  const pb = { list: async () => [] };
+  const base = { config: { model: 'm', historyTurns: 5, maxIterations: 3 }, db, pb, notify: async () => {}, transport, now: () => NOW };
+  const run = async (deps) => {
+    const client = fakeClient();
+    await createAgent({ ...base, ...deps, client }).reply(contactB, 'hola');
+    const tool = client.requests[0].tools.find((t) => t.name === 'send_template');
+    return JSON.parse(await tool.run({ lead_id: 'lead1', clave: 'visita.recordatorio' })); // lang-sweep: allow
+  };
+  assert.equal((await run({})).reason, 'no_chassis');
+  assert.equal(posted.length, 0);
+  assert.equal((await run({ chassis })).ok, true);
+  assert.equal(posted.length, 1);
 });

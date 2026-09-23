@@ -45,5 +45,13 @@ export function loadConfig(env = process.env) {
     // Voice notes are transcribed through Groq when this is set. Optional:
     // without it an audio inbound gets a fixed "not yet" answer, never a crash.
     groqApiKey: env.GROQ_API_KEY || null,
+    // The chassis (requirements-api) as the outbound channel for anything the
+    // agency starts: it owns the templates, the 24-hour window, the `envios`
+    // rows and Twilio's status callbacks. Optional: without both values the
+    // bot keeps sending the visit confirmation through Twilio directly, and
+    // the template tool says so instead of sending.
+    chassis: env.CHASSIS_URL && env.OUTBOUND_SECRET
+      ? { url: env.CHASSIS_URL.replace(/\/+$/, ''), secret: env.OUTBOUND_SECRET }
+      : null,
   };
 }

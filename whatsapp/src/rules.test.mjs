@@ -68,6 +68,11 @@ test('a consent yes and an opt-out are whole messages, not words inside one', ()
   for (const s of ['no quiero un piso caro', 'stop by tomorrow', 'sí']) assert.equal(isOptOut(s), false, s);
 });
 
+test('an opt-out sentence with "más" still counts; one that names something else is a message', () => { // lang-sweep: allow
+  for (const s of ['no me escribas más', 'No me escribas mas.', 'no quiero más mensajes', 'no quiero más', 'No me escribáis más!']) assert.equal(isOptOut(s), true, s); // lang-sweep: allow
+  for (const s of ['no me escribas el precio', 'no quiero más de 300.000', 'no me escribas más tarde, llámame', 'no quiero más mensajes de ese piso']) assert.equal(isOptOut(s), false, s); // lang-sweep: allow
+});
+
 test('a provider error loses its phone numbers before it is logged', () => {
   assert.equal(maskPhones('To number +34 600 000 000 is not valid (63003)'), 'To number +… is not valid (63003)');
   assert.equal(maskPhones('code 21211'), 'code 21211');
