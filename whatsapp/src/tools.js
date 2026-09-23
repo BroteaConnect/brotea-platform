@@ -486,8 +486,21 @@ export function buildTools(ctx) {
   return [listStaleLeads, listRecentLeads, searchLeads, getLead, listProperties, addLeadNote, logContact, setLeadStage, createVisit, confirmVisit, sendTemplate, requestFeature];
 }
 
-/** Send to a Telegram topic through the factory's script (Spanish payloads, HTML). */
+// Longer than the script's own `curl --max-time 30`, so a slow Telegram is
+// reported by curl (an exit code) rather than killed half-way by us.
+const TELEGRAM_SCRIPT_TIMEOUT_MS = 35_000;
+
+/**
+ * Send to a Telegram topic through the factory's script (Spanish payloads,
+ * HTML). A failure keeps execFile's `code` (exit status, or a spawn error
+ * name), `killed` and `signal`, and says `notConfigured` when the script
+ * refused for a missing TELEGRAM_* variable.
+ */
 export const telegramNotify = (topic, text) => new Promise((resolve, reject) => {
-  execFile(join(ROOT, 'scripts', 'notify-telegram.sh'), [topic, text, '-H'], { timeout: 20_000 },
-    (err, out, errOut) => (err ? reject(new Error(errOut || err.message)) : resolve(out)));
+  execFile(join(ROOT, 'scripts', 'notify-telegram.sh'), [topic, text, '-H'], { timeout: TELEGRAM_SCRIPT_TIMEOUT_MS },
+    (err, out, errOut) => (err
+      ? reject(Object.assign(new Error(errOut || err.message), {
+        code: err.code, killed: err.killed, signal: err.signal, notConfigured: /TELEGRAM_\w+ is not set/.test(String(errOut)),
+      }))
+      : resolve(out)));
 });
