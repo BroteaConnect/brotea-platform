@@ -22,6 +22,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { routingPatch, PORT_BY_RENDER } from './lib/routing.mjs';
+import { jsonLit, strLit } from './lib/sql-literal.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = join(ROOT, 'tmp');
@@ -57,7 +58,19 @@ const capi = (method, path, body) => {
 };
 
 // 1. the commit we are going to deploy
-const repo = join(ROOT, 'projects', slug);
+// A slug is a directory name here, so '.' or '../x' must never reach join().
+if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) {
+  console.error(`✖ invalid slug ${JSON.stringify(slug)}`);
+  process.exit(1);
+}
+// A project lives in projects/<slug>; the platform's own services (the chassis,
+// requirements-api) are checked out at the root. First one that is a repo wins.
+const repo = [join(ROOT, 'projects', slug), join(ROOT, slug)]
+  .find((d) => existsSync(join(d, '.git')));
+if (!repo) {
+  console.error(`✖ no checkout for ${slug} in projects/${slug} or ./${slug}`);
+  process.exit(1);
+}
 sh('git', ['-C', repo, 'fetch', '-q', 'origin']);
 const commit = sh('git', ['-C', repo, 'rev-parse', 'origin/main']);
 console.log(`· ${slug} → ${commit.slice(0, 12)}`);
@@ -119,11 +132,11 @@ console.log(`· deployment ${depUuid || '(no uuid)'}`);
 
 // 4. trace in the DB (idempotent by (project, commit): re-deploying the same
 //    commit updates the row instead of duplicating it)
-const pid = sh(join(ROOT, 'scripts/db.sh'), ['-Aqt', '-c', `SELECT id FROM projects WHERE slug='${slug}'`]);
+const pid = sh(join(ROOT, 'scripts/db.sh'), ['-Aqt', '-c', `SELECT id FROM projects WHERE slug=${strLit(slug)}`]);
 if (pid) {
   sh(join(ROOT, 'scripts/db.sh'), ['-q', '-c',
     `INSERT INTO events (actor, event_type, payload) VALUES ('agent','deploy.stamped',
-     $j$ {"slug":"${slug}","commit":"${commit}","deployment":"${depUuid}"} $j$::jsonb)`]);
+     ${jsonLit({ slug, commit, deployment: depUuid })})`]);
 }
 
 if (noWait || !depUuid) process.exit(0);

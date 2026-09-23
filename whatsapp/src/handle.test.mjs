@@ -54,6 +54,23 @@ test('messages from one phone are answered in order, each seeing the previous', 
   assert.equal(b, '3:b');
 });
 
+test('a Twilio redelivery of the same MessageSid is handled once', async () => {
+  const db = fakeDb(); const tr = fakeTransport();
+  let called = 0;
+  const h = createHandler({ config, db, pocketBaseFor, agents: { reply: async () => { called++; return 'x'; } }, log: () => {} });
+  const inbound = { from: contact.phone, text: 'hola', providerMessageId: 'SM1' };
+  const [a, b] = await Promise.all([h.handle(inbound, tr), h.handle(inbound, tr)]);
+  assert.deepEqual([a, b], ['x', null]);
+  assert.equal(await h.handle(inbound, tr), null);
+  assert.equal(called, 1);
+  assert.equal(tr.sent.length, 1);
+  assert.equal(db.messages.filter((m) => m.role === 'user').length, 1);
+  // a message without a sid (the console) is never mistaken for a duplicate
+  await h.handle({ from: contact.phone, text: 'otra' }, tr);
+  await h.handle({ from: contact.phone, text: 'otra' }, tr);
+  assert.equal(called, 3);
+});
+
 test('an agent failure becomes a fixed apology and an event, not silence', async () => {
   const db = fakeDb(); const tr = fakeTransport();
   const h = createHandler({ config, db, pocketBaseFor, agents: { reply: async () => { throw new Error('boom'); } }, log: () => {} });
