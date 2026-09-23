@@ -26,6 +26,12 @@
 //     window (default 6 h) — a 09:00 agenda arriving at 23:00 is noise
 //   · ctx.pb is an authenticated superuser client for the project's PocketBase
 //     (~/.config/brotea/pb-<slug>.env); null when the project has none
+//   · ctx.env is the project's job secrets, frozen, read once per run from
+//     ~/.config/brotea/jobs-<slug>.env and {} when there is no such file — a
+//     job that must call an external service reads its key from there, because
+//     a project repo may never hold one. Nothing in it is ever printed, by the
+//     chassis or by a job; it is populated under --dry-run too, so a rehearsal
+//     can decide "no credentials, I would refuse" without writing or sending.
 //   · ctx.notify(text) sends to the project's OWN Telegram topic (topics table);
 //     it takes one string and REFUSES anything else, because a two-argument
 //     call used to publish its first argument and drop the message
@@ -38,10 +44,10 @@
 //                             [--jobs-dir <path>]   # test a worktree before merging
 // Env: DATABASE_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (never printed).
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { homedir } from 'node:os';
 import { alertFor } from './lib/job-alerts.mjs';
+import { configPath, readEnvFile } from './lib/project-env.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const PROJECTS = join(ROOT, 'projects');
@@ -134,13 +140,31 @@ const isDue = (job, now, history) => {
   return { due: false, why: 'sin schedule (when)' };
 };
 
+// -- per-project job secrets (ctx.env) ----------------------------------------
+// ~/.config/brotea/jobs-<slug>.env holds whatever a project's jobs need to
+// reach an external service, because the project repo may never hold a secret
+// and the cron line exports only the platform's own four variables. Read ONCE
+// per run per slug, not once per job.
+//
+// NOTHING in it is ever printed: not in a log line, not in an event payload,
+// not in an error message, not in --list. A diagnostic may name the KEYS a
+// project declares — better, only how many — and never a value.
+//
+// It is populated under --dry-run as well, so a rehearsal can decide "I have
+// no chassis credentials, I would refuse" instead of pretending it could send.
+// That is safe precisely because a dry run writes nothing and sends nothing.
+const jobEnvs = new Map();
+const jobEnv = (slug) => {
+  if (!jobEnvs.has(slug)) jobEnvs.set(slug, Object.freeze(readEnvFile(configPath(`jobs-${slug}.env`))));
+  return jobEnvs.get(slug);
+};
+
 // -- PocketBase client (superuser, lazily authenticated) ----------------------
 const pbClient = (slug) => {
-  const f = join(homedir(), '.config', 'brotea', `pb-${slug}.env`);
+  const f = configPath(`pb-${slug}.env`);
   if (!existsSync(f)) return null;
-  const creds = readFileSync(f, 'utf8');
-  const pick = (k) => (creds.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1];
-  const url = pick('PB_URL');
+  const creds = readEnvFile(f);
+  const url = creds.PB_URL;
   // Memoise the PROMISE, not the resolved token. Caching the token only helps
   // once the first login has finished, so a job doing `Promise.all([a, b, c])`
   // fired three concurrent logins and PocketBase rate-limited two of them:
@@ -149,7 +173,7 @@ const pbClient = (slug) => {
   let pending = null;
   const auth = () => (pending ??= fetch(`${url}/api/collections/_superusers/auth-with-password`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ identity: pick('PB_ADMIN_EMAIL'), password: pick('PB_ADMIN_PASS') }),
+    body: JSON.stringify({ identity: creds.PB_ADMIN_EMAIL, password: creds.PB_ADMIN_PASS }),
   })
     .then((x) => x.json())
     .then((r) => {
@@ -317,6 +341,7 @@ for (const { slug, file, path } of discover()) {
   const ctx = {
     slug, now, dryRun,
     pb: pbClient(slug),
+    env: jobEnv(slug),
     log: (m) => log(`  ${slug}/${name}: ${m}`),
     event: (type, payload) => record(type, { slug, job: name, ...payload }),
     // notify() takes ONE string and goes to the project's own topic. It used
