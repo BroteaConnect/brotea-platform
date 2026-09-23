@@ -65,7 +65,20 @@ function fileOnMain(repo, path) {
   const r = spawnSync('git', ['-C', repo, 'show', `origin/main:${path}`], { encoding: 'utf8' });
   return r.status === 0 ? r.stdout : null;
 }
-/** Runs `fn(dir)` inside a detached worktree of origin/main (see e1.mjs for why the symlink is safe only here). */
+/** Dependencies origin/main declares that `dir/node_modules` does not carry. */
+function missingDeps(dir) {
+  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).filter((n) => !existsSync(join(dir, 'node_modules', n, 'package.json')));
+}
+/**
+ * Runs `fn(dir)` inside a detached worktree of origin/main (see e1.mjs for why
+ * the symlink is safe only here). The host checkout's node_modules is borrowed
+ * for speed — but only while it carries every dependency origin/main declares.
+ * The day #38 added @astrojs/node, CI (`npm ci`) was green and this gate was
+ * red on a host that had not reinstalled: a gate must never disagree with CI
+ * over the host's state, so a stale node_modules is replaced by `npm ci` from
+ * origin/main's own lockfile, and the gate says so.
+ */
 function onMain(repo, fn) {
   originMain(repo);
   mkdirSync(join(FACTORY, 'tmp'), { recursive: true });
@@ -74,6 +87,13 @@ function onMain(repo, fn) {
   sh('git', ['-C', repo, 'worktree', 'add', '--detach', '-q', tmp, 'origin/main']);
   try {
     if (existsSync(join(repo, 'node_modules')) && !existsSync(join(tmp, 'node_modules'))) symlinkSync(join(repo, 'node_modules'), join(tmp, 'node_modules'));
+    const missing = missingDeps(tmp);
+    if (missing.length) {
+      rmSync(join(tmp, 'node_modules'), { force: true });
+      console.log(`NOTE  [G4] host node_modules lacks ${missing.join(', ')}; installing origin/main's lockfile in the ephemeral worktree (npm ci), as CI does`);
+      const i = sh('npm', ['ci', '--no-audit', '--no-fund'], { cwd: tmp });
+      if (!i.ok) fail('G4', `npm ci on origin/main: ${lastLines(i.out)}`);
+    }
     return fn(tmp);
   } finally {
     sh('git', ['-C', repo, 'worktree', 'remove', '--force', tmp]);

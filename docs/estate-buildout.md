@@ -216,6 +216,39 @@ It predates the `landing` brick 2.0 and has no indexable property page.
   or records "not runnable" by name).
 - Deployed and `/version.json` equals the merge.
 
+> **Progress 2026-09-23:** E3 ✔ — the public site earns its visitors. Four
+> landing PRs: [#37](https://github.com/BroteaConnect/inmobiliaria/pull/37)
+> the Design Read, [#38](https://github.com/BroteaConnect/inmobiliaria/pull/38)
+> one indexable SSR route per published property with `og:` tags and JSON-LD
+> `RealEstateListing` (drafts and unknown ids 404),
+> [#39](https://github.com/BroteaConnect/inmobiliaria/pull/39) a desktop
+> layout, and [#40](https://github.com/BroteaConnect/inmobiliaria/pull/40)
+> (`65dd7ed`, deployed `a5241df`) the catalogue filtering by URL — town,
+> price range and rooms over the cards the browser already holds, the URL
+> rewritten with `replaceState`, no reload and no request (the Umami tag
+> carries `data-exclude-search`/`data-exclude-hash`, which is what took the
+> post-change request count from 1 to 0) — plus the last literal durations and
+> colours out of Nav and the catalogue and the dashes out of five locale
+> values. Reviewer: zero HIGH; two MEDIUM (a zero bound emptied the
+> catalogue; an unmatched URL value left the form lying) fixed before the PR.
+> Gate evidence: `PASS  E3: 14/14 assertions` by `estate-verifier` on
+> origin/main `a5241df` = deployed (`/?municipio=Madrid&hab=2` renders 5
+> matching cards on first paint, 5 qualify; a change rewrites to
+> `/?municipio=Madrid&hab=1` with 0 requests; polish
+> `transition_all=0, motion_hardcoded=0, motion_unreduced=0, copy_dashes=0`
+> over 20 files; `astro check` and `astro build` green; 12/12 property
+> routes). Regression sweep: E0 11/11, E1 22/22 run (G2 skipped by
+> `--no-apply`, the sweep does not write the live instance), E2 6/6.
+> G6 Lighthouse recorded **not runnable** by name (no `lighthouse` module on
+> the host): no score exists for this phase. The build gate had disagreed with
+> CI once because the host's `node_modules` predated #38 — `e3.mjs` now
+> installs from origin/main's lockfile when the host lacks a declared
+> dependency, so a gate can no longer red on the host's state. Gap noted: the
+> catalogue is still client-rendered (first paint shows a loading line; the
+> Design Read's "server-rendered first screen" row is not yet true and stays
+> a candidate for a later PR); the wa.me door on the property page renders an
+> empty href until `settings` carries `contacto.whatsapp`.
+
 ### E4 — Wave 1 of Cartera Viva
 
 **Why:** these eight turn the data that already exists into work every morning.
