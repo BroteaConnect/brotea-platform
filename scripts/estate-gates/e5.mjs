@@ -46,18 +46,23 @@
 //       (campanas row estado completada + informe, event campana.completada);
 //       reported "not started" by name while no campaign and no jobs/campanas.mjs exist
 //   G10 delivery 2 — CU-15 (the consent campaign against the 216 imported real
-//       leads) has genuinely SENT: its campanas row exists, at least one
-//       campana.* event names its id and at least one envios row names it as
-//       its campana. A CU-15 row in borrador with no send is reported by name
-//       as armed and unrun, awaiting the owner's yes in Telegram topic 331 —
-//       CU-15 is a reserved owner decision and the gate never asks for it. No
-//       row at all is "delivery 2 not started". Only a CU-15 in a sending
-//       state (programada, en_curso, pausada, completada) that left no trail
-//       fails: that is a real inconsistency. Counting every campana.* event
-//       instead — what this gate used to do — makes a one-recipient rehearsal
-//       campaign (G9) read as "CU-15 left a trail", which is a lie about the
-//       one campaign nobody may run by accident. The total is still reported,
-//       as information, not as an assertion.
+//       leads) has genuinely SENT: exactly one campanas row carries the CU-15
+//       marker, at least one campana.* event names its id and at least one
+//       envios row names it as its campana. The TRAIL is read before the
+//       estado, so a campaign that has sent while its row still says borrador
+//       fails as an inconsistency instead of passing for a quiet note — that
+//       is the false negative that matters on the one campaign nobody may run
+//       by accident. A CU-15 in borrador with NO trail is reported by name as
+//       armed and unrun, awaiting the owner's yes in Telegram topic 331: it is
+//       a reserved owner decision and the gate never asks for it. No row at
+//       all is "delivery 2 not started"; several matching rows is a failure,
+//       because an identifier is only as good as its uniqueness. Counting
+//       every campana.* event instead — what this gate used to do — makes a
+//       one-recipient rehearsal campaign (G9) read as "CU-15 left a trail".
+//       The total is still reported, as information, not as an assertion. A
+//       read that fails stops G10 after its failure line: a gate may say "I
+//       could not read this" and may never say anything about what it did not
+//       read. The verdict itself is ./cu15.mjs, pure and unit-tested.
 //   G11 both apps serve origin/main and the chassis /health is 200
 //
 // Contracts the gate reads (an implementation that prints something else fails):
@@ -70,9 +75,13 @@
 //   events (whatsapp|chassis) lead.consent_revoked {lead_id, via}
 //   events                    campana.completada {campana_id, informe}
 //   campanas.nombre           CU-15 IS the row whose nombre contains 'CU-15' (lang-sweep: allow)
-//                             (case-insensitive) — the gate's only handle on
-//                             the consent campaign, so whoever creates it must
-//                             name it that way or G10 will not see it
+//                             (case-insensitive), and EXACTLY ONE row may
+//                             carry that marker — it is the gate's only handle
+//                             on the consent campaign, so whoever creates it
+//                             must name it that way, and whoever names a
+//                             rehearsal 'Ensayo CU-15' or a second attempt
+//                             'CU-15 v2' has taken the handle away: G10 then
+//                             refuses to pick one rather than guess
 //   envios.campana            the campaign a send belongs to; a campaign with
 //                             no envios row has sent nothing, whatever its estado
 //   twilio-status signature   X-Twilio-Signature over `${CHASSIS_URL}/twilio-status`
@@ -85,6 +94,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { APPS, ROOT, check, deployedEquals, fail, fetchStatus, mask, one, originMain, pass, pocketbase, selected, sql, summary, withWhatsappEnv } from './lib.mjs';
+import { cu15Verdict, findCu15 } from './cu15.mjs';
 
 const argv = process.argv.slice(2);
 const CHASSIS = 'https://api.brotea.dev';
@@ -324,36 +334,36 @@ if (pb && selected(argv, 'G9')) {
     check('G9', Boolean(job) && done.length >= 1 && Number(ev) >= 1, `${done.length} campaign(s) completada with a report and ${ev} campana.completada event(s); jobs/campanas.mjs on origin/main`, `jobs/campanas.mjs ${job ? 'present' : 'missing'}; ${rows.length} campanas row(s), ${done.length} completada with a report, ${ev} report event(s)`);
   }
 }
-// CU-15 is identified by its name and nothing else: the row carries no flag the
-// gate could read, so the contract is the literal marker 'CU-15' in `nombre`,
-// case-insensitive and nothing looser — 'CU15' is a different name.
-const CU15 = /cu-15/i;
-// A campaign in one of these has claimed to be sending; the others (borrador,
-// cancelada) never claimed anything, so silence from them is not a failure.
-const SENDING = new Set(['programada', 'en_curso', 'pausada', 'completada']);
+// The CU-15 verdict is a pure function in ./cu15.mjs: it takes the row, the
+// number of campana.* events naming it and the number of envios rows that name
+// it as their campana, and returns one of pass/fail/note. Keeping it out of
+// this file is what makes every branch testable — including the ones nobody
+// may create on production PocketBase to see them.
 if (pb && selected(argv, 'G10')) {
   const total = one("select count(*) from events where event_type like 'campana.%'");
-  let rows = [];
+  let rows = null;   // null means NOT READ; [] would mean read and empty, and the two must never be confused
   try { rows = await pb.list('campanas', '', 200); } catch (e) { fail('G10', `campanas not readable: ${e.message}`); }
-  const cu15 = rows.find((c) => CU15.test(String(c.nombre ?? '')));
-  // Information, not an assertion: the rehearsal campaign's trail stays visible
-  // without being counted as evidence about CU-15.
-  note('G10', `${total} campana.* event(s) in total across every campaign (${rows.length} campanas row(s)) — this line asserts nothing about CU-15`);
-  if (!cu15) note('G10', 'delivery 2 not started: no campanas row whose nombre contains CU-15 (the consent campaign does not exist yet)');
-  else {
-    const id = String(cu15.id).replace(/'/g, '');
-    const name = String(cu15.nombre).slice(0, 60);
-    const ev = Number(one(`select count(*) from events where event_type like 'campana.%' and payload->>'campana_id'='${id}'`));
-    let envios = [];
-    try { envios = await pb.list('envios', `campana = "${id}"`, 200); } catch (e) { fail('G10', `envios of ${name} not readable: ${e.message}`); }
-    const sent = envios.length;
-    // The segmento json is READ, never evaluated: running the query that turns
-    // it into recipients is the campaign's job and the owner's decision.
-    const segment = cu15.segmento && typeof cu15.segmento === 'object' && Object.keys(cu15.segmento).length ? `segmento set (${Object.keys(cu15.segmento).length} criterion/criteria, not evaluated here)` : 'no segmento set';
-    if (ev >= 1 && sent >= 1) pass('G10', `CU-15 "${name}" (${id}, estado ${cu15.estado}) has sent: ${sent} envios row(s) and ${ev} campana.* event(s) naming it`);
-    else if (cu15.estado === 'borrador') note('G10', `CU-15 "${name}" (${id}) is armed and unrun: estado borrador, ${sent} envios row(s), ${ev} campana.* event(s), ${segment} — it waits for the owner's yes in Telegram topic 331 and the gate never asks for it`);
-    else if (SENDING.has(cu15.estado)) fail('G10', `CU-15 "${name}" (${id}) says estado ${cu15.estado} but left no trail: ${sent} envios row(s), ${ev} campana.* event(s) naming it`);
-    else note('G10', `CU-15 "${name}" (${id}) is estado ${cu15.estado} with no send (${sent} envios row(s), ${ev} campana.* event(s)) — nothing to assert`);
+  // A gate may say "I could not read this". It may never go on to say
+  // something about what it did not read: the old shape fell through to
+  // rows = [] and reported a network blip, in words, as "the campaign was
+  // never created".
+  if (rows) {
+    // Information, not an assertion: the rehearsal campaign's trail stays
+    // visible without being counted as evidence about CU-15.
+    note('G10', `${total} campana.* event(s) in total across every campaign (${rows.length} campanas row(s)) — this line asserts nothing about CU-15`);
+    const { row: cu15, matches } = findCu15(rows);
+    if (matches.length > 1) fail('G10', `${matches.length} campanas rows match the CU-15 marker (${matches.map((c) => c.id).join(', ')}) — the identifier is only as good as its uniqueness, so the gate refuses to pick one`);
+    else if (!cu15) note('G10', 'delivery 2 not started: no campanas row whose nombre contains CU-15 (the consent campaign does not exist yet)');
+    else {
+      const id = String(cu15.id).replace(/'/g, '');
+      const ev = Number(one(`select count(*) from events where event_type like 'campana.%' and payload->>'campana_id'='${id}'`));
+      let envios = null;
+      try { envios = await pb.list('envios', `campana = "${id}"`, 200); } catch (e) { fail('G10', `envios of CU-15 (${id}) not readable: ${e.message}`); }
+      if (envios) {
+        const { level, message } = cu15Verdict(cu15, { events: ev, sent: envios.length });
+        ({ pass, fail, note })[level]('G10', message);
+      }
+    }
   }
 }
 
