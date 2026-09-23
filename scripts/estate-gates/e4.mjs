@@ -54,7 +54,11 @@ const sh = (cmd, args, opts = {}) => {
 const latest = (type, keys) => sql(`select ${keys.map((k) => `coalesce(payload->>'${k}', '')`).join(', ')}, created_at, id
   from events where actor='whatsapp' and event_type='${type}' and payload->>'via'='whatsapp' order by id desc limit 1`)[0];
 /** Runs one job from origin/main of the landing repo in --dry-run and returns the run-jobs output. */
+let lastDryRun = 0;
 function dryRun(job) {
+  const wait = Math.max(0, lastDryRun + 8_000 - Date.now());
+  if (wait) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+  lastDryRun = Date.now();
   originMain(SITE.repo);
   mkdirSync(join(FACTORY, 'tmp'), { recursive: true });
   const tmp = mkdtempSync(join(FACTORY, 'tmp', 'estate-e4-'));
@@ -63,7 +67,13 @@ function dryRun(job) {
   try {
     if (existsSync(join(SITE.repo, 'node_modules')) && !existsSync(join(tmp, 'node_modules'))) symlinkSync(join(SITE.repo, 'node_modules'), join(tmp, 'node_modules'));
     if (!existsSync(join(tmp, 'jobs', `${job}.mjs`))) return { ok: false, out: `origin/main has no jobs/${job}.mjs` };
-    return sh('node', [join(ROOT, 'scripts', 'run-jobs.mjs'), '--slug', 'inmobiliaria', '--jobs-dir', join(tmp, 'jobs'), '--dry-run', `--force=${job}`], { cwd: FACTORY });
+    // run-jobs also runs every job that is DUE, not only the forced one, and each
+    // job authenticates as superuser: two dry-runs in a row once tripped
+    // PocketBase's auth rate limit on the matcher while the agenda was fine.
+    // The gate therefore judges the forced job by its own ✓ line, never by the
+    // runner's exit code, and spaces the runs out.
+    const r = sh('node', [join(ROOT, 'scripts', 'run-jobs.mjs'), '--slug', 'inmobiliaria', '--jobs-dir', join(tmp, 'jobs'), '--dry-run', `--force=${job}`], { cwd: FACTORY });
+    return { ok: new RegExp(`✓ inmobiliaria/${job}\\b`).test(r.out), out: r.out };
   } finally {
     sh('git', ['-C', SITE.repo, 'worktree', 'remove', '--force', tmp]);
     rmSync(tmp, { recursive: true, force: true });
