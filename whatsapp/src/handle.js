@@ -28,6 +28,9 @@ const LOCALES = new Set(['es', 'en']);
 // A yes to a request nobody remembers is not consent: the request must be on record.
 const CONSENT_REQUEST_WINDOW_HOURS = 30 * 24;
 const CONSENT_REMINDER_HOURS = 24;
+// A voice note is a message, not a dictation: what goes to the model and into
+// the history is cut here (a long file is still logged with its full size).
+export const TRANSCRIPT_CHARS_MAX = 4000;
 
 export function createHandler({ config, db, agents, notify, transcriber = { enabled: false }, log = console.log, warn = console.warn, pocketBaseFor = createPocketBase, now = () => Date.now() }) {
   // One conversation at a time per phone: two messages typed quickly must be
@@ -125,7 +128,7 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
       await transport.send(phone, text);
     } catch (e) {
       await db.logEvent('whatsapp.reply_failed', { ...ids, error: maskPhones(e.message).slice(0, 500) });
-      log(`reply failed for lead ${ids.lead_id}: ${maskPhones(e.message)}`);
+      log(`reply failed for ${ids.lead_id ? `lead ${ids.lead_id}` : `contact ${ids.contact_id}`}: ${maskPhones(e.message)}`);
       return null;
     }
     return text;
@@ -252,11 +255,8 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
    */
   const hear = async (contact, audio, transport) => {
     const ids = { contact_id: contact.id, project_id: contact.project_id, via: 'whatsapp' };
-    const said = async (key) => {
-      const reply = t(contact.locale, key);
-      await transport.send(contact.phone, reply);
-      return { reply };
-    };
+    // A transport failure here is an event, as everywhere else, never a throw.
+    const said = async (key) => ({ reply: await sendFixed(transport, contact.phone, t(contact.locale, key), ids) });
     if (!transcriber?.enabled) {
       await db.logEvent('whatsapp.audio_unavailable', ids);
       return said('audio_unavailable');
@@ -264,10 +264,13 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
     try {
       if (typeof transport.fetchMedia !== 'function') throw new Error(`the ${transport.name ?? 'current'} transport cannot fetch media`);
       const { bytes, contentType } = await transport.fetchMedia(audio.url);
-      const type = contentType || audio.contentType || '';
-      const { text, seconds } = await transcriber.transcribe({ bytes, contentType: type, language: contact.locale || 'es' });
+      // The form's type is signed by Twilio and is what audioOf trusted; the storage hop's header is the fallback.
+      const type = audio.contentType || contentType || '';
+      const heard = await transcriber.transcribe({ bytes, contentType: type, language: contact.locale || 'es' });
+      const text = String(heard.text ?? '').slice(0, TRANSCRIPT_CHARS_MAX);
       if (!text) throw new Error('empty transcript');
-      await db.logEvent('whatsapp.transcribed', { ...ids, chars: text.length, seconds: seconds ?? null, content_type: type });
+      const truncated = heard.text.length > text.length;
+      await db.logEvent('whatsapp.transcribed', { ...ids, chars: text.length, seconds: heard.seconds ?? null, content_type: type, ...(truncated ? { truncated: true } : {}) });
       return { text };
     } catch (e) {
       await db.logEvent('whatsapp.audio_failed', { ...ids, error: maskPhones(e.message).slice(0, 300), status: e.status ?? null });
@@ -286,7 +289,7 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
     let stored = body;
     if (audio) {
       const heard = await hear(contact, audio, transport);
-      if (heard.reply !== undefined) return heard.reply;
+      if ('reply' in heard) return heard.reply;
       body = [body, heard.text].filter(Boolean).join('\n');
       stored = [stored, `🎤 ${heard.text}`].filter(Boolean).join('\n');
     }

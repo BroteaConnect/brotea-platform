@@ -56,7 +56,9 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
   transcribed through Groq's OpenAI-compatible audio endpoint
   (`whisper-large-v3-turbo`, `language` = the contact's locale) in
   `src/transcribe.js`; the words then walk the normal text path, so the
-  agent answers them and `whatsapp.replied` follows. Events (actor
+  agent answers them and `whatsapp.replied` follows (the transcript is cut
+  at 4000 chars before the model and the history; `truncated: true` on the
+  event when that applied). Events (actor
   `whatsapp`, ids only, never the words): `whatsapp.transcribed`
   `{contact_id, project_id, via, chars, seconds, content_type}`;
   `whatsapp.audio_unavailable` when `GROQ_API_KEY` is unset (the contact

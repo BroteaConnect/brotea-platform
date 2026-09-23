@@ -86,18 +86,32 @@ export function createTwilioTransport({ accountSid, authToken, from }, fetchImpl
     async fetchMedia(url) {
       // The credentials go to Twilio and nowhere else, whatever the form said.
       if (!String(url).startsWith(TWILIO_API_ORIGIN)) throw new Error('Twilio media: not a Twilio URL');
+      const discard = (r) => r?.body?.cancel?.()?.catch?.(() => {});
       const first = await fetchImpl(url, { headers: { Authorization: auth }, redirect: 'manual', signal: AbortSignal.timeout(20_000) });
       let res = first;
       if (first.status >= 300 && first.status < 400) {
         const location = first.headers.get('location');
         if (!location) throw new Error(`Twilio media ${first.status}: redirect without a location`);
-        res = await fetchImpl(location, { redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+        const next = new URL(location, url);
+        if (next.protocol !== 'https:') throw new Error('Twilio media: redirect is not https');
+        await discard(first);
+        res = await fetchImpl(next.href, { redirect: 'manual', signal: AbortSignal.timeout(20_000) });
       }
-      if (!res.ok) throw new Error(`Twilio media ${res.status}: download failed`);
+      if (!res.ok) { await discard(res); throw new Error(`Twilio media ${res.status}: download failed`); }
       const declared = Number(res.headers.get('content-length') || 0);
-      if (declared > MEDIA_BYTES_MAX) throw new Error(`Twilio media: ${declared} bytes is over the ${MEDIA_BYTES_MAX} cap`);
-      const bytes = Buffer.from(await res.arrayBuffer());
-      if (bytes.length > MEDIA_BYTES_MAX) throw new Error(`Twilio media: ${bytes.length} bytes is over the ${MEDIA_BYTES_MAX} cap`);
+      if (declared > MEDIA_BYTES_MAX) { await discard(res); throw new Error(`Twilio media: ${declared} bytes is over the ${MEDIA_BYTES_MAX} cap`); }
+      // Counted as it streams: a body with no declared length is cut at the
+      // cap, not buffered first. Leaving the loop cancels the stream (the
+      // iterator holds the lock, so cancelling it by hand would throw).
+      const chunks = [];
+      let n = 0; let over = false;
+      for await (const c of res.body) {
+        n += c.length;
+        if (n > MEDIA_BYTES_MAX) { over = true; break; }
+        chunks.push(c);
+      }
+      if (over) throw new Error(`Twilio media: over the ${MEDIA_BYTES_MAX} cap`);
+      const bytes = Buffer.concat(chunks);
       const contentType = res.headers.get('content-type') || first.headers.get('content-type') || '';
       return { bytes, contentType };
     },

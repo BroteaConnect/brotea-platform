@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHandler } from './handle.js';
+import { createHandler, TRANSCRIPT_CHARS_MAX } from './handle.js';
 
 const contact = { id: 7, phone: '+34600000000', display_name: 'Ana', role: 'manager', locale: 'es', project_id: 14, project_slug: 'inmobiliaria', project_name: 'Inmobiliaria' };
 
@@ -155,6 +155,41 @@ test('a download or transcription failure is said in one line and logged without
   assert.match(db.events.at(-1).p.error, /empty transcript/);
   assert.equal(called, 0);
   assert.equal(db.messages.length, 0);
+});
+
+test('a long transcript is cut before the model and the history, and the event says so', async () => {
+  const db = fakeDb(); const tr = audioTransport();
+  const transcriber = fakeTranscriber('x'.repeat(TRANSCRIPT_CHARS_MAX + 500));
+  let got;
+  const h = createHandler({ config, db, pocketBaseFor, agents: { reply: async (c, text) => { got = text; return 'ok'; } }, transcriber, log: () => {} });
+  await h.handle({ from: contact.phone, text: '', media: [voice] }, tr);
+  assert.equal(got.length, TRANSCRIPT_CHARS_MAX);
+  assert.equal(db.messages[0].content, `🎤 ${'x'.repeat(TRANSCRIPT_CHARS_MAX)}`);
+  assert.equal(db.events[0].t, 'whatsapp.transcribed');
+  assert.equal(db.events[0].p.chars, TRANSCRIPT_CHARS_MAX);
+  assert.equal(db.events[0].p.truncated, true);
+  // A short one is not marked at all.
+  const db2 = fakeDb();
+  const h2 = createHandler({ config, db: db2, pocketBaseFor, agents: { reply: async () => 'ok' }, transcriber: fakeTranscriber('corto'), log: () => {} });
+  await h2.handle({ from: contact.phone, text: '', media: [voice] }, tr);
+  assert.equal('truncated' in db2.events[0].p, false);
+});
+
+test('the form\'s signed content type wins over the storage header, and a failed fixed reply is an event, not a throw', async () => {
+  const db = fakeDb(); const transcriber = fakeTranscriber();
+  const tr = audioTransport();
+  tr.fetchMedia = async () => ({ bytes: Buffer.from('OggS'), contentType: 'application/octet-stream' });
+  const h = createHandler({ config, db, pocketBaseFor, agents: { reply: async () => 'ok' }, transcriber, log: () => {} });
+  await h.handle({ from: contact.phone, text: '', media: [voice] }, tr);
+  assert.equal(transcriber.calls[0].contentType, 'audio/ogg');
+  assert.equal(db.events[0].p.content_type, 'audio/ogg');
+
+  const mute = { send: async () => { throw new Error('Twilio 400: +34600000000 is unreachable'); } };
+  const h2 = createHandler({ config, db, pocketBaseFor, agents: { reply: async () => 'ok' }, log: () => {} });
+  assert.equal(await h2.handle({ from: contact.phone, text: '', media: [voice] }, mute), null);
+  assert.deepEqual(db.events.slice(-2).map((e) => e.t), ['whatsapp.audio_unavailable', 'whatsapp.reply_failed']);
+  assert.doesNotMatch(db.events.at(-1).p.error, /600000000/);
+  assert.equal(db.events.at(-1).p.contact_id, 7);
 });
 
 test('a transport with no media download (the console) fails the audio turn softly', async () => {
