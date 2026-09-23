@@ -3,6 +3,8 @@
   "error": "I can't answer right now. Please try again in a moment.",
   "empty": "I didn't get that message. Could you repeat it?",
   "media_only": "I only read text for now. Tell me in a message what you need.",
+  "audio_unavailable": "I can't listen to voice notes yet; write me the message and I'll take care of it.",
+  "audio_failed": "I couldn't make out the voice note; could you write it to me?",
   "visit_confirmation": "Hi {nombre}, your visit to {propiedad} is confirmed for {fecha} at {hora}. If you need to change it, reply to this message.",
   "visit_confirmation_subject": "Visit confirmation",
   "visit_property_fallback": "the property",

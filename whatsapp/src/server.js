@@ -7,13 +7,14 @@ import { loadConfig } from './config.js';
 import { createDb } from './db.js';
 import { createAgent } from './agent.js';
 import { createHandler } from './handle.js';
+import { createTranscriber } from './transcribe.js';
 import { telegramNotify } from './tools.js';
 import { createTwilioTransport, parseInbound, validSignature } from './transports/twilio.js';
 
 const WEBHOOK_PATH = '/whatsapp/twilio';
 
-export function buildApp(config, { db, agents, transport, log = console.log }) {
-  const handler = createHandler({ config, db, agents, notify: telegramNotify, log });
+export function buildApp(config, { db, agents, transport, transcriber, log = console.log }) {
+  const handler = createHandler({ config, db, agents, notify: telegramNotify, transcriber, log });
   return async (req, res) => {
     if (req.method === 'GET' && req.url === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -49,9 +50,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const db = createDb(config.databaseUrl);
   const agents = createAgentRouter(config, db);
   const transport = createTwilioTransport(config.twilio);
-  const app = buildApp(config, { db, agents, transport });
+  const transcriber = createTranscriber({ apiKey: config.groqApiKey });
+  const app = buildApp(config, { db, agents, transport, transcriber });
   createServer((req, res) => app(req, res).catch((e) => { console.error(e); res.writeHead(500); res.end(); }))
-    .listen(config.port, config.listenHost, () => console.log(`brotea-whatsapp listening on ${config.listenHost}:${config.port}${WEBHOOK_PATH}`));
+    .listen(config.port, config.listenHost, () => console.log(`brotea-whatsapp listening on ${config.listenHost}:${config.port}${WEBHOOK_PATH}; voice notes ${transcriber.enabled ? 'on' : 'off (no GROQ_API_KEY)'}`));
 }
 
 /** One Anthropic client for the process; the PocketBase client arrives with the contact. */

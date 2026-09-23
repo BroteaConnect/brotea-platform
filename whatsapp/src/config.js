@@ -42,5 +42,8 @@ export function loadConfig(env = process.env) {
     // one project that has WhatsApp contacts, if there is exactly one;
     // otherwise strangers are dropped as before.
     inboundProject: env.WHATSAPP_INBOUND_PROJECT || null,
+    // Voice notes are transcribed through Groq when this is set. Optional:
+    // without it an audio inbound gets a fixed "not yet" answer, never a crash.
+    groqApiKey: env.GROQ_API_KEY || null,
   };
 }
