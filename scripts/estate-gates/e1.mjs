@@ -108,10 +108,15 @@ const MODEL = {
 };
 const NEW_COLLECTIONS = ['visitas', 'plantillas', 'campanas', 'envios'];
 const RULES = ['list', 'view', 'create', 'update', 'delete'];
-// `users` on production today. E1 must not move any of these: opening list/view
-// to colleagues is E4's own commit (analysis, question 1), and create/update/
-// delete null is what keeps self-signup closed.
-const USERS_RULES = { list: 'id = @request.auth.id', view: 'id = @request.auth.id', create: null, update: null, delete: null };
+// `users` rules. E1 left them as production carried them (list/view = self);
+// E4 opened list/view to every signed-in colleague for the CRM's agent picker
+// (its own commit, 2026-09-23), so either value is the model — but create/
+// update/delete stay null, which is what keeps self-signup closed.
+const USERS_RULES = {
+  list: ['id = @request.auth.id', '@request.auth.id != ""'],
+  view: ['id = @request.auth.id', '@request.auth.id != ""'],
+  create: [null], update: [null], delete: [null],
+};
 
 // What the CRM's api.ts must name for the UI to be able to see the model.
 // Fields are checked INSIDE the interface that owns them, not anywhere in the
@@ -308,11 +313,11 @@ if (schema && selected(argv, 'G1')) {
     "envios.delete compiles to null (nobody — delivery evidence is not erasable from the browser)",
     envios ? `envios.delete compiles to ${showRule(envios.rules.delete)}, wanted null (nobody)` : 'envios is not declared');
 
-  // `users` untouched: its rules on origin/main are what production carries.
+  // `users`: list/view are self (E1) or signed-in (E4); create/update/delete stay null.
   const users = declared.users;
-  const moved = users ? RULES.filter((r) => users.rules[r] !== USERS_RULES[r]).map((r) => `${r}: ${showRule(users.rules[r])} vs ${showRule(USERS_RULES[r])} today`) : [];
+  const moved = users ? RULES.filter((r) => !USERS_RULES[r].includes(users.rules[r])).map((r) => `${r}: ${showRule(users.rules[r])} vs ${USERS_RULES[r].map(showRule).join(' or ')}`) : [];
   check('G1', !!users && moved.length === 0,
-    'users is untouched: list/view `id = @request.auth.id`, create/update/delete null on origin/main',
+    `users rules on origin/main: list/view ${users ? showRule(users.rules.list) : '?'}, create/update/delete null (self-signup closed)`,
     users ? `users rules moved on origin/main: ${moved.join(' | ')}` : 'users is not declared');
 }
 
