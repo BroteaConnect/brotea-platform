@@ -128,6 +128,38 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
 - **Feature requests** insert a `features` row with status `proposed`, the
   same as a Telegram proposal, so the orchestrator analyses and ships it, and
   the project's Telegram topic is told who asked.
+- **Feature progress returns to the chat that asked**: a feature a contact
+  requested here (`feature.proposed`, actor and `via` whatsapp, created on or
+  after `FEATURE_PROGRESS_SINCE`) is followed until it ships. Its status maps
+  to a stage: `analyzing`, `approved`, `implementing`, `in_review` →
+  `started`; `deployed` → `live`; `rejected` → `rejected`; `proposed` and
+  `awaiting_approval` are not news. Each stage is told once per contact and
+  channel; statuses that change between two checks collapse, because a check
+  only sees the current one. `src/progress.js` runs every
+  `FEATURE_PROGRESS_POLL_MS` (60 s) inside the service, in the contact's
+  phone queue so it never lands in the middle of a turn, and again right
+  after each reply. Inside the contact's 24-hour window (their last Twilio
+  inbound, less than 23.5 h ago) they get `feature_progress_<stage>` in their
+  language, saved to their history. The `live` notice links the CRM (or the
+  site) and falls back to `feature_progress_live_nourl`. It never links the
+  PR, because the repositories are private. Outside the window, or when Twilio
+  answers 63016, Twilio is not called (again). Instead the project's Telegram topic gets one
+  Spanish line for that stage (feature, title, status, PR and app links, who
+  asked by name and never by phone, "se le avisará por WhatsApp en su próximo <!-- lang-sweep: allow -->
+  mensaje"), and the WhatsApp notice waits for the contact's next message.
+  The ledger is `feature.progress_notified` `{feature_id, contact_id,
+  project_id, status, stage, channel, via: 'whatsapp'}`, ids as numbers,
+  `channel` one of `whatsapp`, `telegram` or `printed` (the console
+  transport; the E6 gate G4 does not count it). Nothing else is a channel.
+  A failure is `feature.progress_notice_failed` `{feature_id, contact_id,
+  project_id, status, stage, channel, code}`. `code` is Twilio's number or
+  `send_failed` for WhatsApp, and `not_configured`, `no_topic`, `timeout`,
+  `exit_<n>` or `spawn_error` for Telegram. It is written once per feature,
+  stage and channel per process, it leaves no ledger row, and it is retried on
+  the next check. Known limits: a feature that stalls stays `started` (there
+  is no "still working on it"), and delivery is at least once: a send whose
+  ledger row fails to write goes out again on the next check. The console
+  prints what is owed after each reply but never runs the poller.
 - **Same rules as the digest**: "unattended" means what
   `projects/inmobiliaria/jobs/lib.mjs` means (48 h, `nutriendo` and `vendido`
   excluded, no date = most urgent), so the agent and the 09:00 agenda never
@@ -174,7 +206,7 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
 | `create_visit` | yes | a `visitas` row (`pendiente`) at a Madrid wall time, with the linked CRM user (else the lead's owner) as `agente`; the same lead at the same time returns the existing row; sends nothing |
 | `confirm_visit` | yes | sends the lead its confirmation from the agency's number in the lead's language (only to an unmistakable E.164 number), logs an outbound `actividades` row (`registrado` before the send, `enviado` or `error` after), marks the visit `confirmada`; refuses in the turn that booked the visit, from the console, and the same body twice within an hour. With the chassis, the send is `POST /send-whatsapp` with the `visita.confirmacion` template and `{nombre, propiedad, fecha, hora}` on that activity, so outside the 24-hour window the approved template goes out (not yet approved: `send_failed`, the visit stays `pendiente`); without it, free text through Twilio, which 63016s outside the window |
 | `send_template` | yes | sends a lead one of the agency's templates by key (`plantillas.clave`, `^[a-z0-9_.]+$`) with named variables through the chassis, which writes the activity and the `envios` row; refuses without the chassis (`no_chassis`), from the console (`no_transport`) and the same key to the same lead inside the hour (`recently_sent`, read from `envios`); returns the chassis's body (`envio_id`, `mensaje_id`, `via`); a chassis that does not answer is `send_unknown`, not a failure | <!-- lang-sweep: allow -->
-| `request_feature` | yes | a `features` row + a note to the project's topic |
+| `request_feature` | yes | a `features` row + a note to the project's topic; the contact then hears when it starts, goes live or is rejected |
 
 ## Run
 
@@ -203,6 +235,8 @@ console):
 | `WHATSAPP_INBOUND_PROJECT` | slug of the project an unknown sender becomes a lead of; unset, the one project with contacts when there is exactly one, else strangers are dropped |
 | `GROQ_API_KEY` | optional; turns voice notes into text through Groq. Unset, an audio inbound gets the fixed "I can't listen to voice notes yet" line and a `whatsapp.audio_unavailable` event, never a crash |
 | `CHASSIS_URL` | optional, with `OUTBOUND_SECRET`: the project's chassis (requirements-api), e.g. `https://api.brotea.dev`; `confirm_visit` and `send_template` post to its `/send-whatsapp`. Either one unset: no chassis, and the boot line says `chassis off` |
+| `FEATURE_PROGRESS_SINCE` | ISO date; only WhatsApp feature requests from then on are followed (default `2026-09-24T00:00:00Z`, the day it shipped, so a first boot sends no burst of old news) |
+| `FEATURE_PROGRESS_POLL_MS` | how often feature progress is checked, default `60000`, at least `1000` |
 | `OUTBOUND_SECRET` | the chassis's outbound secret (the same value its `OUTBOUND_SECRET` holds); it travels only in the query string of that request |
 
 PocketBase credentials come from `~/.config/brotea/pb-<slug>.env`, the same
@@ -248,7 +282,8 @@ inside the proxy that name is the host's docker0 address (10.0.0.1), so the
 service runs with `LISTEN_HOST=10.0.0.1`. `*.brotea.dev` already points at
 the box, and the certificate is issued by the proxy's `letsencrypt` resolver.
 
-The boot line reports what is on: `voice notes on|off`, `chassis on|off`.
+The boot line reports what is on: `voice notes on|off`, `chassis on|off`,
+`feature progress on (every 60s since 2026-09-24)`.
 
 Persistent: `brotea-whatsapp.service`, env from `/etc/brotea/whatsapp.env`,
 logs via `journalctl -u brotea-whatsapp`. Do NOT put tokens or any credentials
