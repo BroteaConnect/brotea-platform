@@ -20,7 +20,8 @@
 //       consent request was logged for it
 //   G4  an audio inbound produced a text turn: the latest whatsapp.transcribed
 //       event carries a non-empty transcript and a whatsapp.replied event
-//       follows it for the same contact
+//       follows it for the same contact — or "not runnable" by name while
+//       GROQ_API_KEY is missing from the service env
 //   G5  one WhatsApp contact per agent (≥ 1 active `agent` contact for the
 //       project) and `asignado` set on the latest lead the web form created
 //       since the phase opened, resolving to a users row
@@ -40,7 +41,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { APPS, FACTORY, ROOT, check, fail, mask, one, originMain, pass, pocketbase, selected, sql, summary } from './lib.mjs';
+import { APPS, FACTORY, ROOT, check, fail, mask, one, originMain, pass, pocketbase, selected, sql, summary, withWhatsappEnv } from './lib.mjs';
 
 const argv = process.argv.slice(2);
 const SITE = APPS.landing;
@@ -144,13 +145,22 @@ if (pb && selected(argv, 'G3')) {
 }
 
 // -- G4: an audio inbound became a text turn ------------------------------------------------
+// Transcription runs through Groq behind GROQ_API_KEY in the service env
+// (coordinator decision, 2026-09-23). Without the key the service answers
+// that voice notes are not available yet, and this gate says so by name — a
+// NOTE, not a PASS: the plan allows "not runnable" only when it is named.
 if (selected(argv, 'G4')) {
+  const key = withWhatsappEnv("console.log(process.env.GROQ_API_KEY ? 'present' : 'missing')");
+  if (!key.ok) fail('G4', `not verifiable: the service env is not readable (${key.out})`);
+  else if (key.out !== 'present') console.log('NOTE  [G4] an audio inbound produced a text turn: not runnable — GROQ_API_KEY missing in the service env (recorded by name; a person adds the key and restarts brotea-whatsapp)');
+  else {
   const ev = sql(`select coalesce(payload->>'contact_id',''), coalesce(payload->>'chars','0'), created_at, id
     from events where actor='whatsapp' and event_type='whatsapp.transcribed' order by id desc limit 1`)[0];
   if (!ev) fail('G4', 'no whatsapp.transcribed event (an audio inbound)');
   else {
     const replied = one(`select count(*) from events where actor='whatsapp' and event_type='whatsapp.replied' and payload->>'contact_id'='${ev[0]}' and id > ${ev[3]}`);
     check('G4', Number(ev[1]) > 0 && Number(replied) >= 1, `audio transcribed to ${ev[1]} chars and answered (${ev[2]})`, `transcribed ${ev[1]} chars, ${replied} reply after it for the same contact`);
+  }
   }
 }
 
