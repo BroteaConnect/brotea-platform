@@ -60,7 +60,7 @@ export const telegramFailure = (e) => {
 /** Twilio's five-digit error code when the message carries one, else null. */
 const twilioCode = (e) => (/\b(\d{5})\b/.exec(String(e?.message ?? e)) || [])[1] ?? null;
 
-export function createHandler({ config, db, agents, notify, transcriber = { enabled: false }, log = console.log, warn = console.warn, pocketBaseFor = createPocketBase, now = () => Date.now() }) {
+export function createHandler({ config, db, agents, notify, transcriber = { enabled: false }, progress = null, log = console.log, warn = console.warn, pocketBaseFor = createPocketBase, now = () => Date.now() }) {
   // One conversation at a time per phone: two messages typed quickly must be
   // answered in order, and the second must see the first in the history.
   const queues = new Map();
@@ -504,7 +504,27 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
     await db.logEvent('whatsapp.replied', {
       contact_id: contact.id, project_id: contact.project_id, chars_in: body.length, chars_out: reply.length,
     });
+    // The contact's message has just opened their 24-hour window: any
+    // feature news waiting for them goes out now, after the reply, so the
+    // history reads in the order they saw it. Never at the turn's expense.
+    if (progress) {
+      try {
+        await progress.deliverFor(contact, transport);
+      } catch (e) {
+        log(`feature progress for contact ${contact.id} failed: ${maskPhones(e.message)}`);
+      }
+    }
     return reply;
+  };
+
+  /** Run `fn` in this phone's queue: after whatever is in flight for it, before whatever comes next. */
+  const runFor = (phone, fn) => {
+    const key = normalizePhone(phone) ?? '?';
+    const prev = queues.get(key) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    queues.set(key, next);
+    next.finally(() => { if (queues.get(key) === next) queues.delete(key); }).catch(() => {});
+    return next;
   };
 
   return {
@@ -519,12 +539,12 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
         seen.add(sid);
         if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value);
       }
-      const key = normalizePhone(inbound.from) ?? '?';
-      const prev = queues.get(key) ?? Promise.resolve();
-      const next = prev.catch(() => {}).then(() => handleOne(inbound, transport));
-      queues.set(key, next);
-      next.finally(() => { if (queues.get(key) === next) queues.delete(key); });
-      return next;
+      return runFor(inbound.from, () => handleOne(inbound, transport));
     },
+    /**
+     * Run work for a phone in the same queue as its turns (the feature
+     * progress poller): it never interleaves with a conversation.
+     */
+    runFor,
   };
 }

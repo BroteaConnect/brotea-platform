@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { buildApp } from './server.js';
+import { buildApp, startProgressPoller } from './server.js';
 import { signature } from './transports/twilio.js';
 import { loadConfig } from './config.js';
 
@@ -64,4 +64,31 @@ test('config fails fast and names what is missing', () => {
   assert.equal(c.port, 8790);
   assert.equal(c.listenHost, '127.0.0.1');
   assert.equal(loadConfig({ DATABASE_URL: 'x', WHATSAPP_PROVIDER: 'console', LISTEN_HOST: '10.0.0.1' }).listenHost, '10.0.0.1');
+});
+
+test('building the app starts no timer, and the handler exposes its per-phone queue', () => {
+  const app = buildApp(config, { db: {}, agents: { reply: async () => 'x' }, transport: { send: async () => {} }, log: () => {} });
+  assert.equal(typeof app.handler.runFor, 'function');
+});
+
+test('the progress poller is unref\'d, skips a pass while one is in flight, and logs a failed pass', async () => {
+  let fire; let unref = 0; let cleared = null;
+  const timer = { unref: () => { unref++; } };
+  const setTimer = (fn, ms) => { fire = fn; assert.equal(ms, 60_000); return timer; };
+  let release; let passes = 0; const lines = [];
+  const progress = { tick: async (transport, runFor) => { passes++; assert.equal(runFor, queue); await new Promise((r) => { release = r; }); throw new Error('db down'); } };
+  const queue = () => {};
+  const poller = startProgressPoller({ progress, transport: {}, runFor: queue, everyMs: 60_000, log: (l) => lines.push(l), setTimer, clearTimer: (t) => { cleared = t; } });
+  assert.equal(unref, 1);
+  const first = fire();
+  await fire();
+  assert.equal(passes, 1);
+  release();
+  await first;
+  assert.deepEqual(lines, ['feature progress pass failed: db down']);
+  fire();
+  assert.equal(passes, 2);
+  release();
+  poller.stop();
+  assert.equal(cleared, timer);
 });

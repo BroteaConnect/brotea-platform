@@ -11,6 +11,7 @@ import { createHandler } from './handle.js';
 import { createAgentRouter } from './server.js';
 import { createConsoleTransport } from './transports/console.js';
 import { telegramNotify } from './tools.js';
+import { createProgress } from './progress.js';
 
 const phone = process.argv[2];
 const profileName = process.argv[3] ?? null;
@@ -18,7 +19,10 @@ if (!phone) { console.error('usage: node src/console.js <phone in E.164> [displa
 
 const config = loadConfig({ ...process.env, WHATSAPP_PROVIDER: 'console' });
 const db = createDb(config.databaseUrl);
-const handler = createHandler({ config, db, agents: createAgentRouter(config, db), notify: telegramNotify });
+// Feature news owed to this contact is printed after each reply (ledger
+// channel `printed`, which no gate counts); the poller never runs here.
+const progress = createProgress({ db, notify: telegramNotify, since: config.featureProgress.since });
+const handler = createHandler({ config, db, agents: createAgentRouter(config, db), notify: telegramNotify, progress });
 const transport = createConsoleTransport();
 
 const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: `${phone}> ` });

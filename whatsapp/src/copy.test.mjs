@@ -30,3 +30,18 @@ test('the rest of the consent copy exists in both languages and the revocation i
 test('a person\'s text is escaped before it becomes Telegram HTML', () => {
   assert.equal(escapeHtml('<b>&'), '&lt;b&gt;&amp;');
 });
+
+test('es and en carry the same keys and the same placeholders, feature progress included', async () => {
+  const { readFileSync } = await import('node:fs');
+  const load = (code) => JSON.parse(readFileSync(new URL(`./locales/${code}.json`, import.meta.url), 'utf8'));
+  const es = load('es'); const en = load('en');
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(es).sort());
+  const holes = (s) => (s.match(/\{\w+\}/g) ?? []).sort();
+  for (const key of Object.keys(es)) assert.deepEqual(holes(en[key]), holes(es[key]), key);
+  for (const key of ['feature_progress_started', 'feature_progress_live', 'feature_progress_live_nourl', 'feature_progress_rejected']) {
+    assert.ok(es[key] && en[key], key);
+    assert.match(es[key], /#\{id\}/);
+  }
+  assert.match(es.feature_progress_live, /\{url\}/);
+  assert.doesNotMatch(es.feature_progress_live_nourl, /\{url\}/);
+});

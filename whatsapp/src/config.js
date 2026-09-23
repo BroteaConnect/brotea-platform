@@ -3,6 +3,9 @@
 const required = ['DATABASE_URL'];
 
 const PROVIDERS = new Set(['twilio', 'console']);
+// The day feature progress was built: no WhatsApp request before it is
+// followed (there are none), and a rehearsal requested that day is.
+const DEFAULT_PROGRESS_SINCE = '2026-09-23T00:00:00Z';
 
 export function loadConfig(env = process.env) {
   const missing = required.filter((k) => !env[k]);
@@ -16,6 +19,10 @@ export function loadConfig(env = process.env) {
     }
   }
   if (missing.length) throw new Error(`Missing env: ${missing.join(', ')}`);
+  const progressSince = env.FEATURE_PROGRESS_SINCE || DEFAULT_PROGRESS_SINCE;
+  if (!Number.isFinite(Date.parse(progressSince))) throw new Error(`FEATURE_PROGRESS_SINCE must be an ISO date, got "${progressSince}"`);
+  const progressPollMs = Number(env.FEATURE_PROGRESS_POLL_MS || 60_000);
+  if (!Number.isInteger(progressPollMs) || progressPollMs < 1000) throw new Error(`FEATURE_PROGRESS_POLL_MS must be an integer of at least 1000, got "${env.FEATURE_PROGRESS_POLL_MS}"`);
   return {
     databaseUrl: env.DATABASE_URL,
     provider,
@@ -53,5 +60,9 @@ export function loadConfig(env = process.env) {
     chassis: env.CHASSIS_URL && env.OUTBOUND_SECRET
       ? { url: env.CHASSIS_URL.replace(/\/+$/, ''), secret: env.OUTBOUND_SECRET }
       : null,
+    // Feature progress goes back to the contact who asked for the feature.
+    // Only requests made from `since` on are followed, so the first boot does
+    // not send a burst of notices about old features.
+    featureProgress: { since: new Date(progressSince).toISOString(), pollMs: progressPollMs },
   };
 }
