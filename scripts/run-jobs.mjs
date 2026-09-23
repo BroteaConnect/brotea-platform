@@ -47,6 +47,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { alertFor } from './lib/job-alerts.mjs';
+import { isJobFile } from './lib/job-files.mjs';
 import { configPath, readEnvFile } from './lib/project-env.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
@@ -260,7 +261,7 @@ const discover = () => {
     if (!onlySlug) throw new Error('--jobs-dir requires --slug');
     const dir = resolve(jobsDir); // import() needs an absolute path for file://
     return readdirSync(dir).sort()
-      .filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && f !== 'lib.mjs')
+      .filter(isJobFile)
       .map((file) => ({ slug: onlySlug, file, path: join(dir, file) }));
   }
   const found = [];
@@ -270,7 +271,7 @@ const discover = () => {
   const rootJobs = join(ROOT, 'jobs');
   if (existsSync(rootJobs) && (!onlySlug || onlySlug === PLATFORM)) {
     for (const file of readdirSync(rootJobs).sort()) {
-      if (!file.endsWith('.mjs') || file.endsWith('.test.mjs') || file === 'lib.mjs') continue;
+      if (!isJobFile(file)) continue;
       found.push({ slug: PLATFORM, file, path: join(rootJobs, file) });
     }
   }
@@ -279,7 +280,7 @@ const discover = () => {
     if (!existsSync(dir)) continue;
     if (onlySlug && slug !== onlySlug) continue;
     for (const file of readdirSync(dir).sort()) {
-      if (!file.endsWith('.mjs') || file.endsWith('.test.mjs') || file === 'lib.mjs') continue;
+      if (!isJobFile(file)) continue;
       found.push({ slug, file, path: join(dir, file) });
     }
   }
