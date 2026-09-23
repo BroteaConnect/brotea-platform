@@ -149,7 +149,7 @@ export function buildTools(ctx) {
 
   const addLeadNote = betaZodTool({
     name: 'add_lead_note',
-    description: 'Write a note on a lead. Only after the manager confirmed the exact text.',
+    description: 'Write a note on a lead. Only after the caller confirmed the exact text.',
     inputSchema: z.object({
       lead_id: z.string().min(1),
       note: z.string().min(1).max(2000),
@@ -163,7 +163,7 @@ export function buildTools(ctx) {
 
   const logContact = betaZodTool({
     name: 'log_contact',
-    description: 'Record that the manager contacted a lead (call, email, WhatsApp or visit). Updates the lead\'s last-contact clock. Only after the manager confirmed.',
+    description: 'Record that the caller contacted a lead (call, email, WhatsApp or visit). Updates the lead\'s last-contact clock. Only after the caller confirmed.',
     inputSchema: z.object({
       lead_id: z.string().min(1),
       kind: z.enum(CONTACT_KINDS),
@@ -182,7 +182,7 @@ export function buildTools(ctx) {
 
   const setLeadStage = betaZodTool({
     name: 'set_lead_stage',
-    description: 'Move a lead to another stage of the pipeline. Only after the manager confirmed.',
+    description: 'Move a lead to another stage of the pipeline. Only after the caller confirmed.',
     inputSchema: z.object({ lead_id: z.string().min(1), stage: z.enum(STAGES) }),
     run: async ({ lead_id, stage }) => {
       const before = await pb.getOne('leads', lead_id);
@@ -194,10 +194,10 @@ export function buildTools(ctx) {
 
   const requestFeature = betaZodTool({
     name: 'request_feature',
-    description: 'Ask the Brotea factory for a change or a new capability in the CRM or the public site. Registers the request; the team sees it and the factory builds it. Only after the manager confirmed the wording.',
+    description: 'Ask the Brotea factory for a change or a new capability in the CRM or the public site. Registers the request; the team sees it and the factory builds it. Only after the caller confirmed the wording.',
     inputSchema: z.object({
-      title: z.string().min(5).max(120).describe('One line, in the manager\'s words'),
-      description: z.string().min(10).max(4000).describe('What, for whom and why, in the manager\'s language'),
+      title: z.string().min(5).max(120).describe('One line, in the caller\'s words'),
+      description: z.string().min(10).max(4000).describe('What, for whom and why, in the caller\'s language'),
     }),
     run: async ({ title, description }) => {
       const id = await db.createFeature(contact.project_id, title, description);

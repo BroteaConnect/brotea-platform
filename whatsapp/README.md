@@ -31,7 +31,7 @@ manager ──WhatsApp──▶ Twilio ──POST /whatsapp/twilio──▶ src/
   `WHATSAPP_HISTORY_TURNS` (30) are replayed as context. A restart loses
   nothing.
 - **Writes ask first**: the system prompt makes the agent state a note, a
-  contact, a stage change or a feature request and wait for the manager's
+  contact, a stage change or a feature request and wait for the caller's
   next message before calling the tool. Every write leaves an `events` row
   (actor `whatsapp`): `lead.note_added`, `lead.contact_logged`,
   `lead.stage_changed`, `feature.proposed`.
@@ -100,6 +100,10 @@ values ('+34600000001', 14, 'Luis', 'agent', 'abcdefghijklmno', 'es');
 A user's id is the 15-character `id` of their row in PocketBase admin →
 Collections → `users`, or `pb.collection('users').getFullList()` as a
 superuser.
+
+`schema.sql` is the record of these tables, not the migration: a change to
+them (a column, a constraint) is applied to the live database **before** the
+PR merges, so the running service never selects a column it does not have.
 
 ## Twilio
 
