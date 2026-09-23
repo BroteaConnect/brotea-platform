@@ -1,5 +1,10 @@
 // Data access. The tables this service owns (whatsapp_contacts,
 // whatsapp_messages) live in schema.sql next to the rest of the platform.
+//
+// projects.id is bigint, and pg hands bigint back as a STRING. Every project
+// id this module returns is cast with ::int, so an event payload says
+// "project_id": 14 exactly like the jobs runner does, and a `payload @>` match
+// finds both sides.
 import pg from 'pg';
 
 // `pool` is for tests: anything with pg's query(text, params).
@@ -15,7 +20,7 @@ export function createDb(databaseUrl, { pool = new pg.Pool({ connectionString: d
   /** The contact behind a phone, with the project it is allowed to talk to. */
   const findContact = async (phone) => {
     const { rows } = await pool.query(
-      `SELECT c.id, c.phone, c.display_name, c.role, c.user_id, c.locale, c.project_id,
+      `SELECT c.id, c.phone, c.display_name, c.role, c.user_id, c.locale, c.project_id::int AS project_id,
               p.slug AS project_slug, p.name AS project_name
          FROM whatsapp_contacts c JOIN projects p ON p.id = c.project_id
         WHERE c.phone = $1 AND c.is_active`,
@@ -59,14 +64,14 @@ export function createDb(databaseUrl, { pool = new pg.Pool({ connectionString: d
   };
 
   const projectBySlug = async (slug) => {
-    const { rows } = await pool.query('SELECT id, name, slug FROM projects WHERE slug = $1', [slug]);
+    const { rows } = await pool.query('SELECT id::int AS id, name, slug FROM projects WHERE slug = $1', [slug]);
     return rows[0] ?? null;
   };
 
   /** Every project with WhatsApp contacts, with how many; one row means strangers have an obvious home. */
   const contactsPerProject = async () => {
     const { rows } = await pool.query(
-      `SELECT p.id, p.name, p.slug, count(*)::int AS contacts
+      `SELECT p.id::int AS id, p.name, p.slug, count(*)::int AS contacts
          FROM whatsapp_contacts c JOIN projects p ON p.id = c.project_id
         GROUP BY p.id, p.name, p.slug ORDER BY p.id`,
     );

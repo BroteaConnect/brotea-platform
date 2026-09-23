@@ -28,6 +28,7 @@ import {
   crossRepoClones, conformance, featuresBehind, holesIn, polish,
 } from './metrics/normalize.mjs';
 import { evaluate, failsOn, baseline } from './metrics/budgets.mjs';
+import { strLit } from './lib/sql-literal.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = join(ROOT, 'node_modules', '.bin');
@@ -391,9 +392,11 @@ if (!dryRun) {
     for (const [metric, value] of Object.entries(m)) {
       if (metric.startsWith('_')) continue;
       const note = notes[repo]?.[metric] ?? null;
-      rows.push(`('${repo}','${m._sha ?? ''}','${metric}',`
-        + `${typeof value === 'number' ? value : 'NULL'},`
-        + `${note ? `$n$${String(note).replaceAll('$n$', '')}$n$` : 'NULL'})`);
+      // A note is tool output (knip, jscpd): quoted with strLit, not with a
+      // $n$ strip, which a note holding '$$n$n$' walked straight through.
+      rows.push(`(${strLit(repo)},${strLit(m._sha ?? '')},${strLit(metric)},`
+        + `${Number.isFinite(value) ? value : 'NULL'},`
+        + `${note ? strLit(String(note)) : 'NULL'})`);
     }
   }
   if (rows.length) {

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { eventType, jsonLit } from '../lib/sql-literal.mjs';
+import { eventType, jsonLit, strLit } from '../lib/sql-literal.mjs';
 
 const ATTACKS = [
   '$$j$j$',
@@ -75,5 +75,41 @@ test('Postgres parses each literal back to exactly the original object (read-onl
     const lines = out.split('\n').filter(Boolean);
     assert.equal(lines.length, 1, `expected one row for ${JSON.stringify(s)}, got: ${out}`);
     assert.deepEqual(JSON.parse(lines[0]), o);
+  }
+});
+
+// Postgres refuses both inside text and jsonb, and one bad lead name used to
+// fail the whole events INSERT. They are replaced, never passed through.
+const UNSTORABLE = ['a\u0000b', 'broken \uD83D emoji', 'tail \uDE00', '\u0000\uD800\u0000'];
+
+test('a NUL or half an emoji becomes U+FFFD, in keys and values alike', () => {
+  for (const s of UNSTORABLE) {
+    const text = BODY.exec(jsonLit({ [s]: [s, { s }] }))[1];
+    assert.equal(/\\u0000|\\ud[89a-f][0-9a-f]{2}/i.test(text), false, `not cleaned: ${text}`);
+    const body = JSON.parse(text);
+    assert.ok(JSON.stringify(body).includes('�'), `no replacement char: ${text}`);
+    assert.ok(Object.keys(body)[0].isWellFormed());
+  }
+  // a valid emoji is a surrogate PAIR and is left alone
+  assert.deepEqual(JSON.parse(BODY.exec(jsonLit({ n: 'Zoë 🙂' }))[1]), { n: 'Zoë 🙂' });
+});
+
+test('a text literal doubles its quotes and refuses anything but a string', () => {
+  assert.equal(strLit("it's"), "'it''s'");
+  assert.equal(strLit("x'); select 1; --"), "'x''); select 1; --'");
+  assert.equal(strLit('a\\b'), "'a\\b'");
+  assert.equal(strLit('a\u0000b'), "'a�b'");
+  for (const bad of [null, undefined, 14, {}, ['x']]) assert.throws(() => strLit(bad), TypeError);
+});
+
+test('Postgres stores the unstorable once cleaned, and reads text literals back (read-only)', {
+  skip: process.env.DATABASE_URL ? false : 'no DATABASE_URL (CI)',
+}, () => {
+  for (const s of [...ATTACKS, ...UNSTORABLE]) {
+    const out = execFileSync(DB_SH, ['-Aqt', '-v', 'ON_ERROR_STOP=1', '-c',
+      `SELECT (${jsonLit({ name: s })})->>'name' = ${strLit(s)}`], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    assert.deepEqual(out.split('\n').filter(Boolean), ['t'], `round-trip failed for ${JSON.stringify(s)}: ${out}`);
   }
 });

@@ -35,6 +35,7 @@ export const TRANSCRIPT_CHARS_MAX = 4000;
 // campaign reached them in the last week. Only sends that went out (or were
 // simulated) link: an error or a row still `registrado` never reached anyone.
 export const CAMPAIGN_REPLY_WINDOW_HOURS = 168;
+export const SEEN_MAX = 2000;
 const LIVE_SEND_STATES = ['enviado', 'entregado', 'abierto', 'click'];
 const SIMULATED_SEND_STATE = 'simulado';
 // One notice per lead and campaign per day: a chatty lead is linked on every
@@ -63,6 +64,11 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
   // One conversation at a time per phone: two messages typed quickly must be
   // answered in order, and the second must see the first in the history.
   const queues = new Map();
+  // Twilio redelivers a webhook it thinks failed, with the same MessageSid.
+  // Handled twice, one message would write two PocketBase activities, create a
+  // lead twice or answer twice. The last SEEN_MAX sids are remembered in
+  // process memory: a redelivery arrives seconds later, not across a restart.
+  const seen = new Set();
   const pbs = new Map();
   const strangerTurns = new Map(); // phone → timestamps within the last hour
   let leadsToday = { day: '', n: 0 };
@@ -504,6 +510,15 @@ export function createHandler({ config, db, agents, notify, transcriber = { enab
   return {
     /** Queue an inbound message; resolves with the reply text (null if dropped or answered in silence). */
     handle(inbound, transport) {
+      const sid = inbound.providerMessageId;
+      if (sid) {
+        if (seen.has(sid)) {
+          log(`duplicate delivery of ${sid} ignored`);
+          return Promise.resolve(null);
+        }
+        seen.add(sid);
+        if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value);
+      }
       const key = normalizePhone(inbound.from) ?? '?';
       const prev = queues.get(key) ?? Promise.resolve();
       const next = prev.catch(() => {}).then(() => handleOne(inbound, transport));
