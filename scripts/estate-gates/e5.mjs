@@ -55,6 +55,18 @@
 //       reports somebody who was never messaged as contacted. See
 //       ./campaign-accounting.mjs, where the verdict is a pure function and
 //       every branch is tested without writing to production PocketBase.
+//       G9b runs on EVERY completada row, so one with an empty informe fails
+//       by name instead of being skipped. It counts PEOPLE, not rows: reached
+//       = distinct leads with a row in a sent state (enviado|entregado|
+//       abierto|click), and a lead with two sent-state rows in one campaign
+//       fails as "messaged N times — idempotency broken". Every lead in a
+//       sent state must be in informe.intentados_ids. The ledger is judged
+//       as of the report: a row that went enviado → error AFTER the
+//       completion time (a late Twilio failed/undelivered callback, e.g.
+//       63016) counts as sent for the check and is reported as a NOTE of its
+//       own — the report was true when written; only a refusal known at
+//       report time makes an over-claim a FAIL. The envios read pages
+//       through every record and fails by name on a truncated read.
 //   G10 delivery 2 — CU-15 (the consent campaign against the 216 imported real
 //       leads) has genuinely SENT: exactly one campanas row carries the CU-15
 //       marker, at least one campana.* event names its id and at least one
@@ -83,7 +95,21 @@
 //   events (actor twilio)     whatsapp.status_received {mensaje_id, status}
 //   events (actor brevo)      email.event_received {event, message_id}
 //   events (whatsapp|chassis) lead.consent_revoked {lead_id, via}
-//   events                    campana.completada {campana_id, informe}
+//   events                    campana.completada {campana_id, informe}; its
+//                             created_at is the completion time G9b judges
+//                             the ledger against (fallback informe.completada_en)
+//   campanas.informe (v1)     {v: 1, alcanzados: whole number of DISTINCT
+//                             leads in a sent state, intentados_ids: [lead id]
+//                             REQUIRED — the idempotency ledger, a superset of
+//                             every lead in a sent state, completada_en?,
+//                             excluidos?: [{lead, code}], aparcados?: [],
+//                             revision_humana?: []}; any other v fails by name
+//   envios.estado             sent = enviado|entregado|abierto|click;
+//                             registrado = unresolved, error = refused,
+//                             simulado = rehearsal — none of those three is
+//                             ever counted as reached (never rank-compare)
+//   envios.error_en           when a row became error (fallback updated); after
+//                             the completion time = a late failure, a NOTE
 //   campanas.nombre           CU-15 IS the row whose nombre contains 'CU-15' (lang-sweep: allow)
 //                             (case-insensitive), and EXACTLY ONE row may
 //                             carry that marker — it is the gate's only handle
@@ -103,9 +129,9 @@
 // addresses and lead names never reach the report.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { APPS, ROOT, check, deployedEquals, fail, fetchStatus, mask, one, originMain, pass, pocketbase, selected, sql, summary, withWhatsappEnv } from './lib.mjs';
+import { APPS, ROOT, check, deployedEquals, fail, fetchStatus, mask, one, originMain, pass, pbQuote, pocketbase, selected, sql, summary, withWhatsappEnv } from './lib.mjs';
 import { cu15Verdict, findCu15 } from './cu15.mjs';
-import { accountingVerdict } from './campaign-accounting.mjs';
+import { accountingVerdict, campaignsToCheck, enviosFilter } from './campaign-accounting.mjs';
 
 const argv = process.argv.slice(2);
 const CHASSIS = 'https://api.brotea.dev';
@@ -340,11 +366,14 @@ if (pb && selected(argv, 'G9')) {
   // confused — reporting a network blip as "no campaign exists" is the same
   // lie G10 was already hardened against.
   let rows = null;
-  try { rows = await pb.list('campanas', '', 50); } catch (e) { fail('G9', `campanas not readable: ${e.message}`); }
+  try { rows = await pb.listAll('campanas', '', 200); } catch (e) { fail('G9', `campanas not readable: ${e.message}`); }
   if (rows) {
     if (!job && rows.length === 0) note('G9', 'delivery 2 not started: no jobs/campanas.mjs on origin/main and no campanas row');
     else {
-      const done = rows.filter((c) => c.estado === 'completada' && c.informe && Object.keys(c.informe).length);
+      // Every id that reaches a SQL string or a filter is a record id first.
+      const { check: completed, bad } = campaignsToCheck(rows);
+      for (const c of bad) fail('G9', `campanas row with id ${JSON.stringify(c.id)} is not a record id — refusing to query with it`);
+      const done = completed.filter((c) => c.informe && Object.keys(c.informe).length);
       const ev = done.length ? one(`select count(*) from events where event_type='campana.completada' and payload->>'campana_id' in (${done.map((c) => `'${c.id}'`).join(',')})`) : '0';
       check('G9', Boolean(job) && done.length >= 1 && Number(ev) >= 1, `${done.length} campaign(s) completada with a report and ${ev} campana.completada event(s); jobs/campanas.mjs on origin/main`, `jobs/campanas.mjs ${job ? 'present' : 'missing'}; ${rows.length} campanas row(s), ${done.length} completada with a report, ${ev} report event(s)`);
 
@@ -355,13 +384,20 @@ if (pb && selected(argv, 'G9')) {
       // `envios` row before it calls Twilio, so a refused send still leaves a
       // row naming the lead and the campaign. Here the gate recomputes the
       // number from the ledger and refuses to take the report's word for it.
-      for (const c of done) {
-        const id = String(c.id).replace(/'/g, '');
+      //
+      // Every completada row, not only the ones with an informe: a finished
+      // campaign that reports nothing is exactly what the verdict fails by name.
+      // The ledger is read whole (listAll pages and throws on truncation), and
+      // the completion time comes from the campana.completada event so a
+      // Twilio failure that arrived after the report is not called a lie.
+      for (const c of completed) {
         let envios = null;
-        try { envios = await pb.list('envios', `campana = "${id}"`, 500); } catch (e) { fail('G9', `envios of campaign ${id} not readable: ${e.message}`); }
+        try { envios = await pb.listAll('envios', enviosFilter(c.id, pbQuote), 500); } catch (e) { fail('G9', `envios of campaign ${c.id} not readable in full: ${e.message}`); }
         if (!envios) continue;
-        const { level, message } = accountingVerdict(c, envios);
+        const completedAt = Number(one(`select coalesce(round(extract(epoch from max(created_at)) * 1000)::bigint::text, '') from events where event_type='campana.completada' and payload->>'campana_id'='${c.id}'`)) || undefined;
+        const { level, message, notes } = accountingVerdict(c, envios, { completedAt });
         ({ pass, fail, note })[level]('G9', mask(message));
+        for (const n of notes) note('G9', mask(n));
       }
     }
   }
