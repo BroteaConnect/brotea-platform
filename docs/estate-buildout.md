@@ -359,6 +359,41 @@ delivery 2 is campaigns.
 - Feature progress returns to the chat that asked (T15 F3).
 - `e6.mjs`: each has produced at least one real row or message.
 
+> **Progress 2026-09-24 (E6 opened early, E5 still open at 20/22):** the
+> owner chose to start E6 before E5 closes; E5's G4 and G9 wait only on
+> people (the jobs' `OUTBOUND_SECRET`, `negocio.razonSocial`, Meta's approval
+> of the Content templates, `TELEGRAM_BOT_TOKEN` and `GROQ_API_KEY` in the
+> service env, the owner's yes and the second sender for CU-15). The gate came
+> first: [#129](https://github.com/BroteaConnect/brotea-platform/pull/129)
+> (baseline `E6: 1/16`, only G0), refined in
+> [#131](https://github.com/BroteaConnect/brotea-platform/pull/131). Then,
+> each its own row and PR: the poster with a QR and `origen = cartel`
+> (landing [#49](https://github.com/BroteaConnect/inmobiliaria/pull/49));
+> feature progress returns to the WhatsApp chat that asked, T15 F3
+> (platform [#130](https://github.com/BroteaConnect/brotea-platform/pull/130),
+> `brotea-whatsapp` restarted); four jobs — the two-hour unanswered alert,
+> the Friday business summary, the Monday reactivation proposal and the
+> monthly owner-report drafts, all to the team's topic and none to a lead or
+> an owner (landing [#50](https://github.com/BroteaConnect/inmobiliaria/pull/50),
+> docs [#51](https://github.com/BroteaConnect/inmobiliaria/pull/51)). Gate
+> evidence on 2026-09-24: `E6: 8/16` — G2 green on the deployed site (poster
+> 200 in es/en with a 379-module QR; lead `964ydl9rso1fbfb`, a labelled
+> rehearsal submitted headless through the QR URL, has `origen = cartel`);
+> the three job rehearsals green from origin/main (`unanswered: 0`,
+> `weekly-summary: 0 new lead(s)`, `reactivation: 42 dormant lead(s)`).
+> **Waiting on the calendar, not on code:** the first real Friday summary
+> (2026-09-25 18:00), reactivation proposal (2026-09-28 10:00), owner-report
+> drafts (2026-10-01), and the first real unanswered alert; G4 waits for the
+> first feature a contact asks for on WhatsApp. **Blocked:** reactivation
+> sends (decision 3), owner-report sends (incident 2371 and Meta), the draft
+> writer (a Content template and a model credential for the jobs).
+> Regression: E0 11/11, E1 22/23 (G2 skipped by `--no-apply`), E2 6/6,
+> E3 14/14, E4 8/9 (known G1 confirmation; G4 not runnable), E5 18/21 (G4
+> and G9 as before; G5 now reads a later email, `gmmwexazxxic7ts` from
+> 21:56, that is still `enviado` with no delivery webhook). Gap noted: the
+> older `agenda` and `matcher` messages print the on-duty agent's login email
+> as their name; the new jobs strip it (`safeName`).
+
 ---
 
 ## Team
