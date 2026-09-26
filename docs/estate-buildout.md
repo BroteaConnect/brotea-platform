@@ -394,6 +394,41 @@ delivery 2 is campaigns.
 > older `agenda` and `matcher` messages print the on-duty agent's login email
 > as their name; the new jobs strip it (`safeName`).
 
+> **Progress 2026-09-26 (feature 106, "continue with the pending tasks"):**
+> a sweep: verify first, then fix only what was red for a code reason. This
+> gate output replaces both earlier E5 counts, 20/22 and 18/21: **`E5:
+> 17/26`**, **`E6: 9/16`**, both run against merged main before the fixes below.
+> - **Meta approved the E4 templates.** Twilio reports `visita.confirmacion`,
+>   `lead.nuevo`, `visita.briefing`, `visita.cierre` and `propiedad.encaja` as
+>   `approved`, but their rows still said `pending`, which is the 5 G7 reds.
+>   `/content/sync` had no caller, and `content.synced` had never been
+>   written. Fix: the chassis now reads the states back itself, 30 s after
+>   boot and hourly (`CONTENT_SYNC_MINUTES`), in chassis
+>   [#16](https://github.com/BroteaConnect/brotea-requirements-api/pull/16).
+>   G7 turns green once the chassis is redeployed. This also lifts "Meta's
+>   approval" off E5 G4 and G8 and off E4 G1: they now wait on a real send
+>   inside the flow, not on Meta.
+> - **E5 G5, verdict "never called".** Brevo's webhook works and its ids
+>   match: the 2026-09-23 15:00 `delivered` event moved `aq6mpfz1f7t8zcu` to
+>   `entregado`. For `gmmwexazxxic7ts` (21:56) Brevo never called back at all.
+>   There is no chassis fix to make. It needs a person to look at Brevo's
+>   transactional logs; the stored `BREVO_API_KEY` is dead.
+> - **E5 G11:** the landing served `814560f` while main was at `7699ae7` (the
+>   jobs-only #52 had never shipped). Landing
+>   [#53](https://github.com/BroteaConnect/inmobiliaria/pull/53) fixes the
+>   stale `PUBLIC_OUTBOUND_SECRET` wording in `docs/architecture.md`, and its
+>   ship redeploys the landing.
+> - **The CRM bundle holds no secret.** `origin/main:src/crm/api.ts` no longer
+>   reads `PUBLIC_OUTBOUND_SECRET`. The served bundle (3 chunks, 514 KB) holds
+>   neither `OUTBOUND_SECRET` nor a `secret=` query.
+> - **E6 G3 ✔:** the first real Friday summary (week 2026-W39) went out on
+>   2026-09-25 at 16:05 UTC. **G4 is still red.** Feature 106 came in on
+>   Telegram, not WhatsApp, so it cannot turn G4 green on its own.
+> - **Unchanged and not code:** E5 G4 (a real WhatsApp send to a test lead),
+>   G9/G10 (the jobs' secret, incident 2371; the owner's yes; the second
+>   sender), E6 G1, G5, G6 and G7 as in the 2026-09-24 block. Feature 105
+>   owns the draft writer.
+
 ---
 
 ## Team
