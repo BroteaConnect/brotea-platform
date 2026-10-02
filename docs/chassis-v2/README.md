@@ -1,0 +1,24 @@
+# Chassis v2 — design pipeline (brotea-core)
+
+The five-step design pipeline for `brotea-core`, the executable kernel that
+replaces a chassis coordinating by convention. Nothing in this directory is
+implemented: it is the design that implementation PRs will quote, in the
+roadmap order of 03. The idea file (00) is to be proposed as decision
+**D-0000** through `brotea decision propose` once the decisions table exists
+(UC-26), so every later decision has a parent to cite.
+
+Reading order is the file order; each step reads only the previous outputs.
+
+| File | One line |
+|---|---|
+| `00-idea.md` | The idea: keep the thesis (lifecycle over generation), change the form — a small kernel of five parts (ledger, runner, capabilities, manifest, judge) with everything else as data; hard constraints, technology direction, order of work, non-goals. |
+| `01-idea-refinement.md` | Objectives O1–O7, the audit evidence per question, the C4 context diagram, the risk matrix R1–R15 and constraints C1–C4, the twenty ledger-computable success metrics M1–M20. |
+| `02-use-cases-and-components.md` | Actors and boundary, thirty use cases UC-01..UC-30 (each with its events and its proving gate), kernel modules, adapters and the component map. |
+| `03-prioritization-and-roadmap.md` | The backlog scored by value, complexity and risk; Phases 0–7 with "Done when" gates; the dependency graph, critical path, milestones A–F and the estimation matrix. |
+| `04-domain-model-and-services.md` | The source of truth for names: bounded contexts, ubiquitous language, invariants, event types and required keys, DDL (`jobs`, `leases`, roles, PL/pgSQL functions), the JSON contracts (registry, plans, manifest v3, credentials), module signatures, ports, refusal codes, transaction boundaries. |
+| `05-sequence-diagrams.md` | Ten Mermaid sequence diagrams (the eight flows of 04's hand-off plus BLOCKED and judge-outage error flows) with flow descriptions, UC and phase mapping, dependencies, constraints, assumptions, security checkpoints, monitoring points and the tests each flow needs. Closes the pipeline. |
+
+Conventions shared by all six files: English only (Telegram text is Spanish
+and is never quoted); names already in production stay and are aliased;
+anything not backed by a file in the repository is marked **assumption**;
+audit findings are quoted as `<scope>-<id>` from the audit of 2026-09-24.
