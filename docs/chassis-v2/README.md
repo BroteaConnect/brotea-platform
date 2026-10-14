@@ -17,6 +17,7 @@ Reading order is the file order; each step reads only the previous outputs.
 | `03-prioritization-and-roadmap.md` | The backlog scored by value, complexity and risk; Phases 0–7 with "Done when" gates; the dependency graph, critical path, milestones A–F and the estimation matrix. |
 | `04-domain-model-and-services.md` | The source of truth for names: bounded contexts, ubiquitous language, invariants, event types and required keys, DDL (`jobs`, `leases`, roles, PL/pgSQL functions), the JSON contracts (registry, plans, manifest v3, credentials), module signatures, ports, refusal codes, transaction boundaries. |
 | `05-sequence-diagrams.md` | Ten Mermaid sequence diagrams (the eight flows of 04's hand-off plus BLOCKED and judge-outage error flows) with flow descriptions, UC and phase mapping, dependencies, constraints, assumptions, security checkpoints, monitoring points and the tests each flow needs. Closes the pipeline. |
+| `06-metamodel-and-feature-baseline.md` | The systems-engineering baseline written after the pipeline: mission and stakeholders, concept of operations (five factory modes), product breakdown S1–S6, the metamodel (layers M3–M0, fourteen kinds, relations, ten laws with evaluators, lifecycle state machines), the requirement baseline FR/NFR/SR/IR with a verification method and gate each, the verification plan, the FMEA and the minimum viable chassis. |
 
 Conventions shared by all six files: English only (Telegram text is Spanish
 and is never quoted); names already in production stay and are aliased;
