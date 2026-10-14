@@ -738,6 +738,9 @@ passes; production identifiers are never renamed.
 
 ## 16. Deviations from 04 and 06, recorded as decisions
 
+All eleven were accepted by the owner on 2026-10-14; their rows are in
+`docs/decisions/` (D-0020…D-0031), each with the gate that will verify it.
+
 | Key | Deviation | Resolution in this standard |
 |---|---|---|
 | D-0020 | 04 I-R2 makes the runner the lease holder for the whole step; the synthesis acquired a lease per op | the wrapper **checks** a held lease passed in `connect({lease})` and acquires only on the CLI/shim path, with a TTL covering retries and `extend` per attempt |

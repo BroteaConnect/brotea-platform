@@ -1,11 +1,12 @@
 # Chassis v2 — system metamodel and feature baseline
 
 Date: 2026-10-14. Input: 00–05 and the connector standard (07).
-Status: **baseline proposal**, to be recorded as decision D-0000 before any
-code lands. Method: systems-engineering V, in the spirit of NPR 7123.1 —
-mission → stakeholders → concept of operations → system hierarchy →
-metamodel → requirements with a verification method each → verification plan
-→ failure modes. Every requirement has an id, a "shall", a verification
+Status: **baseline**, adopted by the owner on 2026-10-14 as decision D-0000
+(`docs/decisions/`); no code lands without quoting the requirement it
+satisfies and shipping the gate that proves it. Method: systems-engineering
+V, in the spirit of NPR 7123.1 — mission → stakeholders → concept of
+operations → system hierarchy → metamodel → requirements with a verification
+method each → verification plan → failure modes. Every requirement has an id, a "shall", a verification
 method (T test, A analysis, I inspection, D demonstration), the gate that
 proves it, a trace to the use cases (02), metrics (01) and audit ids, and a
 "today" column (exists | partial | new).
@@ -20,10 +21,10 @@ doing so for a fleet of products without the factory drifting.
 that happens in the factory can be explained by reading the ledger, and
 anything the chassis asserts can be checked by a gate.
 
-**Margins.** The factory is one operator (the owner) plus agents on one VPS.
-Every design choice below is sized for that envelope; a second host, a
-second operator or a paying tenant is an explicit mode change, not a free
-extension.
+**Margins.** The factory is one operator (the owner) plus agents on one VPS
+(D-0016). Every design choice below is sized for that envelope; a second
+host, a second operator or a paying tenant is an explicit mode change
+recorded as a new decision, not a free extension.
 
 ## 1. Stakeholders and what each shall be able to do
 
@@ -247,7 +248,7 @@ exists / partial / new.
 | FR-OPS-03 | monitor the platform services themselves (bot, orchestrator, WhatsApp, job cron, heartbeat) | D | Kuma monitors exist | critic | new |
 | FR-OPS-04 | keep a secret inventory as data (name, location, consumers, rotated_at) and rotate the July list | I, D | inventory gate | deploy-f06, D-0012 | new |
 | FR-OPS-05 | record incidents as events with follow-ups and state | T | `incident.*` registry | decisions-f13 | new |
-| FR-OPS-06 | keep a job ledger with usage and cost per project and week | T | reducer + digest | orchestrator-f03 | new |
+| FR-OPS-06 | keep a job ledger with usage and cost per project and week, for the operator's own view; no tenant dimension and no billing (D-0016) | T | reducer + digest | orchestrator-f03, D-0016 | new |
 
 ### 5.5 S5 Human interfaces
 
@@ -273,14 +274,14 @@ exists / partial / new.
 | ID | Requirement | V | Gate |
 |---|---|---|---|
 | NFR-01 | runner tick ≤ 15 s; a gate run ≤ 10 min; a judge call ≤ 3 s; a headless step ≤ 30 min | T, D | timing fixtures |
-| NFR-02 | control plane RTO ≤ 1 h, RPO ≤ 24 h (platform Postgres on host, nightly off-site) | D | restore drill |
+| NFR-02 | control plane RTO ≤ 1 h, RPO ≤ 24 h: one platform Postgres on the host, nightly off-site copy, one restore for the whole plane (no per-tenant restore; D-0016, D-0017, D-0013) | D | restore drill |
 | NFR-03 | `core/` has zero runtime dependencies and ≤ 4 000 lines; bricks may pin engines | I | CI line budget |
 | NFR-04 | every pure module has tests with real fixtures; platform CI never touches the network for judgments or connectors | T | fake adapters |
 | NFR-05 | determinism: same catalog + same manifest ⇒ byte-identical compose; same events ⇒ same reductions | T | PBT; reducer fixtures |
 | SR-01 | least privilege by construction (FR-CAP-02); no secret value ever in an event, log, Telegram message or transcript | T | redaction tests |
 | SR-02 | irreversible operations (delete, rewrite main, campaign send, chain write, consent flip) are never taken on a judgment alone and always leave a `guard.*` or `decision.*` trail | T, I | guard fixtures |
 | SR-03 | a PR cannot edit its own merge gate; project code cannot reach platform credentials | D, T | ruleset check; child-process test |
-| SR-04 | a data inventory (class, store, processor, retention) exists and a subject-rights path (access, erasure) is runnable | I, D | inventory doc + erasure drill |
+| SR-04 | one data inventory (class, store, processor, retention) for the operator, with each project's `data_controller` (FR-PRD-01) as the controller and Brotea as the processor, and a subject-rights path (access, erasure) runnable per project (D-0016) | I, D | inventory doc + erasure drill |
 | IR-01 | five kernel ports (LedgerSink, Queue, Spawner, SecretStore, Leases) plus the connector interface of 07 are the only seams between `core/` and the world; 04's JudgeAdapter, GitHub, Deploy, Notify and ProjectDb are connectors (D-0027) | I | import lint |
 
 ## 6. Verification plan
@@ -316,15 +317,24 @@ NFR-03/04 · SR-01..03. Everything else is additive and lands as data. This
 matches phases 0–4 of 03; judge, composer v2 and the remaining connectors
 follow.
 
-## 9. Open decisions for the owner (block the baseline until answered)
+## 9. Decisions (accepted by the owner on 2026-10-14)
 
-| Key | Decision | Default assumed here |
-|---|---|---|
-| D-0000 | adopt this baseline as the chassis v2 contract | — |
-| D-0001 | fate of `approvals` | drop |
-| D-0016 | tenancy: single operator with clients, or multi-tenant platform | single operator (sizes NFR-02, FR-OPS-06, SR-04) |
-| D-0017 | platform Postgres on the host; Redis → Postgres queue; Agent SDK for the runner | yes to all three |
-| D-0018 | ledger anchoring outside the host (signed commit / timestamp / chain via `attest`) | signed commit first; chain only on demand |
-| D-0019 | custody model for any chain component (factory key, client key, user wallet) | factory key, attestations only |
-| D-0009 | sending WhatsApp text to a third-party judge | masked state, after the data inventory |
-| D-0007/8 | licence of generated apps; brand fonts | MIT + Brotea as holder; subset WOFF2, no OTF served |
+The eight questions this baseline put to the owner were answered in one
+sitting, each with the default assumed here; the rows are in
+`docs/decisions/` (backfill `backfill-2026-10.json`, rendered mirror,
+index in its README), together with the fifteen decisions of the audit
+canvas (D-0001…D-0015), the eleven deviations of 07 §16 (D-0020…D-0031)
+and the fifteen non-goals recorded as `rejection` rows (D-0032…D-0046,
+per D-0015). Nothing here is open; a change to any of them is a new
+decision that supersedes the old row.
+
+| Key | Decision | Accepted as | Review by |
+|---|---|---|---|
+| D-0000 | adopt this baseline as the chassis v2 contract | adopted; implementation follows 03 in order, Phase 0 first | 2026-11-14 |
+| D-0001 | fate of `approvals` | drop | 2026-11-14 |
+| D-0016 | tenancy: single operator with clients, or multi-tenant platform | single operator; closes NFR-02, FR-OPS-06, SR-04 as written above | 2027-04-14 |
+| D-0017 | platform Postgres on the host; Redis → Postgres queue; Agent SDK for the runner | yes to all three | 2026-12-14 |
+| D-0018 | ledger anchoring outside the host (signed commit / timestamp / chain via `attest`) | signed commit first; chain only on demand | 2027-01-14 |
+| D-0019 | custody model for any chain component (factory key, client key, user wallet) | factory key, attestations only | 2027-01-14 |
+| D-0009 | sending WhatsApp text to a third-party judge | masked state, after the data inventory | 2026-11-14 |
+| D-0007/8 | licence of generated apps; brand fonts | MIT + Brotea as holder; subset WOFF2, no OTF served | 2026-11-14 |

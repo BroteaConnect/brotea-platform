@@ -5,6 +5,15 @@ guard-bash.sh (PreToolUse hook that blocks dangerous commands), etc.
 Every script must be executable, self-documenting (--help or header comment)
 and idempotent where possible. Do NOT hardcode tokens or URLs with secrets.
 
+## Decisions
+
+`node scripts/decision.mjs render` writes `docs/decisions/` (one ADR per row
+plus the index) from `docs/decisions/backfill-2026-10.json`, deterministically;
+`render --check` exits 1 naming any file that no longer matches its row. It is
+the first half of the CLI designed in docs/chassis-v2/02 UC-26; the rest
+(`propose`, `accept`, `implement`, `ingest`, `backfill`) lands with the
+`decisions` table.
+
 ## Fleet migrations
 
 The quality gate and the i18n runtime are materialized **inside** each repo,
