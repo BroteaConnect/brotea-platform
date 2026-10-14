@@ -1,6 +1,6 @@
 # Chassis v2 — system metamodel and feature baseline
 
-Date: 2026-10-14. Input: 00–05 and the connector standard (07, in progress).
+Date: 2026-10-14. Input: 00–05 and the connector standard (07).
 Status: **baseline proposal**, to be recorded as decision D-0000 before any
 code lands. Method: systems-engineering V, in the spirit of NPR 7123.1 —
 mission → stakeholders → concept of operations → system hierarchy →
@@ -229,7 +229,7 @@ exists / partial / new.
 | ID | The system shall… | V | Gate | Trace | Today |
 |---|---|---|---|---|---|
 | FR-CON-01 | integrate every external system through a connector Unit: manifest (auth, capabilities, resources, operations, inbound, health), adapter behind a fixed interface, fake + recorded fixtures, contract test | T | connector contract test | 07 (in progress) | new |
-| FR-CON-02 | give every mutating operation an idempotency key and an Outcome `ok \| failed \| unknown` with a resolution path | T | fixture per outcome | frontdoor-r11 | partial |
+| FR-CON-02 | give every mutating operation an idempotency key and an Outcome `done \| failed \| unknown` with a declared resolution path for `unknown` and a settlement window for a `done` that a later status can overturn (07 §5, D-0023) | T | fixture per outcome | frontdoor-r11 | partial |
 | FR-CON-03 | verify, dedupe by provider id and route every inbound webhook before it touches the ledger | T | signature + replay fixtures | frontdoor-x03 | partial |
 | FR-CON-04 | provision resources as find-or-create with read-back and deprovision on archive | T, D | provisioner read-back test | deploy-g06, deploy-f08 | partial |
 | FR-DEL-01 | run the whole deploy as one script: CI green on the exact SHA, app resolve-or-create, provision, stamp, poll, verify, row, `deployment.completed \| failed` | D | canary deploy + forced failure | deploy-f01 | new |
@@ -281,7 +281,7 @@ exists / partial / new.
 | SR-02 | irreversible operations (delete, rewrite main, campaign send, chain write, consent flip) are never taken on a judgment alone and always leave a `guard.*` or `decision.*` trail | T, I | guard fixtures |
 | SR-03 | a PR cannot edit its own merge gate; project code cannot reach platform credentials | D, T | ruleset check; child-process test |
 | SR-04 | a data inventory (class, store, processor, retention) exists and a subject-rights path (access, erasure) is runnable | I, D | inventory doc + erasure drill |
-| IR-01 | the nine kernel ports of 04 (LedgerSink, Queue, Spawner, SecretStore, JudgeAdapter, GitHub, Deploy, Notify, ProjectDb) plus the connector interface of 07 are the only seams between `core/` and the world | I | import lint |
+| IR-01 | five kernel ports (LedgerSink, Queue, Spawner, SecretStore, Leases) plus the connector interface of 07 are the only seams between `core/` and the world; 04's JudgeAdapter, GitHub, Deploy, Notify and ProjectDb are connectors (D-0027) | I | import lint |
 
 ## 6. Verification plan
 
