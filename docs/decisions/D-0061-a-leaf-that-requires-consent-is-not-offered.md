@@ -16,7 +16,7 @@ supersedes: ~
 superseded_by: ~
 links: {"prs":[],"events":[],"gates":[],"metrics":[],"features":[]}
 inferred: false
-rendered: "record-2026-11-12c.json@sha256:d7be2b19bff7 D-0061"
+rendered: "record-2026-11-12c.json@sha256:8a0939906ab1 D-0061"
 ---
 
 # D-0061 — A leaf that requires consent is not offered until something can check consent

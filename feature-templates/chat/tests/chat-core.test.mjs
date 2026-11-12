@@ -152,6 +152,10 @@ test('the chat opens https and paths of this app, and nothing else', () => {
   for (const no of ['javascript:alert(1)', 'http://acme.example', '//evil.example/x', 'data:text/html,x', 'visits', '', null, 42]) {
     assert.equal(safeHref(no), false, String(no));
   }
+  // What a browser would read as another site although it starts like a path.
+  for (const no of ['/\\evil.example', '/\t/evil.example', '/\n/evil.example', '\\\\evil.example', '/a b', ' /visits', 'https://acme.example/a\\b', 'java\tscript:alert(1)']) {
+    assert.equal(safeHref(no), false, JSON.stringify(no));
+  }
 });
 
 test('an island says one of six things, and anything else is dropped', () => {

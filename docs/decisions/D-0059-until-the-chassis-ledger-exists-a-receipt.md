@@ -16,7 +16,7 @@ supersedes: ~
 superseded_by: ~
 links: {"prs":[],"events":[],"gates":[],"metrics":[],"features":[]}
 inferred: false
-rendered: "record-2026-11-12c.json@sha256:d7be2b19bff7 D-0059"
+rendered: "record-2026-11-12c.json@sha256:8a0939906ab1 D-0059"
 ---
 
 # D-0059 — Until the chassis ledger exists, a receipt is a row in the project's own PocketBase, written by the chat

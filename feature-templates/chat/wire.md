@@ -45,7 +45,8 @@ key of the app reaches the module as `ctx.t`.
   factory through the scheduler (`ctx.proposeFeature`), exactly once, and
   tells the project's topic which feature it became, so the team can correct
   or discard it before it starts. While the leaf is a flower it only
-  rehearses: nothing is created.
+  rehearses: nothing is created. The job reads the stage from the project's
+  `brotea.json`, not from the row, which a browser wrote.
 - **The job needs the platform to know the project.** It runs under the slug
   of the directory it is in (`projects/<slug>/jobs`), and the scheduler
   refuses to propose for a slug with no `projects` row.

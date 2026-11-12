@@ -16,7 +16,7 @@ supersedes: ~
 superseded_by: ~
 links: {"prs":[],"events":[],"gates":[],"metrics":[],"features":[]}
 inferred: false
-rendered: "record-2026-11-12c.json@sha256:d7be2b19bff7 D-0057"
+rendered: "record-2026-11-12c.json@sha256:8a0939906ab1 D-0057"
 ---
 
 # D-0057 — The identifiers of the chat contract are English, and the proposal's Spanish terms are the copy

@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -174,6 +174,22 @@ test('G-chat-1: every brick of the catalog that has a leaf declares a sound one'
   for (const name of withLeaf) {
     const m = manifestOf(name);
     assert.deepEqual(validateChat({ stage: m.stage, chat: m.chat }), [], name);
+  }
+});
+
+test('a leaf the chat paints or mounts ships the module the chat will load', () => {
+  // The manifest cannot say this about itself: `a2ui` and `element` leaves are
+  // answered by `src/chat/<feature>.ts`, and so is an `external` one with no
+  // address of its own. Without the file the leaf is listed and every use of
+  // it fails.
+  for (const name of bricks) {
+    const m = manifestOf(name);
+    if (m.chat === undefined) continue;
+    const needsModule = m.chat.render === 'a2ui' || m.chat.render === 'element'
+      || (m.chat.render === 'external' && m.chat.src === undefined);
+    if (!needsModule) continue;
+    const shipped = ['shared', ...m.stacks].some((dir) => existsSync(join(FEATURES, name, dir, 'src', 'chat', `${name}.ts`)));
+    assert.ok(shipped, `'${name}' declares a ${m.chat.render} leaf and ships no src/chat/${name}.ts`);
   }
 });
 

@@ -51,9 +51,22 @@ test('once: the insert happens only when no event carries this request, and both
   assert.match(sql, /e\.payload->>'slug' = 'pilot'/);
   assert.match(sql, /WHERE NOT EXISTS \(SELECT 1 FROM existing\)/);
   assert.match(sql, /INSERT INTO events \(actor, event_type, payload\)[\s\S]*FROM created c/);
-  // One statement: nothing after it, so psql cannot run a half.
-  assert.ok(!sql.includes(';'), 'the statement carries a separator');
   assert.equal((sql.match(/^WITH /gm) ?? []).length, 1);
+});
+
+test('once, even for two runs at the same moment: the request is locked before anybody looks', () => {
+  const sql = proposeFeatureSql({ slug: 'pilot', job: 'chat-intake', feature: feature() });
+  // The lock is the FIRST statement and the proposal the second and last: psql
+  // sends both in one message, which the server runs as one transaction.
+  const statements = sql.split(';').map((part) => part.trim());
+  assert.equal(statements.length, 2);
+  assert.equal(statements[0], "SELECT pg_advisory_xact_lock(hashtextextended('feature.proposed:chat:pilot:req7k2m9x4p1a8z', 0))");
+  assert.ok(statements[1].startsWith('WITH project AS'));
+  // Nothing in the message may end that transaction early, or the lock goes with it.
+  assert.ok(!/\b(BEGIN|COMMIT|ROLLBACK|START TRANSACTION)\b/i.test(sql));
+  // The key is this request of this project through this door, and it is quoted like everything else.
+  const other = proposeFeatureSql({ slug: "pi'lot", job: 'chat-intake', feature: feature() });
+  assert.ok(other.includes("hashtextextended('feature.proposed:chat:pi''lot:req7k2m9x4p1a8z', 0)"));
 });
 
 test('nothing a person typed becomes SQL', () => {
@@ -92,6 +105,8 @@ test('a rehearsal reads and writes nothing', () => {
 
 test("psql's answer is read as project, feature and whether this run created it", () => {
   assert.deepEqual(readProposed('7\t41\t1\n', 'pilot'), { project_id: 7, feature_id: 41, created: true });
+  // A psql that prints every result puts the lock's blank line first.
+  assert.deepEqual(readProposed('\n7\t41\t1\n', 'pilot'), { project_id: 7, feature_id: 41, created: true });
   assert.deepEqual(readProposed('7\t41\t0\n', 'pilot'), { project_id: 7, feature_id: 41, created: false });
   // A rehearsal for a request never seen: a project, and no feature yet.
   assert.deepEqual(readProposed('7\t\t0\n', 'pilot'), { project_id: 7, feature_id: null, created: false });

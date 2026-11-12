@@ -16,7 +16,7 @@ supersedes: ~
 superseded_by: ~
 links: {"prs":[],"events":[],"gates":[],"metrics":[],"features":[]}
 inferred: false
-rendered: "record-2026-11-12c.json@sha256:d7be2b19bff7 D-0063"
+rendered: "record-2026-11-12c.json@sha256:8a0939906ab1 D-0063"
 ---
 
 # D-0063 — The project's admin is named in the order that creates the project, and staff administer it until somebody is

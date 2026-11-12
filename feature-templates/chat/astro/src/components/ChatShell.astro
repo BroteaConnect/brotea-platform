@@ -170,6 +170,18 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
     return node;
   }
 
+  /**
+   * Remove a choice that was just made. Somebody driving the chat from the
+   * keyboard has the focus on it, and removing it would drop them on <body>,
+   * at the top of the page: they go back to the line to type in. A tap or a
+   * click is left alone, or a phone would raise its keyboard for nothing.
+   */
+  function leave(control: HTMLElement, node: HTMLElement = control) {
+    const typed = control.matches(':focus-visible');
+    node.remove();
+    if (typed) input.focus();
+  }
+
   function bubble(who: 'user' | 'agent', text: string) {
     const li = tpl(`chat-tpl-${who}`);
     (li.querySelector('p') as HTMLElement).textContent = text;
@@ -193,7 +205,9 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
   };
 
   function emit(via: string, name: string, detail: Record<string, unknown> = {}) {
-    root.dispatchEvent(new CustomEvent(name, { detail: { via, ...detail } }));
+    // `via` goes last: whatever an island put in its detail, it cannot sign
+    // an event as the chassis.
+    root.dispatchEvent(new CustomEvent(name, { detail: { ...detail, via } }));
     if (!protocol) return;
     const li = tpl('chat-tpl-log');
     const now = new Date();
@@ -266,6 +280,8 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
     parts.action.textContent = action.label;
     parts.action.addEventListener('click', async () => {
       if (!mod.act) return;
+      // Asked now, because disabling a button takes the focus away from it.
+      const typed = parts.action.matches(':focus-visible');
       parts.action.disabled = true;
       emit(leaf.render, 'brotea:action', { leaf: leaf.id, id: action.id });
       let done: { summary: string };
@@ -273,12 +289,17 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
         done = await mod.act(ctx, action.id);
       } catch {
         parts.action.disabled = false;
+        // Back where they were, so that trying again is one key away.
+        if (typed) parts.action.focus();
         status(parts, say('chat.error.act'), 'error');
         emit(leaf.render, 'brotea:error', { leaf: leaf.id, code: 'act' });
         return;
       }
       // Done once: the button goes, so the same request cannot be sent twice.
+      // Somebody driving the chat from the keyboard goes back to the line to
+      // type in, instead of being dropped on <body> at the top of the page.
       parts.action.remove();
+      if (typed) input.focus();
       await receipt(parts, leaf, { action: action.id, summary: String(done?.summary ?? '') });
     });
   }
@@ -319,8 +340,9 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
     parts.note.textContent = card.note ?? '';
     if (card.action && mod.act) wireAction(parts, leaf, card.action, ctx, mod);
     else parts.action.remove();
-    // A screen only opens, and leaves a record that it did.
-    if (card.link) wireLink(parts, leaf, card.link, leaf.kind === 'screen');
+    // A screen only opens, and leaves a record that it did. So does anything
+    // that lives outside the project.
+    if (card.link) wireLink(parts, leaf, card.link, leaf.kind === 'screen' || leaf.render === 'external');
     else parts.link.remove();
     add(parts.li);
     emit(leaf.render, 'brotea:card', { leaf: leaf.id, rows: card.rows?.length ?? 0 });
@@ -337,11 +359,13 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
   }
 
   async function onIsland(leaf: Leaf, parts: Parts, ev: IslandEvent) {
-    emit(leaf.render, ev.type, { leaf: leaf.id, ...ev.detail });
+    // The leaf is the one the chat mounted, whatever the island calls itself.
+    emit(leaf.render, ev.type, { ...ev.detail, leaf: leaf.id });
     // Whatever an island says reaches the thread as text, never as markup.
     if (ev.type === 'brotea:result' && typeof ev.detail.summary === 'string') bubble('agent', ev.detail.summary.slice(0, 500));
-    // The provider's code, as it came.
-    if (ev.type === 'brotea:error') status(parts, String(ev.detail.code ?? '').slice(0, 200), 'error');
+    // The provider's code, as it came. Never over a receipt that was written:
+    // an island cannot take back what the chat recorded.
+    if (ev.type === 'brotea:error' && !parts.li.dataset.receipt) status(parts, String(ev.detail.code ?? '').slice(0, 200), 'error');
     // An island asks for a receipt. It is the chat that writes it.
     if (ev.type === 'brotea:receipt') {
       await receipt(parts, leaf, { action: String(ev.detail.action ?? ''), summary: String(ev.detail.summary ?? '') });
@@ -431,14 +455,23 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
 
   async function open(leaf: Leaf, text: string, via: Via) {
     if (!user) return;
+    // The person this is for. If they sign out while a leaf is answering, the
+    // thread is cleared, and what comes back must not be painted for whoever
+    // sits down next: it carries their words and their address.
+    const who = user;
     const mod = await moduleOf(leaf);
-    const ctx: LeafContext = { leaf, locale: data.locale, text, via, user, t: say };
+    if (user !== who) return;
+    const ctx: LeafContext = { leaf, locale: data.locale, text, via, user: who, t: say };
     if (mod?.allowed && !mod.allowed(ctx)) {
       bubble('agent', say(via === 'fallback' ? 'chat.missing.denied' : 'chat.denied', { label: leaf.label }));
       return;
     }
     if (via === 'fallback') bubble('agent', say('chat.missing'));
-    if (leaf.render === 'external') return openExternal(leaf);
+    // Something that lives elsewhere has its address in the manifest, or, when
+    // it is not known in advance (this offer, that document), in the card its
+    // module answers with.
+    const external = leaf.render === 'external';
+    if (external && leaf.src) return openExternal(leaf);
     if (leaf.render === 'mcp-app') return mountFrame(leaf);
     if (leaf.render === 'element') return mountElement(leaf, text);
     if (!mod?.open) return fail(leaf, 'module');
@@ -446,8 +479,10 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
     try {
       reply = await mod.open(ctx);
     } catch {
-      return fail(leaf, 'open');
+      if (user === who) fail(leaf, 'open');
+      return;
     }
+    if (user !== who) return;
     // The catalog is closed: an answer that is not in it is not painted.
     const problems = validateReply(reply);
     if (problems.length) {
@@ -455,9 +490,15 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
       return fail(leaf, 'reply');
     }
     if (reply.type === 'ask') {
+      // A question has no address to open, so it cannot answer for an external leaf.
+      if (external) return fail(leaf, 'reply');
       pending = leaf;
       bubble('agent', reply.text);
       return;
+    }
+    if (external) {
+      if (!reply.link || reply.link.href.startsWith('/')) return fail(leaf, 'reply');
+      bubble('agent', say('chat.external.cannot'));
     }
     paint(leaf, reply, ctx, mod);
   }
@@ -475,8 +516,8 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
   function choice(question: string, yes: () => Promise<void>, no: () => Promise<void>) {
     bubble('agent', question);
     const li = tpl('chat-tpl-choice');
-    const pick = (run: () => Promise<void>) => async () => {
-      li.remove();
+    const pick = (run: () => Promise<void>) => async (e: Event) => {
+      leave(e.currentTarget as HTMLElement, li);
       await run();
     };
     (li.querySelector('.choice-yes') as HTMLElement).addEventListener('click', pick(yes));
@@ -498,8 +539,9 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
     const leaf = leaves.find((l) => l.id === routed.leaf);
     if (!leaf || decision === 'none') return fallback(text);
     // An action never acts unseen: its card is the preview, and the preview is
-    // the question. Anything else is asked about when the router is unsure.
-    if (decision === 'act' || leaf.kind === 'action') return open(leaf, text, 'router');
+    // the question. That holds where the chat paints the card. An island is
+    // not mounted on a guess, and anything else is asked about too.
+    if (decision === 'act' || (leaf.kind === 'action' && leaf.render === 'a2ui')) return open(leaf, text, 'router');
     choice(say('chat.ask', { label: leaf.label }), () => open(leaf, text, 'router'), () => fallback(text));
   }
 
@@ -542,6 +584,8 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
     collapseIslands();
     thread.replaceChildren();
     log.replaceChildren();
+    // Including what they had typed and not sent.
+    input.value = '';
   });
   if (document.documentElement.hasAttribute('data-brotea-auth')) start();
 
@@ -681,12 +725,15 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
     white-space: nowrap;
   }
   .chat:not([data-protocol]) .card-badge { display: none; }
-  /* The one pair of the theme that reads in both schemes without knowing which. */
+  /* Text sits only on pairs every theme of the catalog is held to
+   * (scripts/metrics/theme-contrast.test.mjs). `highlight` is not one of them:
+   * where a theme does not declare it, it is derived from the accent, and two
+   * themes of the catalog read at 3.3:1 there. The opposite ground is. */
   .card-band {
     margin: 0;
     padding: var(--space-1) var(--space-4);
-    background: var(--highlight);
-    color: var(--highlight-contrast);
+    background: var(--bg-invert);
+    color: var(--text-invert);
     font-size: .75rem;
     font-weight: 700;
     text-align: center;
@@ -710,12 +757,18 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
     border-radius: var(--chat-round);
     font-size: .6875rem;
   }
-  .row-pill[data-tone='ok'] { background: var(--highlight); color: var(--highlight-contrast); }
-  .row-pill[data-tone='warn'] {
-    background: color-mix(in oklab, var(--danger) 14%, var(--surface));
-    color: color-mix(in oklab, var(--danger) 70%, var(--text));
+  /* A pill is the surface with a ring of its tone, and its words in the
+   * `-strong` of that tone pulled towards the text: the pair the themes
+   * guarantee, with room to spare. */
+  .row-pill[data-tone='ok'] {
+    box-shadow: inset 0 0 0 1px var(--ok);
+    color: color-mix(in oklab, var(--ok-strong) 70%, var(--text));
   }
-  .row-pill[data-tone='muted'] { background: var(--bg); color: var(--muted); }
+  .row-pill[data-tone='warn'] {
+    box-shadow: inset 0 0 0 1px var(--danger);
+    color: color-mix(in oklab, var(--danger-strong) 70%, var(--text));
+  }
+  .row-pill[data-tone='muted'] { box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); }
   .card-note { margin: 0; padding: var(--space-1) var(--space-4) var(--space-3); font-size: .75rem; color: var(--muted); }
 
   .card-island {
@@ -776,7 +829,7 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
     padding: 0 var(--space-4) var(--space-4);
     font-size: .8125rem;
     font-weight: 700;
-    color: color-mix(in oklab, var(--ok) 70%, var(--text));
+    color: color-mix(in oklab, var(--ok-strong) 70%, var(--text));
     animation: chat-rise var(--duration-enter) var(--ease-out) both;
   }
   .card-receipt::before {
@@ -787,7 +840,7 @@ const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
     border-radius: calc(var(--radius) / 7);
     background: var(--ok);
   }
-  .card-receipt[data-state='error'] { color: color-mix(in oklab, var(--danger) 70%, var(--text)); }
+  .card-receipt[data-state='error'] { color: color-mix(in oklab, var(--danger-strong) 70%, var(--text)); }
   .card-receipt[data-state='error']::before { background: var(--danger); }
   .card-receipt[data-state='closed'] { color: var(--muted); font-weight: 400; }
   .card-receipt[data-state='closed']::before { background: var(--border); }

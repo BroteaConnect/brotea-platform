@@ -17,7 +17,11 @@
 //     row would write it again next hour, and the factory would build the same
 //     thing twice. The request's id travels in the event, and the feature is
 //     only inserted when no `feature.proposed` event carries it. Insert and
-//     event are ONE statement, so they exist together or not at all.
+//     event are one statement, so they exist together or not at all. And two
+//     runs at the same moment (the hourly cron and somebody pressing retry)
+//     would both look, both find nothing and both insert: so the request is
+//     locked first, in the same transaction, and the second run looks only
+//     after the first has finished.
 //   · THE RIGHT PROJECT. The project is the one whose slug the scheduler
 //     found the job under. A job cannot name another.
 //   · NOTHING TYPED BECOMES SQL. Title and description are what a person
@@ -59,8 +63,16 @@ export function featureRequest({ request, title, description, via = 'chat' } = {
 }
 
 /**
- * The statement that proposes a feature at most once per request.
- * It answers one row, tab-separated: project id, feature id, how many it created.
+ * What proposes a feature at most once per request: a lock on the request,
+ * then the statement. psql sends both in one message, so the server runs them
+ * as one transaction and the lock is held until the statement has committed.
+ * The lock has to be its own statement: a statement reads the table as it was
+ * when the statement began, so one that waited for the lock inside itself
+ * would still not see what the run before it wrote.
+ *
+ * The answer is one row, tab-separated: project id, feature id, how many it
+ * created. (The lock answers a blank line first, on a psql that prints every
+ * result; `readProposed` skips it.)
  *
  *   project  empty when no project has this slug
  *   feature  the new feature, or the one an earlier run already created
@@ -70,6 +82,7 @@ export function proposeFeatureSql({ slug, job, feature }) {
   const { request, via, title, description } = featureRequest(feature);
   const payload = jsonLit({ via, slug, job, request, title });
   return `
+SELECT pg_advisory_xact_lock(hashtextextended(${strLit(`feature.proposed:${via}:${slug}:${request}`)}, 0));
 WITH project AS (
   SELECT id FROM projects WHERE slug = ${strLit(slug)}
 ), existing AS (

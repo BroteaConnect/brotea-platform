@@ -85,7 +85,7 @@ which is the only place the chat reads leaves from. No block, no leaf.
 | `kind` | what the chat guarantees about it (below) | the chat |
 | `render` | who paints it (below) | the chat |
 | `tag` | the custom element, for `element` | the chat |
-| `src` | the address, for `mcp-app` and `external`, https only | the chat |
+| `src` | the address, for `mcp-app` and `external`, https only. Optional for `external`: without it the leaf's module answers with the link | the chat |
 | `requires` | `consent`, or `stage>=<stage>` | the chat: a leaf whose requirement is not met is not offered |
 | `dryRun` | an action previews before it acts | the validator |
 | `thresholds` | when the chat acts and when it asks | the chat |
@@ -113,7 +113,7 @@ unknown field in the manifest.
 | `a2ui` | the chat, from a closed catalog, with the app's tokens | `src/chat/<feature>.ts`, a `LeafModule` (`src/lib/chat.ts`): `open` answers with a card or one question, `act` does the card's one action |
 | `element` | the leaf, as a custom element in the page | the same module, which defines the element `tag` names |
 | `mcp-app` | somebody else's page, in a frame | nothing in the app: `src` is loaded with `sandbox="allow-scripts"` |
-| `external` | nobody: it lives elsewhere | nothing: the chat says it cannot do it, opens `src` and records it |
+| `external` | nobody: it lives elsewhere | nothing when the address is in the manifest. When it is only known at the time (this offer, that document), a module whose card carries the link. Either way the chat says it cannot do it, opens the address and records it |
 
 The card catalog is `validateCard` in `chat-core.mjs`: a title, a source line,
 rows (a lead, a text, a pill in one of three tones), a note, one action and one
@@ -145,8 +145,10 @@ at it.
 
 The chat announces what it does on its own root element, with the same prefix:
 `brotea:route`, `brotea:card`, `brotea:action`, `brotea:receipt`,
-`brotea:open`, `brotea:error`. Adding `?protocol` to the address shows them
-live, and which render painted each card.
+`brotea:open`, `brotea:error`. Each carries `via`: `chassis` for what the chat
+did, the render for what a leaf did or said. An island cannot set it, nor the
+`leaf` it is announced under. Adding `?protocol` to the address shows the
+events live, and which render painted each card.
 
 ## Gates
 
@@ -172,7 +174,8 @@ What this guarantees today, said plainly: a framed island cannot write a
 receipt at all, because it never holds the session. A leaf that runs in the
 page (`a2ui`, `element`) is code of the same app with the same session, so
 "only the chat writes" is a rule of the code there, not something the database
-enforces. Closing that is the short-lived token of the proposal, below.
+enforces, and the same goes for the `simulated` mark on a receipt. Closing
+that is the short-lived token of the proposal, below.
 
 ## Planting
 
@@ -202,13 +205,27 @@ answer. This is decision D-0062, proposed, with the alternatives beside it.
 
 It happens once. The request's id travels in the event, and the feature is
 only written when no event carries it, so a run that dies before marking the
-row is repeated without a second build.
+row is repeated without a second build. Two runs at the same moment (the
+hourly cron and somebody pressing retry) are serialised by a lock on the
+request, taken in the same transaction.
+
+What reaches the factory is what was typed and the id of the request. The
+person who asked is named in the Telegram message and nowhere else: a
+project's repository is public, and what is written about a feature ends up
+in it.
 
 **A request planted while the leaf is a flower is a test.** It creates
 nothing. The job checks that the factory has a project for the repository,
 which is the one thing a test can find out before a real request depends on
 it, tells the topic that a test arrived, records `chat.request_simulated`,
 and marks the row `received`.
+
+Whether a request is a test is not something the row decides. The row is
+written by a browser, and the collection's rule cannot know the leaf's stage,
+so a row saying it is real can be posted while the leaf is a flower. The job
+reads the stage from the project's own lockfile, which only changes through a
+pull request, and builds a request only when the lockfile says the leaf bears
+fruit and the row does not call itself a test.
 
 ## What a new project is made of
 

@@ -16,7 +16,7 @@ supersedes: ~
 superseded_by: ~
 links: {"prs":[],"events":[],"gates":[],"metrics":[],"features":[]}
 inferred: false
-rendered: "record-2026-11-12c.json@sha256:d7be2b19bff7 D-0058"
+rendered: "record-2026-11-12c.json@sha256:8a0939906ab1 D-0058"
 ---
 
 # D-0058 — A new project is born with the chat when the chat's leaf is promoted to fruit, not when the brick merges

@@ -199,10 +199,16 @@ export function validateReply(reply) {
   return errors;
 }
 
-/** An address the chat will open: https, or a path of this app. Never `javascript:`. */
+/**
+ * An address the chat will open: https, or a path of this app. Never
+ * `javascript:`, and never something that only looks like a path: a browser
+ * reads a backslash as a slash and drops tabs and newlines, so "/\evil.example"
+ * and "/<tab>/evil.example" are both another site. Anything with a backslash,
+ * a space or a control character is refused before it is read as anything.
+ */
 export function safeHref(href) {
-  if (typeof href !== 'string') return false;
-  if (/^\/(?!\/)/.test(href)) return true;
+  if (typeof href !== 'string' || /[\u0000-\u0020\u007f\\]/.test(href)) return false;
+  if (href.startsWith('/')) return !href.startsWith('//');
   try {
     return new URL(href).protocol === 'https:';
   } catch {

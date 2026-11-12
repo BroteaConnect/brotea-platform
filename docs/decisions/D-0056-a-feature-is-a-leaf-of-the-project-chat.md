@@ -16,7 +16,7 @@ supersedes: ~
 superseded_by: ~
 links: {"prs":[],"events":[],"gates":[],"metrics":[],"features":[]}
 inferred: false
-rendered: "record-2026-11-12c.json@sha256:d7be2b19bff7 D-0056"
+rendered: "record-2026-11-12c.json@sha256:8a0939906ab1 D-0056"
 ---
 
 # D-0056 — A feature is a leaf of the project chat only through a chat block in its manifest, at schema 2
