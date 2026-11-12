@@ -80,11 +80,14 @@ Both are now closed:
   Verified by forcing a run (`DatabaseBackupJob::dispatchSync`) — the dump is on
   disk under `/data/coolify/backups/databases/…` (root-owned; `sudo` to read).
   **A row in that table is not a backup**: force one and look at the file.
-- **`guard-bash.sh` blocks `DELETE` without `WHERE`**, statement by statement.
+- **The Bash guard blocks `DELETE` without `WHERE`**, statement by statement.
   Whole-command matching would not have caught it: that cleanup was
   `DELETE … WHERE …; DELETE … WHERE …; DELETE FROM audit_log;`, so "the command
-  mentions WHERE" was true. `scripts/metrics/guard-bash.test.mjs` pins the exact
-  command that caused the loss.
+  mentions WHERE" was true. `scripts/metrics/guard.test.mjs` pins the exact
+  command that caused the loss. Since 2026-11-12 the rule also reaches SQL
+  that arrives in a file: `psql -f` is judged by the statements the file
+  holds, and blocked when the guard cannot read it (rules in
+  `scripts/lib/guard.mjs`, described in `scripts/README.md`).
 
 **When creating a database for a project, schedule its backup in the same
 sitting.** The gap between "there is data" and "there is a backup" is where this

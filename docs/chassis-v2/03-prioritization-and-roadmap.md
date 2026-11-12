@@ -144,6 +144,24 @@ F-01, F-02, F-03, F-07, F-08, F-09) and lane B (`templates/`, `.github/`,
 `estate-verifier` for the orchestrator probes, `documenter` for F-10. Owner:
 Kuma monitor, bucket, bucket credential into `~/.config/brotea/restic.env`.
 
+> **Progress 2026-11-12 — F-02 done in the repository, one observation left
+> for the host.** The guard's rules are `scripts/lib/guard.mjs`, applied by
+> `scripts/guard.mjs` behind the same hook entry, `scripts/guard-bash.sh`, so
+> `.claude/settings.json` does not change. Gate: `node --test
+> scripts/metrics/guard.test.mjs` PASS (26 tests) — `printenv`,
+> `node -e process.env`, `git -C` and `psql -f` blocked; no `node`, a crash, a
+> syntax error or an unreadable payload give `guard.unavailable` and exit 2,
+> never exit 0; a block writes `guard.blocked {rule, command_sha}` and never
+> the command. Two things moved beyond the row's text, both on purpose: the
+> branch is asked of the directory the command runs in, so a merge in a
+> feature worktree is no longer refused because the session sits on main; and
+> `psql -f` is judged by the statements in the file instead of banned, so a
+> migration by file still runs. Not verified from here, because it needs the
+> host: the first real `guard.blocked` row in `events` (the hook has
+> `DATABASE_URL` there; without it the row goes to `tmp/guard-events.ndjson`).
+> Left for UC-13, as designed: rules generated per step and the `self_edit`
+> rule of I-C5.
+
 ### Phase 1 — Ledger (week 1–2)
 
 **Why:** every later use case's postcondition is a registered event (02 §6).

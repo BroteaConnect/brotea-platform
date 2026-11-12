@@ -1,9 +1,53 @@
 # scripts
 
-Bash utilities shared by the platform: notify-telegram.sh <topic_id> "<msg>",
-guard-bash.sh (PreToolUse hook that blocks dangerous commands), etc.
+Utilities shared by the platform: notify-telegram.sh <topic_id> "<msg>",
+guard-bash.sh (PreToolUse hook that blocks dangerous commands, see below), etc.
 Every script must be executable, self-documenting (--help or header comment)
 and idempotent where possible. Do NOT hardcode tokens or URLs with secrets.
+
+## The Bash guard
+
+Every Bash tool call of an agent passes through `scripts/guard-bash.sh`, the
+PreToolUse hook named in `.claude/settings.json`. Three files, one job each:
+
+- `scripts/lib/guard.mjs` — the rules, as a pure module. It reads the command
+  the way bash does (statement by statement, through quotes, heredocs,
+  substitutions and `bash -c` strings) and judges each statement in the
+  directory it would run in.
+- `scripts/guard.mjs` — reads the hook payload, asks the rules, exits 0 or 2,
+  and leaves a trace.
+- `scripts/guard-bash.sh` — the entry point. It only exists so that a guard
+  that cannot run blocks: no `node`, a missing file, a syntax error or a crash
+  all end as exit 2 named `guard.unavailable`. The harness blocks on exit 2 and
+  nothing else, so without it a broken guard would let everything through.
+
+| Rule | Blocks |
+|---|---|
+| `push_main` | a push to main or master, however it is spelled; a bare push from a checkout that is on main; `--all` and `--mirror` |
+| `merge_main` | `git merge` in a checkout that is on main |
+| `sql_destructive` | `DROP TABLE`, `DROP DATABASE`, `TRUNCATE` in a command that talks to the database |
+| `sql_delete` | a `DELETE` with no `WHERE`, statement by statement |
+| `sql_file` | `psql -f`, `< file`, `\i` when the guard cannot read the file; a readable file is judged by its statements |
+| `secrets_read` | reading or copying `.env*` or `secrets/` |
+| `env_dump` | `printenv`, a bare `env`, `export -p`, `set`, `/proc/<pid>/environ` |
+| `env_print` | `echo` or `printf` of a variable that is a credential by its name |
+| `inline_env` | `node -e`, `python -c` and the like reading the whole environment or a credential |
+| `guard.unavailable` | a command it cannot read, a payload it cannot parse, its own failure |
+
+The branch that counts is the one of the directory the command runs in: after
+a `cd`, with `git -C`, inside a subshell. A directory only bash can name
+(`cd "$DIR"`) is not assumed to be safe, so name the path or the branch.
+
+A block is an `events` row, `guard.blocked {rule, command_sha}` or
+`guard.unavailable {reason, command_sha}`, with actor `guard`. The command text
+never enters it. With no database the same line goes to
+`tmp/guard-events.ndjson`.
+
+`node --test scripts/metrics/guard.test.mjs` is the gate: a new rule arrives
+with the command that needs it and with the ordinary commands it must not
+touch. The guard is not a sandbox: a step that writes a script and runs it
+reads whatever its environment holds, which is closed by not handing it the
+credentials (docs/chassis-v2/03, F-03), not here.
 
 ## Decisions
 
