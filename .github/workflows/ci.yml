@@ -22,23 +22,15 @@ jobs:
           node-version: 22
 
       # 1. Credentials. A token in the history has to be rotated, not deleted.
-      #    The patterns live in .github/secret-patterns.txt so that the
-      #    scanner does not find itself; that file is excluded by name.
+      #    The shapes live in .github/secret-patterns.txt so that the scanner
+      #    does not find itself; that file is skipped by name. The loop that
+      #    used to be here is scripts/scan-secrets.sh, so that the tests can
+      #    feed it a fake of every credential and watch it be caught
+      #    (scripts/metrics/secret-scan.test.mjs): for months it only knew the
+      #    shape of nine, and no key of Anthropic, Supabase, Twilio or Coolify
+      #    would have turned this step red.
       - name: No credentials in the tree
-        run: |
-          fail=0
-          while IFS= read -r pat; do
-            case "$pat" in ''|'#'*) continue ;; esac
-            # -e: without it, a pattern starting with '-' is taken as a grep
-            # OPTION, the step fails silently (|| true) and the check never runs.
-            hits=$(grep -rlE -e "$pat" . --exclude-dir=.git \
-                     --exclude=secret-patterns.txt || true)
-            if [ -n "$hits" ]; then
-              echo "::error::credential pattern in: $hits"
-              fail=1
-            fi
-          done < .github/secret-patterns.txt
-          exit $fail
+        run: bash scripts/scan-secrets.sh
 
       # 2. Syntax. A broken script is only discovered when the cron fires it
       #    at 4 a.m.

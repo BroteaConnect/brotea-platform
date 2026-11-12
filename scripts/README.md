@@ -49,6 +49,32 @@ touch. The guard is not a sandbox: a step that writes a script and runs it
 reads whatever its environment holds, which is closed by not handing it the
 credentials (docs/chassis-v2/03, F-03), not here.
 
+## Credentials and vendored skills in the tree
+
+Two checks that CI runs and that had never been seen to fail.
+
+`bash scripts/scan-secrets.sh` looks for the shape of a credential in every
+file and prints the shape's name and the files, never the match. The shapes
+are `.github/secret-patterns.txt`, one extended regular expression per line
+under a `#: name` line: the keys of Anthropic, Supabase (the service key, told
+apart from the public anon key by the role in its payload), Twilio, Coolify,
+Uptime Kuma, Slack, Groq, GitHub, Brevo, Telegram, a database URL with its
+password, and, for the services whose keys have no shape of their own, a name
+that says what it is set to a literal (`KUMA_PASS=…`, `"GLITCHTIP_TOKEN": "…"`).
+A reference (`$NAME`), a placeholder (`<token>`) and code (`process.env.NAME`)
+do not match. `scripts/metrics/secret-scan.test.mjs` provokes every line of
+that file with a fake built at run time; a pattern with no provocation fails
+the test, so a shape is added in both places or not at all.
+
+`node scripts/skills-lock.mjs --check` recomputes the hash of every skill
+vendored under `.agents/skills/` and compares it with `skills-lock.json`. A
+skill is a prompt the agents load and obey, written by somebody else, and the
+lock was a record nobody read. It also refuses a vendored skill the lock does
+not name and a link in `.claude/skills/` that points anywhere else. A vendored
+skill changes by reinstalling it with the `skills` CLI, which rewrites the
+lock, never by hand. `scripts/metrics/skills-lock.test.mjs` runs it on the
+committed tree.
+
 ## Decisions
 
 `node scripts/decision.mjs render` writes `docs/decisions/` (one ADR per row

@@ -162,6 +162,23 @@ Kuma monitor, bucket, bucket credential into `~/.config/brotea/restic.env`.
 > Left for UC-13, as designed: rules generated per step and the `self_edit`
 > rule of I-C5.
 
+> **Progress 2026-11-12 — F-05 done.** `.github/secret-patterns.txt` went from
+> nine shapes to twenty-four, each under a name: Anthropic, Supabase (service
+> key, secret key, access token), Twilio, Coolify, Uptime Kuma, Slack, Groq,
+> the Google client secret and the rest of GitHub's tokens, plus a credential
+> assigned in the open for the services whose keys have no shape (Kuma, Umami,
+> GlitchTip, the PocketBase superusers, a Twilio auth token, a Cloudflare
+> token). The scan is `scripts/scan-secrets.sh`, called by CI. Gates:
+> `node --test scripts/metrics/secret-scan.test.mjs` PASS — a fake of every
+> shape is caught by name and never printed, the roadmap's provocation (a
+> Supabase service key and a Twilio token in one commit) included, and a
+> pattern nobody provokes fails the test;
+> `node --test scripts/metrics/skills-lock.test.mjs` PASS — the 23 vendored
+> skills hash to `skills-lock.json` (`node scripts/skills-lock.mjs --check`),
+> and one line added to a vendored skill is caught. The provocation is a test
+> and not a commit pushed to CI: a commit that turns CI red on purpose would
+> have to be reverted, and the test runs on every pull request instead of once.
+
 ### Phase 1 — Ledger (week 1–2)
 
 **Why:** every later use case's postcondition is a registered event (02 §6).
