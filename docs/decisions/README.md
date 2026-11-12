@@ -7,10 +7,11 @@ row is canonical and the file is its mirror: edit the row, re-render, and let
 `render --check` (CI) prove the two agree. Prose sections may later be edited
 in a docs PR and ingested back into the row; the header never is.
 
-55 rows (33 accepted, 15 rejected, 7 proposed) in 2 records, one per sitting:
+56 rows (34 accepted, 15 rejected, 7 proposed) in 3 records, one per sitting:
 
 - `backfill-2026-10.json` — decided by human:owner on 2026-10-14; 47 rows (32 accepted, 15 rejected).
 - `record-2026-11-12.json` — decided by human:owner on 2026-11-12; 8 rows (1 accepted, 7 proposed).
+- `record-2026-11-12b.json` — decided by human:owner on 2026-11-12; 1 row (1 accepted).
 
 A `rejection` row is a deliberate non-goal with the condition that reopens it,
 so no analyst re-proposes it (D-0015). A `proposed` row is a recommendation
@@ -76,3 +77,4 @@ decision-audit job).
 | [D-0052](D-0052-the-server-stack-runs-on-the-cloudflare-adapter.md) | The server stack runs on the Cloudflare adapter over HTTPS; an app that needs a database socket stays on the host | design | platform | proposed | yes | — |
 | [D-0053](D-0053-the-single-host-envelope-is-amended-cloudflare.md) | The single-host envelope is amended: Cloudflare is an external runtime for stateless app code, not a second host | policy | platform | proposed | — | — |
 | [D-0054](D-0054-every-pull-request-gets-a-preview-deployment.md) | Every pull request gets a preview deployment that the ship step verifies before the merge | design | platform | proposed | yes | — |
+| [D-0055](D-0055-a-new-project-is-born-with-sign.md) | A new project is born with sign-in and the project chat, not with the public requirements form | policy | platform | accepted | yes | 2026-12-12 |
