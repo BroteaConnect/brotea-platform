@@ -1,0 +1,21 @@
+---
+// The project's chat, behind the gate. The gate is courtesy, as everywhere:
+// what a signed-in person may read or write is decided by the rules of the
+// two collections the chat owns (pb/schema.json), not by this page.
+//
+// Add `?protocol` to the address to see which render each card uses and the
+// events as they happen: the chat's own debugger, off by default.
+import Layout from '../../layouts/Layout.astro';
+import AuthGate from '../../components/AuthGate.astro';
+import ChatShell from '../../components/ChatShell.astro';
+import { localeOf, localePaths, t, unknownLocale } from '../../lib/i18n';
+
+export const getStaticPaths = localePaths;
+if (unknownLocale(Astro)) return new Response(null, { status: 404 });
+const locale = localeOf(Astro);
+---
+
+<Layout title={t(locale, 'chat.title')} locale={locale}>
+  <AuthGate locale={locale} />
+  <ChatShell locale={locale} />
+</Layout>

@@ -34,15 +34,35 @@ export const BRICK_INSTALLED = (rel) => /^(shared|astro|astro-ssr|react|i18n|pb)
 export const TREE_INSTALLED = (rel) => !/(^|\/)(README\.md|.*\.test\.mjs)$/.test(rel);
 
 /**
+ * The part of a brick's MANIFEST that reaches an app. The manifest is not
+ * copied, but since 2026-11-12 the composer writes two of its keys into the
+ * app's lockfile: the leaf the brick offers to the project chat and its
+ * maturity (`chat`, `stage`). The chat reads them from there and from nowhere
+ * else, so two apps carrying the same version with different leaves is the
+ * same broken promise as two different files under one number.
+ */
+export const BRICK_CARRIED = (manifest) => ({ stage: manifest?.stage ?? null, chat: manifest?.chat ?? null });
+
+/** JSON with its keys in order, so that reordering a block is not read as changing it. */
+const stable = (value) => JSON.stringify(value, (_, v) => (
+  v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]]))
+    : v
+));
+
+/**
  * @param {object} io
  * @param {string[]} io.changed  repo-relative paths changed against the base
  * @param {Array<{prefix: string, manifest: string, label: string, installed: (rel: string) => boolean}>} io.kinds
  *   where versioned things live, e.g. {prefix: 'feature-templates/', manifest: 'feature.json'}
  * @param {(path: string) => string|null} io.versionAt  version in the BASE tree, null if absent
  * @param {(path: string) => string|null} io.versionNow version in the working tree
+ * @param {(path: string) => object|null} [io.manifestAt]  the manifest in the BASE tree, for a kind
+ *   that declares `carried`: the part of its manifest an app ends up holding
+ * @param {(path: string) => object|null} [io.manifestNow] the manifest in the working tree
  * @returns {Array<{unit: string, label: string, version: string, files: string[]}>} offenders
  */
-export function unbumped({ changed, kinds, versionAt, versionNow }) {
+export function unbumped({ changed, kinds, versionAt, versionNow, manifestAt, manifestNow }) {
   const byUnit = new Map();
 
   for (const path of changed ?? []) {
@@ -55,8 +75,13 @@ export function unbumped({ changed, kinds, versionAt, versionNow }) {
     const inside = rest.slice(slash + 1);
     // The manifest itself is not "installed", but a change to it is exactly what
     // a bump looks like — so it never counts as evidence that a bump is owed.
-    if (inside === kind.manifest) continue;
-    if (!kind.installed(inside)) continue;
+    // With one exception: the part of it the composer copies into the app.
+    if (inside === kind.manifest) {
+      if (!kind.carried || !manifestAt || !manifestNow) continue;
+      const before = manifestAt(path);
+      const after = manifestNow(path);
+      if (!before || !after || stable(kind.carried(before)) === stable(kind.carried(after))) continue;
+    } else if (!kind.installed(inside)) continue;
     const key = `${kind.prefix}${unit}`;
     if (!byUnit.has(key)) byUnit.set(key, { unit, label: kind.label, manifest: `${key}/${kind.manifest}`, files: [] });
     byUnit.get(key).files.push(path);

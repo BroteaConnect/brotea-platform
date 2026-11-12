@@ -212,6 +212,15 @@ kept the old container serving instead of promoting a broken one.
   project's own Telegram topic (topics table, resolved by projects.slug);
   ctx.event(type, payload) inserts into events. `export const job = {...}`
   is also accepted.
+- Since 2026-11-12 a project's job may also hand the factory something to
+  build: ctx.proposeFeature({ request, title, description }) writes a
+  `features` row with status 'proposed' for the job's own project, the row
+  the bot and the WhatsApp front door write, with its 'feature.proposed'
+  event, at most once per `request` however often the job runs
+  (scripts/lib/job-features.mjs). `{ rehearse: true }` and --dry-run write
+  nothing. First consumer: the `chat` brick's jobs/chat-intake.mjs, which
+  turns what a project's admin plants in the chat into features
+  (docs/chat-contract.md).
 - Guarantees the chassis gives so job code stays dumb: at most one run per
   due window (guard = a scheduled_job.ran row, NOT a state file); failures
   isolated per job + scheduled_job.failed + alert to topic 19 + non-zero

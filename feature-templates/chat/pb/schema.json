@@ -1,0 +1,37 @@
+{
+  "$comment": "What the project's chat keeps. Two collections, both append-only from the browser: nothing here has an update or a delete rule, so a row is changed only by the factory, as a superuser. `chat_receipts` is the visible ledger: one row each time something was done from the chat, written by the chat itself and never by the leaf that did it, with the leaf's stage on it so a receipt from a flower reads as simulated for ever. `feature_requests` is what the plant leaf leaves behind: the project's admin describes a feature, and the row waits for the factory (jobs/chat-intake.mjs reads it every hour). Only an admin of this app may create one, only as themselves, and only in the first state: the rule pins `status` and `answer` because a rule is per record, not per field, and a request that arrives already marked as planted would be a lie the factory believes.",
+  "collections": [
+    {
+      "name": "chat_receipts",
+      "fields": [
+        { "name": "leaf", "text": 60, "required": true },
+        { "name": "kind", "select": ["query", "action", "screen"], "required": true },
+        { "name": "action", "text": 80 },
+        { "name": "summary", "text": 500 },
+        { "name": "stage", "select": ["flower", "fruit", "ripe"], "required": true },
+        { "name": "simulated", "bool": true },
+        { "name": "user", "relation": "users", "required": true }
+      ],
+      "access": {
+        "list": { "raw": "user = @request.auth.id || @request.auth.role = \"admin\" || @request.auth.role = \"superadmin\"" },
+        "view": { "raw": "user = @request.auth.id || @request.auth.role = \"admin\" || @request.auth.role = \"superadmin\"" },
+        "create": "own"
+      }
+    },
+    {
+      "name": "feature_requests",
+      "fields": [
+        { "name": "text", "text": 2000, "required": true },
+        { "name": "status", "select": ["requested", "received", "planted", "declined"], "required": true },
+        { "name": "simulated", "bool": true },
+        { "name": "answer", "text": 500 },
+        { "name": "user", "relation": "users", "required": true }
+      ],
+      "access": {
+        "list": { "raw": "user = @request.auth.id || @request.auth.role = \"admin\" || @request.auth.role = \"superadmin\"" },
+        "view": { "raw": "user = @request.auth.id || @request.auth.role = \"admin\" || @request.auth.role = \"superadmin\"" },
+        "create": { "raw": "(@request.auth.role = \"admin\" || @request.auth.role = \"superadmin\") && user = @request.auth.id && status = \"requested\" && answer = \"\"" }
+      }
+    }
+  ]
+}

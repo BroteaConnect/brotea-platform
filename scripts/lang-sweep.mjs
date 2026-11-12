@@ -16,6 +16,11 @@
 //     in Spanish, and its comments are already English.
 //   - `scripts/metrics/fixtures/`: captured output of real projects. Editing a
 //     fixture to please a language sweep would be editing the evidence.
+//   - `chat.label` and `chat.examples` in a brick's `feature.json`: the name of
+//     a leaf and the sentences somebody would type to it, in the languages the
+//     apps ship. They are copy, like `i18n/`, and live in the manifest because
+//     the chat reads them from the lockfile. Only those two keys: the rest of
+//     the manifest is read as usual, so a Spanish `description` is still caught.
 //
 // A single line may opt out with a trailing `lang-sweep: allow` comment — for
 // the handful of Spanish strings that live in otherwise English files because
@@ -69,9 +74,26 @@ const files = execSync('git ls-files -z --cached --others --exclude-standard', {
   // doing when you run the gate.
   .filter((rel) => existsSync(join(ROOT, rel)));
 
+// A brick's manifest without the two keys that are copy. It is re-serialised,
+// so a line number reported for a manifest that has a leaf is a line of this
+// reading, not of the file. A manifest that does not parse is read as it is:
+// it fails the catalog step by itself.
+const MANIFEST = /^feature-templates\/[^/]+\/feature\.json$/;
+function readable(rel, text) {
+  if (!MANIFEST.test(rel)) return text;
+  try {
+    const manifest = JSON.parse(text);
+    if (!manifest.chat || typeof manifest.chat !== 'object') return text;
+    const { label, examples, ...rest } = manifest.chat;
+    return JSON.stringify({ ...manifest, chat: rest }, null, 2);
+  } catch {
+    return text;
+  }
+}
+
 const hits = [];
 for (const rel of files.sort()) {
-  const lines = readFileSync(join(ROOT, rel), 'utf8').split('\n');
+  const lines = readable(rel, readFileSync(join(ROOT, rel), 'utf8')).split('\n');
   let score = 0;
   const samples = [];
   lines.forEach((line, i) => {

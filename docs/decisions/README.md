@@ -7,11 +7,12 @@ row is canonical and the file is its mirror: edit the row, re-render, and let
 `render --check` (CI) prove the two agree. Prose sections may later be edited
 in a docs PR and ingested back into the row; the header never is.
 
-56 rows (34 accepted, 15 rejected, 7 proposed) in 3 records, one per sitting:
+64 rows (34 accepted, 15 rejected, 15 proposed) in 4 records, one per sitting:
 
 - `backfill-2026-10.json` — decided by human:owner on 2026-10-14; 47 rows (32 accepted, 15 rejected).
 - `record-2026-11-12.json` — decided by human:owner on 2026-11-12; 8 rows (1 accepted, 7 proposed).
 - `record-2026-11-12b.json` — decided by human:owner on 2026-11-12; 1 row (1 accepted).
+- `record-2026-11-12c.json` — nothing decided yet; 8 rows (8 proposed).
 
 A `rejection` row is a deliberate non-goal with the condition that reopens it,
 so no analyst re-proposes it (D-0015). A `proposed` row is a recommendation
@@ -78,3 +79,11 @@ decision-audit job).
 | [D-0053](D-0053-the-single-host-envelope-is-amended-cloudflare.md) | The single-host envelope is amended: Cloudflare is an external runtime for stateless app code, not a second host | policy | platform | proposed | — | — |
 | [D-0054](D-0054-every-pull-request-gets-a-preview-deployment.md) | Every pull request gets a preview deployment that the ship step verifies before the merge | design | platform | proposed | yes | — |
 | [D-0055](D-0055-a-new-project-is-born-with-sign.md) | A new project is born with sign-in and the project chat, not with the public requirements form | policy | platform | accepted | yes | 2026-12-12 |
+| [D-0056](D-0056-a-feature-is-a-leaf-of-the-project-chat.md) | A feature is a leaf of the project chat only through a chat block in its manifest, at schema 2 | design | platform | proposed | yes | — |
+| [D-0057](D-0057-the-identifiers-of-the-chat-contract-are-english.md) | The identifiers of the chat contract are English, and the proposal's Spanish terms are the copy | design | platform | proposed | yes | — |
+| [D-0058](D-0058-a-new-project-is-born-with-the-chat-when.md) | A new project is born with the chat when the chat's leaf is promoted to fruit, not when the brick merges | policy | platform | proposed | yes | — |
+| [D-0059](D-0059-until-the-chassis-ledger-exists-a-receipt.md) | Until the chassis ledger exists, a receipt is a row in the project's own PocketBase, written by the chat | design | platform | proposed | yes | — |
+| [D-0060](D-0060-until-jev-exists-the-router-compares-what-was.md) | Until Jev exists, the router compares what was typed with the sentences each leaf declared, in the page | design | platform | proposed | yes | — |
+| [D-0061](D-0061-a-leaf-that-requires-consent-is-not-offered.md) | A leaf that requires consent is not offered until something can check consent | policy | platform | proposed | yes | — |
+| [D-0062](D-0062-a-request-planted-in-the-chat-becomes-a-proposed.md) | A request planted in the chat becomes a proposed feature of the project, as one asked for by WhatsApp does | policy | platform | proposed | yes | — |
+| [D-0063](D-0063-the-project-admin-is-named-in-the-order-that.md) | The project's admin is named in the order that creates the project, and staff administer it until somebody is | policy | platform | proposed | yes | — |

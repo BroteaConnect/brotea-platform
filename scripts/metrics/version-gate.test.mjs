@@ -3,10 +3,10 @@
 // files both be truthfully called 1.3.0. These are the cases that gate.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { unbumped, describeUnbumped, BRICK_INSTALLED, TREE_INSTALLED } from '../lib/version-gate.mjs';
+import { unbumped, describeUnbumped, BRICK_CARRIED, BRICK_INSTALLED, TREE_INSTALLED } from '../lib/version-gate.mjs';
 
 const KINDS = [
-  { prefix: 'feature-templates/', manifest: 'feature.json', label: 'brick', installed: BRICK_INSTALLED },
+  { prefix: 'feature-templates/', manifest: 'feature.json', label: 'brick', installed: BRICK_INSTALLED, carried: BRICK_CARRIED },
   { prefix: 'templates/', manifest: 'stack.json', label: 'template', installed: TREE_INSTALLED },
   { prefix: 'themes/', manifest: 'theme.json', label: 'theme', installed: TREE_INSTALLED },
 ];
@@ -95,4 +95,69 @@ test('each offender names its files, not a count', () => {
   assert.match(line, /brick 'auth' still says 1\.3\.0/);
   assert.match(line, /feature-templates\/auth\/i18n\/es\.json/);
   assert.match(line, /feature-templates\/auth\/shared\/src\/lib\/auth\.ts/);
+});
+
+// The manifest is not copied into an app, but two of its keys are: the leaf a
+// brick offers to the project chat, and its maturity. The composer writes them
+// into the lockfile and the chat reads them from there.
+const leaf = (over = {}) => ({ schema: 2, kind: 'action', thresholds: { act: 0.9, ask: 0.6 }, examples: { es: ['uno'] }, ...over });
+const carried = (before, after) => unbumped({
+  changed: ['feature-templates/chat/feature.json'],
+  kinds: KINDS,
+  versionAt: () => before.version,
+  versionNow: () => after.version,
+  manifestAt: () => before,
+  manifestNow: () => after,
+});
+
+test('promoting a leaf without a bump reaches no app, and is refused', () => {
+  const r = carried(
+    { version: '1.0.0', stage: 'flower', chat: leaf() },
+    { version: '1.0.0', stage: 'fruit', chat: leaf() },
+  );
+  assert.equal(r.length, 1);
+  assert.equal(r[0].unit, 'chat');
+  assert.deepEqual(r[0].files, ['feature-templates/chat/feature.json']);
+  assert.match(describeUnbumped(r[0]), /brick 'chat' still says 1\.0\.0/);
+});
+
+test('so is changing what the leaf says, or giving a brick its first leaf', () => {
+  assert.equal(carried(
+    { version: '1.0.0', stage: 'flower', chat: leaf() },
+    { version: '1.0.0', stage: 'flower', chat: leaf({ examples: { es: ['uno', 'dos'] } }) },
+  ).length, 1);
+  assert.equal(carried(
+    { version: '1.2.0' },
+    { version: '1.2.0', stage: 'flower', chat: leaf() },
+  ).length, 1);
+});
+
+test('the same change with a bump passes', () => {
+  assert.deepEqual(carried(
+    { version: '1.0.0', stage: 'flower', chat: leaf() },
+    { version: '1.1.0', stage: 'fruit', chat: leaf() },
+  ), []);
+});
+
+test('what an app does not carry still owes nothing: a description, or the order of the keys', () => {
+  assert.deepEqual(carried(
+    { version: '1.0.0', description: 'one', stage: 'flower', chat: leaf() },
+    { version: '1.0.0', description: 'another', stage: 'flower', chat: leaf() },
+  ), []);
+  assert.deepEqual(carried(
+    { version: '1.0.0', stage: 'flower', chat: { schema: 2, kind: 'action', thresholds: { act: 0.9, ask: 0.6 }, examples: { es: ['uno'] } } },
+    { version: '1.0.0', chat: { examples: { es: ['uno'] }, thresholds: { ask: 0.6, act: 0.9 }, kind: 'action', schema: 2 }, stage: 'flower' },
+  ), []);
+  // A brick with no leaf, before and after, is the case every other brick is in.
+  assert.deepEqual(carried({ version: '1.3.0', requires: [] }, { version: '1.3.0', requires: ['db'] }), []);
+});
+
+test('a caller that cannot read manifests keeps the old rule: the manifest alone owes nothing', () => {
+  const r = unbumped({
+    changed: ['feature-templates/chat/feature.json'],
+    kinds: KINDS,
+    versionAt: () => '1.0.0',
+    versionNow: () => '1.0.0',
+  });
+  assert.deepEqual(r, []);
 });
