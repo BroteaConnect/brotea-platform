@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 // decision.mjs — the decisions CLI, starting with the half that needs no database.
 //
-//   node scripts/decision.mjs render [--from <backfill.json>]   write docs/decisions/
-//   node scripts/decision.mjs render --check                    exit 1 if the mirror is stale
+//   node scripts/decision.mjs render [--from <record.json>]...   write docs/decisions/
+//   node scripts/decision.mjs render --check                     exit 1 if the mirror is stale
 //
 // A decision is a row (docs/chassis-v2/04 §1.6: the `decisions` table, with
 // `decision_transition()` as its only writer of status). Until that table
-// exists, the rows live in a curated backfill file beside this mirror
-// (docs/decisions/backfill-2026-10.json) and this command renders one ADR file
-// per row plus the README index. The row is canonical; the Markdown is a
-// rendered mirror whose header nobody edits by hand: the `rendered:` stamp
-// carries the backfill file's content hash, so a hand edit of a header, or a
-// row edited without re-rendering, makes `--check` fail with the file's path.
+// exists, the rows live in curated record files beside this mirror, one per
+// sitting (docs/decisions/backfill-2026-10.json, then record-<date>.json for
+// each later one), and this command renders one ADR file per row plus the
+// README index. Without --from it reads every docs/decisions/*.json. The row is
+// canonical; the Markdown is a rendered mirror whose header nobody edits by
+// hand: the `rendered:` stamp carries the content hash of the row's own record
+// file, so a hand edit of a header, or a row edited without re-rendering, makes
+// `--check` fail with the file's path, and a new sitting leaves the files of
+// the earlier ones byte-identical.
 //
 // The output is deterministic (no timestamps) so `--check` can be a byte
 // comparison and CI can run it without a database. `propose`, `accept`,
@@ -23,7 +26,7 @@ import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
-const DEFAULT_FROM = 'docs/decisions/backfill-2026-10.json';
+const DEFAULT_DIR = 'docs/decisions';
 
 const KINDS = ['recommendation', 'design', 'policy', 'rejection'];
 const STATUSES = ['proposed', 'accepted', 'rejected', 'deferred', 'implemented', 'verified', 'superseded'];
@@ -39,9 +42,10 @@ function usage(code = 0) {
   process.exit(code);
 }
 
-function arg(name) {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? null : (process.argv[i + 1] ?? null);
+function args(name) {
+  const out = [];
+  process.argv.forEach((a, i) => { if (a === name && process.argv[i + 1]) out.push(process.argv[i + 1]); });
+  return out;
 }
 
 // ---------- pure: row → text ----------
@@ -87,7 +91,8 @@ function wrap(text) {
 
 function evidenceOf(row) {
   if (row.status === 'rejected') return 'A rejection carries no evidence; the condition that reopens it is in the Decision.';
-  if (row.status === 'accepted' || row.status === 'proposed' || row.status === 'deferred') {
+  if (row.status === 'proposed') return 'None. The row is proposed: it binds nothing until the owner accepts it.';
+  if (row.status === 'accepted' || row.status === 'deferred') {
     return 'None yet. Evidence (PR urls, event ids, the gate\'s last PASS line) is rendered from `links` once the row reaches `implemented`.';
   }
   const links = row.links ?? {};
@@ -96,6 +101,8 @@ function evidenceOf(row) {
 }
 
 export function renderAdr(row, meta) {
+  // A proposed row has no decider yet, whatever its record says at the top.
+  const decided = row.status !== 'proposed';
   const front = {
     key: row.key,
     title: row.title,
@@ -104,9 +111,9 @@ export function renderAdr(row, meta) {
     plan: row.plan,
     status: row.status,
     proposed_by: row.proposed_by ?? meta.proposed_by,
-    decided_by: row.decided_by ?? meta.decided_by,
-    decided_at: row.decided_at ?? meta.decided_at,
-    owner: row.owner ?? meta.decided_by,
+    decided_by: decided ? (row.decided_by ?? meta.decided_by ?? null) : null,
+    decided_at: decided ? (row.decided_at ?? meta.decided_at ?? null) : null,
+    owner: row.owner ?? meta.owner ?? meta.decided_by ?? null,
     source: row.source,
     gate: row.gate ?? null,
     review_by: row.review_by ?? null,
@@ -132,25 +139,35 @@ export function renderAdr(row, meta) {
 }
 
 export function renderIndex(rows, meta) {
-  const byStatus = {};
-  for (const r of rows) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
-  const counts = Object.entries(byStatus).map(([s, n]) => `${n} ${s}`).join(', ');
+  const countsOf = (list) => {
+    const by = {};
+    for (const r of list) by[r.status] = (by[r.status] ?? 0) + 1;
+    return Object.entries(by).map(([st, n]) => `${n} ${st}`).join(', ');
+  };
+  const rowsOf = (n) => `${n} row${n === 1 ? '' : 's'}`;
+  // One record per sitting; a caller with a single file may pass it flat.
+  const records = meta.records ?? [{ file: meta.file, decided_by: meta.decided_by, decided_at: meta.decided_at, rows }];
   const cell = (s) => String(s ?? '—').replace(/\|/g, '\\|');
   const lines = [
     '# Decisions',
     '',
-    'One file per decision, rendered by `node scripts/decision.mjs render` from',
-    `\`${meta.file}\` — the curated rows that \`decision.mjs backfill\` loads into`,
-    'the `decisions` table once it exists (docs/chassis-v2/04 §1.6, UC-26). The row',
-    'is canonical and the file is its mirror: edit the row, re-render, and let',
+    'One file per decision, rendered by `node scripts/decision.mjs render` from the',
+    'record files beside it — the curated rows that `decision.mjs backfill` loads',
+    'into the `decisions` table once it exists (docs/chassis-v2/04 §1.6, UC-26). The',
+    'row is canonical and the file is its mirror: edit the row, re-render, and let',
     '`render --check` (CI) prove the two agree. Prose sections may later be edited',
     'in a docs PR and ingested back into the row; the header never is.',
     '',
-    `Decided by ${meta.decided_by} on ${meta.decided_at}; ${rows.length} rows (${counts}).`,
+    `${rowsOf(rows.length)} (${countsOf(rows)}) in ${records.length} record${records.length === 1 ? '' : 's'}, one per sitting:`,
+    '',
+    ...records.map((rec) => `- \`${rec.file}\` — ${rec.decided_by ? `decided by ${rec.decided_by} on ${rec.decided_at}` : 'nothing decided yet'}; ${rowsOf(rec.rows.length)} (${countsOf(rec.rows)}).`),
+    '',
     'A `rejection` row is a deliberate non-goal with the condition that reopens it,',
-    'so no analyst re-proposes it (D-0015). `review_by` is the date by which an',
-    'accepted decision is re-examined; a gate is the command whose PASS flips the',
-    'row to `verified` once it is implemented (run by the decision-audit job).',
+    'so no analyst re-proposes it (D-0015). A `proposed` row is a recommendation',
+    'waiting for the owner and binds nothing until it is accepted. `review_by` is',
+    'the date by which an accepted decision is re-examined; a gate is the command',
+    'whose PASS flips the row to `verified` once it is implemented (run by the',
+    'decision-audit job).',
     '',
     '| Key | Title | Kind | Scope | Status | Gate | Review by |',
     '|---|---|---|---|---|---|---|',
@@ -164,30 +181,37 @@ export function renderIndex(rows, meta) {
 
 // ---------- validation ----------
 
-function validate(doc) {
+// Every record at once: keys and slugs are unique across sittings, not per file.
+export function validateRecords(records) {
   const errors = [];
-  if (doc.schema !== 1) errors.push(`schema: expected 1, got ${doc.schema}`);
-  if (!Array.isArray(doc.decisions) || !doc.decisions.length) errors.push('decisions: empty');
-  for (const f of ['decided_by', 'decided_at']) if (!doc[f]) errors.push(`${f}: missing at the top level`);
-  const seen = new Set();
+  const seen = new Map();
   const slugs = new Map();
-  for (const r of doc.decisions ?? []) {
-    const at = r.key ?? '(no key)';
-    if (!KEY.test(r.key ?? '')) errors.push(`${at}: key must match D-NNNN`);
-    if (seen.has(r.key)) errors.push(`${at}: duplicate key`);
-    seen.add(r.key);
-    if (!KINDS.includes(r.kind)) errors.push(`${at}: kind must be one of ${KINDS.join('|')}`);
-    if (!STATUSES.includes(r.status)) errors.push(`${at}: status must be one of ${STATUSES.join('|')}`);
-    for (const f of ['title', 'scope', 'plan', 'source', 'context', 'decision', 'rationale']) {
-      if (!r[f]) errors.push(`${at}: ${f} is required`);
+  for (const { file, doc } of records) {
+    const push = (m) => errors.push(`${file}: ${m}`);
+    if (doc.schema !== 1) push(`schema: expected 1, got ${doc.schema}`);
+    if (!Array.isArray(doc.decisions) || !doc.decisions.length) push('decisions: empty');
+    // A sitting that only proposes has nobody to name as the decider.
+    if ((doc.decisions ?? []).some((r) => r.status !== 'proposed')) {
+      for (const f of ['decided_by', 'decided_at']) if (!doc[f]) push(`${f}: missing at the top level`);
     }
-    if (r.kind === 'rejection' && r.status !== 'rejected') errors.push(`${at}: a rejection row is rejected`);
-    if (['accepted', 'deferred'].includes(r.status) && !DATE.test(r.review_by ?? '')) errors.push(`${at}: ${r.status} needs review_by`);
-    if (r.review_by && !DATE.test(r.review_by)) errors.push(`${at}: review_by is not a date`);
-    if (r.title) {
-      const s = slugOf(r.title);
-      if (slugs.has(s)) errors.push(`${at}: slug collides with ${slugs.get(s)} (${s})`);
-      slugs.set(s, r.key);
+    for (const r of doc.decisions ?? []) {
+      const at = r.key ?? '(no key)';
+      if (!KEY.test(r.key ?? '')) push(`${at}: key must match D-NNNN`);
+      if (seen.has(r.key)) push(`${at}: duplicate key${seen.get(r.key) === file ? '' : ` (also in ${seen.get(r.key)})`}`);
+      seen.set(r.key, file);
+      if (!KINDS.includes(r.kind)) push(`${at}: kind must be one of ${KINDS.join('|')}`);
+      if (!STATUSES.includes(r.status)) push(`${at}: status must be one of ${STATUSES.join('|')}`);
+      for (const f of ['title', 'scope', 'plan', 'source', 'context', 'decision', 'rationale']) {
+        if (!r[f]) push(`${at}: ${f} is required`);
+      }
+      if (r.kind === 'rejection' && r.status !== 'rejected') push(`${at}: a rejection row is rejected`);
+      if (['accepted', 'deferred'].includes(r.status) && !DATE.test(r.review_by ?? '')) push(`${at}: ${r.status} needs review_by`);
+      if (r.review_by && !DATE.test(r.review_by)) push(`${at}: review_by is not a date`);
+      if (r.title) {
+        const s = slugOf(r.title);
+        if (slugs.has(s)) push(`${at}: slug collides with ${slugs.get(s)} (${s})`);
+        slugs.set(s, r.key);
+      }
     }
   }
   return errors;
@@ -196,28 +220,47 @@ function validate(doc) {
 // ---------- render ----------
 
 function render({ from, check }) {
-  const path = join(ROOT, from);
-  if (!existsSync(path)) { console.error(`decision: ${from} not found`); process.exit(2); }
-  const raw = readFileSync(path);
-  const doc = JSON.parse(raw.toString());
-  const errors = validate(doc);
+  const files = from.length ? from
+    : readdirSync(join(ROOT, DEFAULT_DIR)).filter((n) => n.endsWith('.json')).sort().map((n) => `${DEFAULT_DIR}/${n}`);
+  if (!files.length) { console.error(`decision: no record file in ${DEFAULT_DIR}/`); process.exit(2); }
+  const records = [];
+  for (const file of files) {
+    const path = join(ROOT, file);
+    if (!existsSync(path)) { console.error(`decision: ${file} not found`); process.exit(2); }
+    const raw = readFileSync(path);
+    records.push({ file, path, raw, doc: JSON.parse(raw.toString()) });
+  }
+  const dir = dirname(records[0].path);
+  if (records.some((rec) => dirname(rec.path) !== dir)) {
+    console.error('decision: record files must share one directory, the one their mirror is written to');
+    process.exit(2);
+  }
+  const errors = validateRecords(records);
   if (errors.length) {
-    for (const e of errors) console.error(`${from}: ${e}`);
+    for (const e of errors) console.error(e);
     process.exit(1);
   }
-  const dir = dirname(path);
-  const meta = {
-    file: basename(path),
-    hash: createHash('sha256').update(raw).digest('hex').slice(0, 12),
-    decided_by: doc.decided_by,
-    decided_at: doc.decided_at,
-    proposed_by: doc.proposed_by ?? 'agent',
-    fileOf: (r) => `${r.key}-${slugOf(r.title)}.md`,
-  };
-  const rows = [...doc.decisions].sort((a, b) => a.key.localeCompare(b.key));
+  const fileOf = (r) => `${r.key}-${slugOf(r.title)}.md`;
   const want = new Map();
-  for (const r of rows) want.set(meta.fileOf(r), renderAdr(r, meta));
-  want.set('README.md', renderIndex(rows, meta));
+  const all = [];
+  const index = [];
+  for (const rec of records) {
+    const meta = {
+      file: basename(rec.path),
+      hash: createHash('sha256').update(rec.raw).digest('hex').slice(0, 12),
+      decided_by: rec.doc.decided_by,
+      decided_at: rec.doc.decided_at,
+      owner: rec.doc.owner,
+      proposed_by: rec.doc.proposed_by ?? 'agent',
+      fileOf,
+    };
+    const rows = [...rec.doc.decisions].sort((a, b) => a.key.localeCompare(b.key));
+    for (const r of rows) want.set(fileOf(r), renderAdr(r, meta));
+    all.push(...rows);
+    index.push({ file: meta.file, decided_by: meta.decided_by, decided_at: meta.decided_at, rows });
+  }
+  all.sort((a, b) => a.key.localeCompare(b.key));
+  want.set('README.md', renderIndex(all, { fileOf, records: index }));
 
   const stale = [];
   for (const [name, text] of want) {
@@ -229,15 +272,16 @@ function render({ from, check }) {
   const stray = readdirSync(dir).filter((n) => /^D-\d{4}-.*\.md$/.test(n) && !want.has(n));
 
   const rel = relative(ROOT, dir);
+  const sources = `${records.length} record file${records.length === 1 ? '' : 's'}`;
   if (check) {
-    for (const n of stale) console.error(`${rel}/${n}: stale, run: node scripts/decision.mjs render --from ${from}`);
-    for (const n of stray) console.error(`${rel}/${n}: no row in ${from}`);
+    for (const n of stale) console.error(`${rel}/${n}: stale, run: node scripts/decision.mjs render`);
+    for (const n of stray) console.error(`${rel}/${n}: no row in any record file`);
     if (stale.length || stray.length) process.exit(1);
-    console.log(`decision: ${rel}/ mirrors ${from} (${rows.length} rows)`);
+    console.log(`decision: ${rel}/ mirrors ${sources} (${all.length} rows)`);
     return;
   }
-  console.log(`decision: wrote ${stale.length} of ${want.size} files in ${rel}/ (${rows.length} rows)`);
-  for (const n of stray) console.error(`${rel}/${n}: no row in ${from}; delete it or add the row`);
+  console.log(`decision: wrote ${stale.length} of ${want.size} files in ${rel}/ from ${sources} (${all.length} rows)`);
+  for (const n of stray) console.error(`${rel}/${n}: no row in any record file; delete it or add the row`);
   if (stray.length) process.exit(1);
 }
 
@@ -246,7 +290,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [cmd] = process.argv.slice(2);
   if (!cmd || cmd === '--help' || cmd === '-h') usage(0);
   if (cmd === 'render') {
-    render({ from: arg('--from') ?? DEFAULT_FROM, check: process.argv.includes('--check') });
+    render({ from: args('--from'), check: process.argv.includes('--check') });
   } else {
     console.error(`decision: unknown command "${cmd}" (only render exists until the decisions table does)`);
     usage(1);
