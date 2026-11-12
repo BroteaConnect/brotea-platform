@@ -37,7 +37,18 @@
 //     call used to publish its first argument and drop the message
 //   · ctx.alert(text) sends to Alertas — for a platform job whose finding is
 //     not news for one project but a problem for the fleet
-//   · --dry-run neutralises ctx.event, ctx.notify and ctx.alert — AND NOTHING
+//   · ctx.proposeFeature({ request, title, description }) hands the factory
+//     something to build: a `features` row with status 'proposed' for THIS
+//     project, the row the bot writes for a proposal in Telegram, and the
+//     'feature.proposed' event beside it. At most once per `request` (the id
+//     of the row that asks), however many times the job runs, because a
+//     second feature is a second build. `{ rehearse: true }` writes nothing
+//     and only answers whether the project exists and whether the request was
+//     already proposed. It returns { project_id, feature_id, created,
+//     rehearsed } and throws when the platform has no project for the slug
+//     (scripts/lib/job-features.mjs)
+//   · --dry-run neutralises ctx.event, ctx.notify and ctx.alert, and turns
+//     ctx.proposeFeature into its rehearsal — AND NOTHING
 //     ELSE. It is NOT a sandbox. ctx.pb is still a live superuser client
 //     against the project's production PocketBase, and ctx.env still holds
 //     the real chassis secrets (deliberately: a rehearsal has to be able to
@@ -54,6 +65,7 @@ import { readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { alertFor } from './lib/job-alerts.mjs';
 import { isJobFile } from './lib/job-files.mjs';
+import { proposeFeatureSql, readProposed, rehearseFeatureSql } from './lib/job-features.mjs';
 import { pbClients } from './lib/job-pb.mjs';
 import { eventType, jsonLit } from './lib/sql-literal.mjs';
 import { configPath, readEnvFile } from './lib/project-env.mjs';
@@ -321,6 +333,17 @@ for (const { slug, file, path } of discover()) {
     alert: (text) => {
       if (dryRun) { console.log(`--- ${slug}/${name} → topic ${ALERTS_TOPIC} (dry-run) ---\n${text}\n---`); return; }
       send(ALERTS_TOPIC, text);
+    },
+    // The one thing a job may write to the platform besides an event: a
+    // feature for its own project. The slug is the one this job was found
+    // under, never one the job names, and a dry run asks without writing.
+    proposeFeature: (feature, { rehearse = false } = {}) => {
+      if (slug === PLATFORM) throw new Error('proposeFeature: a platform job has no project to propose to');
+      const rehearsed = dryRun || rehearse;
+      const statement = rehearsed
+        ? rehearseFeatureSql({ slug, feature })
+        : proposeFeatureSql({ slug, job: name, feature });
+      return { ...readProposed(sql(statement), slug), rehearsed };
     },
   };
   try {

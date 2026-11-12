@@ -13,6 +13,7 @@
 // different from one another. What they share is the shape of the data.
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { compileFields } from './fields.mjs';
 
 
 /** PocketBase field -> TypeScript type. Unknown field types become `unknown`. */
@@ -56,7 +57,13 @@ export function renderModel(repo) {
   ];
   for (const col of schema.collections ?? []) {
     const name = pascal(col.name);
-    const fields = col.fields ?? [];
+    // The fields as `pb-schema.mjs` will deploy them, not as the brick wrote
+    // them. A brick may write intent (`{ "name": "status", "select": [...] }`)
+    // and until 2026-11-12 this read the raw field: it has no `type`, so every
+    // column of the first schema to use the vocabulary was typed `unknown`.
+    // Compiling also adds the timestamps the deploy adds, so the model has
+    // the `created` a screen sorts by.
+    const fields = compileFields(col);
     for (const f of fields.filter((x) => x.type === 'select' && (x.values ?? []).length)) {
       const constName = `${upper(col.name)}_${upper(f.name)}`;
       lines.push(`export const ${constName} = [${(f.values ?? []).map((v) => `'${v}'`).join(', ')}] as const;`);

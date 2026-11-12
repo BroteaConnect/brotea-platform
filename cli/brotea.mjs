@@ -9,12 +9,14 @@
 //   brotea theme <name> [--app <path>]
 //   brotea i18n <check|add|promote|sync> [<locale>] [--app <path>] [--fix]
 //   brotea list [stacks|features|themes|locales]
+//   brotea defaults                             the features a new project is created with
 import {
   readFileSync, writeFileSync, existsSync, readdirSync, statSync, cpSync, mkdirSync,
 } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
 import { renderModel } from '../scripts/lib/model.mjs';
 import { templateVerdict } from '../scripts/lib/template-range.mjs';
+import { defaultFeatures, lockEntry, validateChat } from '../scripts/lib/chat-block.mjs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -25,7 +27,7 @@ const THEMES = join(ROOT, 'themes');
 const FACTORIES = join(ROOT, 'factory-templates');
 const I18N = join(ROOT, 'i18n');
 const QUALITY = join(ROOT, 'quality');
-const VERSION = '0.7.0'; // composer version, recorded in every brotea.json
+const VERSION = '0.8.0'; // composer version, recorded in every brotea.json
 const DEFAULT_THEME = 'brotea';
 
 const die = (m) => { console.error(`✖ ${m}`); process.exit(1); };
@@ -164,8 +166,13 @@ const listThemes = () =>
 // security-critical engine as a pinned library dependency"; until the `ui`
 // brick (Radix) nothing needed one, so nothing carried it. The composer does
 // not run npm — it says so, and `npm ci` in the Dockerfile refuses a stale lock.
+// `stage` and `chat` (2026-11-12): the leaf a brick offers to the project's
+// chat, and how mature it is. The chat reads them from the lockfile and from
+// nowhere else, so they are validated here, where they are written
+// (scripts/lib/chat-block.mjs, docs/chat-contract.md).
 const MANIFEST_KEYS = new Set([
   'name', 'version', 'description', 'requires', 'stacks', 'render', 'template', 'dependencies', 'env', 'services', 'wire',
+  'stage', 'chat',
 ]);
 
 function validateManifest(name, m) {
@@ -195,6 +202,7 @@ function validateManifest(name, m) {
       && Object.entries(m.dependencies).every(([k, v]) => k && typeof v === 'string' && /^[\^~]?\d+\.\d+\.\d+/.test(v));
     if (!ok) fail(`dependencies must be { "<package>": "<pinned range, e.g. ^1.2.3>" }`);
   }
+  for (const problem of validateChat({ stage: m.stage, chat: m.chat })) fail(problem);
   for (const e of (m.env || [])) if (!e.key) fail(`env entry without 'key'`);
   for (const s of (m.services || [])) {
     if (!s.name) fail(`service entry without 'name'`);
@@ -455,6 +463,9 @@ function installFeature(appDir, stack, name, brotea, chain = [], opts = {}) {
     ...(collections.length ? { collections: collections.sort() } : {}),
     ...(m.services && m.services.length
       ? { services: m.services.map((s) => s.name) } : {}),
+    // The leaf this brick offers to the project's chat, and its maturity. The
+    // chat page reads them from here at build time: no block, no button.
+    ...lockEntry(m),
   };
   log(`+ installed ${name}@${m.version}`);
 }
@@ -1356,8 +1367,18 @@ function cmdList({ pos }) {
     const m = manifest(f);
     const req = m.requires && m.requires.length ? `  requires: ${m.requires.join(',')}` : '';
     const srv = m.render === 'server' ? '  needs: a server' : '';
-    log(`  - ${f}@${m.version}  [${m.stacks.join(',')}]${req}${srv}  — ${m.description || ''}`);
+    const leaf = m.chat ? `  leaf: ${m.chat.kind}/${m.chat.render} · ${m.stage}` : '';
+    log(`  - ${f}@${m.version}  [${m.stacks.join(',')}]${req}${srv}${leaf}  — ${m.description || ''}`);
   }
+}
+
+// What a new project is created with. It is a verb and not a sentence in a
+// skill because the answer changes with the catalog: sign-in and the project
+// chat once the chat's leaf bears fruit, the landing with its form until then
+// (decision D-0055). Promoting the chat brick is what flips it.
+function cmdDefaults() {
+  const stage = listFeatures().includes('chat') ? manifest('chat').stage : undefined;
+  log(defaultFeatures(stage).join(','));
 }
 
 const { pos, opts } = parseArgs(process.argv.slice(2));
@@ -1370,6 +1391,7 @@ else if (cmd === 'quality') cmdQuality({ pos, opts });
 else if (cmd === 'template') cmdTemplate({ pos, opts });
 else if (cmd === 'new-factory') cmdNewFactory({ pos, opts });
 else if (cmd === 'list') cmdList({ pos, opts });
+else if (cmd === 'defaults') cmdDefaults();
 else log(`brotea — template factory
 
 usage:
@@ -1388,4 +1410,5 @@ usage:
                                                re-copy the files the template OWNS (stack.json 'owned');
                                                --adopt records provenance for a lockfile that has none
   brotea new-factory <type> <target-dir>
-  brotea list [stacks|features|themes|locales]`);
+  brotea list [stacks|features|themes|locales]
+  brotea defaults                              the features a new project is created with`);

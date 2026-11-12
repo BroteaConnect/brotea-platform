@@ -1,0 +1,70 @@
+{
+  "name": "chat",
+  "version": "1.0.0",
+  "description": "The project's chat, behind sign-in: one conversation where every installed feature that declares a `chat` block is a leaf, read from the lockfile at build time. It ships one leaf of its own, the one a new project needs first: the project's admin describes a feature and plants it, which leaves a receipt in the ledger and a request that the factory takes as a proposed feature of the project. The chat writes every receipt; a leaf only asks for one.",
+  "requires": [
+    "auth@>=1.7.0"
+  ],
+  "stacks": [
+    "astro"
+  ],
+  "env": [],
+  "services": [],
+  "stage": "flower",
+  "chat": {
+    "schema": 2,
+    "label": {
+      "es": "Plantar una feature",
+      "en": "Plant a feature"
+    },
+    "kind": "action",
+    "render": "a2ui",
+    "dryRun": true,
+    "thresholds": {
+      "act": 0.9,
+      "ask": 0.6
+    },
+    "receipt": "chassis",
+    "examples": {
+      "es": [
+        "quiero añadir una feature nueva",
+        "necesito una función nueva en el proyecto",
+        "añade una sección nueva",
+        "quiero plantar una feature",
+        "me gustaría tener una pantalla nueva",
+        "podéis añadir una función",
+        "falta una funcionalidad en el proyecto",
+        "quiero pedir una mejora",
+        "necesito que el proyecto haga algo nuevo",
+        "añadir una feature al proyecto",
+        "quiero una funcionalidad nueva",
+        "pedir una feature nueva"
+      ],
+      "en": [
+        "I want to add a new feature",
+        "I need a new function in the project",
+        "add a new section",
+        "I want to plant a feature",
+        "I would like a new screen",
+        "can you add a function",
+        "the project is missing a feature",
+        "I want to request an improvement",
+        "I need the project to do something new",
+        "request a new feature"
+      ]
+    }
+  },
+  "wire": {
+    "astro": [
+      {
+        "file": "src/components/Nav.astro",
+        "inserts": [
+          {
+            "anchor": "<!-- brotea:nav -->",
+            "line": "  <a href={localePath(locale, '/chat')}>{t(locale, 'chat.nav')}</a>"
+          }
+        ]
+      }
+    ]
+  }
+}

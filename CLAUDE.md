@@ -20,7 +20,9 @@ Three exceptions, each for a reason:
   strings, stay Spanish.
 - **App copy is data, not language.** `src/locales/es.json`, `i18n/` and a
   brick's `i18n/` ship Spanish because Spanish is one of the two required
-  languages of every app. Never "translate" those to English.
+  languages of every app. Never "translate" those to English. The same holds
+  for `chat.label` and `chat.examples` in a brick's `feature.json`: the name
+  of a leaf and the sentences somebody types to it (docs/chat-contract.md).
 - **Names already in production stay.** A project slug, a repo name, a domain,
   a collection or an env var that exists today is an identifier: renaming it
   breaks deploys, DNS and rows. New ones are English; old ones are left alone

@@ -20,7 +20,7 @@
 // bumped for an unrelated reason — both of f4-canary's blocks appeared minutes
 // apart, from a bump that touched neither file.
 import { execFileSync } from 'node:child_process';
-import { unbumped, describeUnbumped, BRICK_INSTALLED, TREE_INSTALLED } from './lib/version-gate.mjs';
+import { unbumped, describeUnbumped, BRICK_CARRIED, BRICK_INSTALLED, TREE_INSTALLED } from './lib/version-gate.mjs';
 
 const args = process.argv.slice(2);
 const at = (flag, fallback) => {
@@ -31,7 +31,7 @@ const base = at('--base', 'origin/main');
 const head = at('--head', 'HEAD');
 
 const KINDS = [
-  { prefix: 'feature-templates/', manifest: 'feature.json', label: 'brick', installed: BRICK_INSTALLED },
+  { prefix: 'feature-templates/', manifest: 'feature.json', label: 'brick', installed: BRICK_INSTALLED, carried: BRICK_CARRIED },
   { prefix: 'templates/', manifest: 'stack.json', label: 'template', installed: TREE_INSTALLED },
   { prefix: 'themes/', manifest: 'theme.json', label: 'theme', installed: TREE_INSTALLED },
 ];
@@ -50,16 +50,18 @@ try {
 }
 
 const changed = git('diff', '--name-only', `${mergeBase}...${head}`).split('\n').filter(Boolean);
-const versionIn = (ref) => (path) => {
+const manifestIn = (ref) => (path) => {
   try {
-    return JSON.parse(git('show', `${ref}:${path}`)).version ?? null;
+    return JSON.parse(git('show', `${ref}:${path}`));
   } catch {
     return null;
   }
 };
+const versionIn = (ref) => (path) => manifestIn(ref)(path)?.version ?? null;
 
 const offenders = unbumped({
   changed, kinds: KINDS, versionAt: versionIn(mergeBase), versionNow: versionIn(head),
+  manifestAt: manifestIn(mergeBase), manifestNow: manifestIn(head),
 });
 
 if (!offenders.length) {

@@ -152,16 +152,32 @@ jobs:
       #          `landing` is in the list since 2026-09-03: its 1.1.0 page
       #          failed `astro check` on every fresh app for weeks, because the
       #          step below that composes it never built it.
+      #          `chat` is in it since it exists (2026-11-12): its shell imports
+      #          `auth`, `db` and the app's own lockfile, and reads a leaf's
+      #          module with a glob, none of which a unit test resolves. Beside
+      #          `landing` on purpose: a project born with the chat can take a
+      #          landing later, so the two must compose.
       - name: A composed app passes its own gate
         run: |
           node cli/brotea.mjs new check-canary --stack astro \
-            --features social-calendar,admin-users,landing --dir /tmp/check-canary
+            --features social-calendar,admin-users,landing,chat --dir /tmp/check-canary
           # The gate is what every real app runs; syncing it here means this
           # step tests the same command the fleet's CI does, not a lookalike.
           node cli/brotea.mjs quality sync --app /tmp/check-canary
           cd /tmp/check-canary
           npm install --no-audit --no-fund --silent
           npm test
+          # The chat was built, in both languages, and its leaf's module is a
+          # chunk of its own: loaded when the leaf is asked for, not before.
+          for f in dist/chat/index.html dist/en/chat/index.html; do
+            grep -q 'id="brotea-chat-data"' "$f" || { echo "::error::$f was built without the chat"; exit 1; }
+          done
+          node -e '
+            const page = require("fs").readFileSync("dist/chat/index.html", "utf8");
+            const data = JSON.parse(/id="brotea-chat-data"[^>]*>([^<]*)</.exec(page)[1]);
+            const ok = data.leaves.some((l) => l.id === "chat" && l.kind === "action") && data.copy["chat.plant.action"];
+            if (!ok) { console.error("::error::the built chat has no plant leaf:", JSON.stringify(data.leaves)); process.exit(1); }
+          '
 
       # 5a-ante-bis. And the same for react, which is not a formality: `auth`
       #              is the one brick with two real halves, and the fleet's only

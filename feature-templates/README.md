@@ -85,6 +85,8 @@ lands both.
 | `env` | keys appended to the app's `.env.example` |
 | `services` | platform services the deploy skill provisions per app |
 | `wire` | per-stack idempotent inserts at base anchors — including nav links |
+| `stage` | maturity of the brick's leaf in the project chat: `bud`, `flower`, `fruit` or `ripe`. The factory sets it; a brick does not promote itself. Only with `chat` |
+| `chat` | the leaf the brick offers to the project chat: what kind it is, who paints it, when the chat acts or asks, and the sentences somebody would type to it. Validated by `scripts/lib/chat-block.mjs` and written into the app's lockfile, which is the only place the chat reads leaves from. The whole block is in `docs/chat-contract.md`. Added 2026-11-12 with the `chat` brick |
 
 This table is the whole set. The composer **refuses** a manifest carrying any
 other field, because ignoring one is how two dead fields survived: every brick
@@ -110,6 +112,12 @@ reason.
 
 `README.md`, `wire.md` and `tests/` are not installed and owe nothing.
 
+`stage` and `chat` owe a bump too, although they live in `feature.json`: the
+composer copies them into the app's lockfile, an app learns its leaves from
+there, and the lockfile only moves when the brick is installed again at a new
+version. Promoting a leaf, or changing its sentences, with no bump reaches no
+app, so the gate refuses it like a changed file.
+
 ## Rules
 
 - A feature never imports another feature directly — only shared primitives
@@ -120,6 +128,16 @@ reason.
 
 ## Catalog
 
+- **chat** `[astro]` — the project's chat, behind sign-in. Every installed
+  brick that declares a `chat` block is a leaf of it, read from the lockfile at
+  build time, and what a leaf shows is painted by the chat from a closed
+  catalog. It ships one leaf of its own: the project's admin describes a
+  feature and plants it, which leaves a receipt in `chat_receipts` and a row
+  that `jobs/chat-intake.mjs` turns into a proposed feature of the project,
+  telling its Telegram topic. `requires: auth`. Its `stage` is also what
+  decides whether a planted request is built or only rehearsed, and whether
+  a new project is born with it: `node cli/brotea.mjs defaults`. See its
+  `wire.md` and `docs/chat-contract.md`.
 - **auth** `[react, astro]` — sign in with a Brotea account (Supabase Auth) and
   become an authorized user of the app's PocketBase. `requires: db`; the client
   secret never reaches the bundle because the exchange happens inside

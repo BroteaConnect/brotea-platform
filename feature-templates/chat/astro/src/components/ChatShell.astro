@@ -1,0 +1,930 @@
+---
+// ChatShell.astro — the project's chat, as the owner drew it ("Integración
+// Chat Brotea"): a dark header, a thread of bubbles and cards, and one line to
+// type in.
+//
+// The chat does not invent buttons. Its leaves are read HERE, at build time,
+// from the app's own lockfile: a feature has a leaf only if its entry in
+// brotea.json carries a `chat` block, and a leaf that is still a bud has no
+// button at all. What a leaf may show is a closed catalog (chat-core.mjs), so
+// everything on screen is painted by this file, with the app's tokens.
+//
+// Two factory gotchas shape the markup, the same two as AuthGate:
+//  1. Astro scoped styles never match `createElement` DOM. Every piece the
+//     script adds is therefore cloned from a server-rendered <template>, where
+//     the scope attribute is already on it.
+//  2. `[hidden]` loses to any author `display` rule, so an unused part of a
+//     card is removed or left empty (`:empty` hides it), never hidden.
+//
+// Copy: every `chat.*` key of the app travels to the script as data, in the
+// reader's language. Importing the i18n runtime from the script instead would
+// put every dictionary of the app in the bundle.
+import { DEFAULT_LOCALE, t } from '../lib/i18n';
+import { leavesOf } from '../lib/chat-core.mjs';
+import lock from '../../brotea.json';
+
+interface Props { locale: string }
+const { locale } = Astro.props;
+
+const leaves = leavesOf(lock, locale, DEFAULT_LOCALE);
+
+const dictionaries = import.meta.glob('../locales/*.json', { eager: true }) as Record<string, { default: Record<string, string> }>;
+const base = dictionaries[`../locales/${DEFAULT_LOCALE}.json`]?.default ?? {};
+const copy = Object.fromEntries(
+  Object.keys(base).filter((key) => key.startsWith('chat.')).map((key) => [key, t(locale, key)]),
+);
+// `<` is escaped so that no sentence, in any language, can close the script.
+const data = JSON.stringify({ locale, leaves, copy }).replace(/</g, '\\u003c');
+---
+
+<section class="chat" id="brotea-chat">
+  <header class="chat-head invert">
+    <span class="chat-mark" aria-hidden="true"><span></span></span>
+    <div class="chat-id">
+      <h1 class="chat-title">{t(locale, 'chat.title')}</h1>
+      <p class="chat-sub">{t(locale, 'chat.leaves', { count: leaves.length })}</p>
+    </div>
+  </header>
+
+  <div class="chat-scroll" id="chat-scroll">
+    <ol class="chat-thread" id="chat-thread" aria-live="polite" aria-relevant="additions"></ol>
+  </div>
+
+  <form class="chat-composer" id="chat-form">
+    <label class="chat-sr" for="chat-input">{t(locale, 'chat.input.label')}</label>
+    <input
+      id="chat-input" name="text" type="text" required
+      autocomplete="off" enterkeyhint="send" maxlength="2000"
+      placeholder={t(locale, 'chat.input.placeholder')}
+    />
+    <button type="submit" class="chat-send" aria-label={t(locale, 'chat.send')}>↑</button>
+  </form>
+
+  <aside class="chat-log" aria-label={t(locale, 'chat.log.title')}>
+    <p class="chat-log-title">{t(locale, 'chat.log.title')}</p>
+    <ol id="chat-log"></ol>
+  </aside>
+
+  <template id="chat-tpl-user"><li class="msg msg-user"><p></p></li></template>
+  <template id="chat-tpl-agent"><li class="msg msg-agent"><p></p></li></template>
+  <template id="chat-tpl-choice">
+    <li class="msg msg-choice">
+      <button type="button" class="choice choice-yes">{t(locale, 'chat.ask.yes')}</button>
+      <button type="button" class="choice choice-no">{t(locale, 'chat.ask.no')}</button>
+    </li>
+  </template>
+  <template id="chat-tpl-card">
+    <li class="msg msg-card">
+      <article class="card">
+        <header class="card-head">
+          <span class="card-dot" aria-hidden="true"></span>
+          <div class="card-id">
+            <h2 class="card-title"></h2>
+            <p class="card-source"></p>
+          </div>
+          <span class="card-badge invert"></span>
+        </header>
+        <p class="card-band">{t(locale, 'chat.test.band')}</p>
+        <ul class="card-rows"></ul>
+        <p class="card-note"></p>
+        <div class="card-island"></div>
+        <div class="card-foot"><button type="button" class="card-action"></button><a class="card-link" target="_blank" rel="noopener noreferrer"></a></div>
+        <p class="card-receipt" role="status"></p>
+      </article>
+    </li>
+  </template>
+  <template id="chat-tpl-row">
+    <li class="row"><span class="row-lead"></span><span class="row-text"></span><span class="row-pill"></span></li>
+  </template>
+  <template id="chat-tpl-frame">
+    <div class="frame">
+      <p class="frame-loading">{t(locale, 'chat.island.loading')}</p>
+      <iframe class="frame-window" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+    </div>
+  </template>
+  <template id="chat-tpl-log">
+    <li class="log-row"><span class="log-time"></span><span class="log-via"></span><span class="log-text"><b class="log-name"></b> <span class="log-detail"></span></span></li>
+  </template>
+
+  <script type="application/json" id="brotea-chat-data" set:html={data} />
+</section>
+
+<script>
+  import { currentUser, signOutAndAnnounce, withFreshSession, SIGNED_IN_EVENT, SIGNED_OUT_EVENT, type BroteaUser } from '../lib/auth';
+  import { create } from '../lib/pb';
+  import {
+    decide, islandEvent, originOf, receiptOf, route, safeHref, validateReply, wordsOf, EVENTS,
+    type Card, type IslandEvent, type Leaf,
+  } from '../lib/chat-core.mjs';
+  import type { LeafContext, LeafModule, Via } from '../lib/chat';
+
+  interface Parts {
+    li: HTMLElement;
+    rows: HTMLElement;
+    note: HTMLElement;
+    island: HTMLElement;
+    action: HTMLButtonElement;
+    link: HTMLAnchorElement;
+    receipt: HTMLElement;
+  }
+
+  const root = document.getElementById('brotea-chat') as HTMLElement;
+  const scroller = document.getElementById('chat-scroll') as HTMLElement;
+  const thread = document.getElementById('chat-thread') as HTMLElement;
+  const form = document.getElementById('chat-form') as HTMLFormElement;
+  const input = document.getElementById('chat-input') as HTMLInputElement;
+  const send = form.querySelector('button') as HTMLButtonElement;
+  const log = document.getElementById('chat-log') as HTMLElement;
+
+  const data = JSON.parse(document.getElementById('brotea-chat-data')?.textContent || '{}') as {
+    locale: string; leaves: Leaf[]; copy: Record<string, string>;
+  };
+  const leaves = data.leaves ?? [];
+
+  /** The chat's own leaf: what it falls back on when nothing else matches. */
+  const PLANT = 'chat';
+  /** What `?protocol` shows beside each card: which of the four renders painted it. */
+  const BADGES: Record<Leaf['render'], string> = {
+    a2ui: 'A2UI · card', element: 'element', 'mcp-app': 'MCP App · iframe', external: 'external',
+  };
+
+  // A leaf's module is loaded the first time the leaf is asked for.
+  const modules = import.meta.glob<{ default: LeafModule }>('../chat/*.ts');
+
+  let user: BroteaUser | null = null;
+  let busy = false;
+  /** A leaf that asked a question and is waiting for the answer. */
+  let pending: Leaf | null = null;
+  /** The chat mounts one island at a time; the ones before it collapse. */
+  const islands: Array<{ parts: Parts; unmount(): void }> = [];
+
+  const say = (key: string, vars: Record<string, string | number> = {}) =>
+    (data.copy?.[key] ?? key).replace(/\{(\w+)\}/g, (_, k: string) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+
+  const tpl = (id: string) =>
+    ((document.getElementById(id) as HTMLTemplateElement).content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+
+  function add(node: HTMLElement) {
+    thread.append(node);
+    scroller.scrollTop = scroller.scrollHeight;
+    return node;
+  }
+
+  /**
+   * Remove a choice that was just made. Somebody driving the chat from the
+   * keyboard has the focus on it, and removing it would drop them on <body>,
+   * at the top of the page: they go back to the line to type in. A tap or a
+   * click is left alone, or a phone would raise its keyboard for nothing.
+   */
+  function leave(control: HTMLElement, node: HTMLElement = control) {
+    const typed = control.matches(':focus-visible');
+    node.remove();
+    if (typed) input.focus();
+  }
+
+  function bubble(who: 'user' | 'agent', text: string) {
+    const li = tpl(`chat-tpl-${who}`);
+    (li.querySelector('p') as HTMLElement).textContent = text;
+    return add(li);
+  }
+
+  // ── Events ────────────────────────────────────────────────────────────────
+  // Everything the chat does is announced on its root, so a page can listen
+  // (`brotea:route`, `brotea:action`, `brotea:receipt`, `brotea:open`,
+  // `brotea:error`, and whatever an island says). `?protocol` shows them.
+  const protocol = new URLSearchParams(location.search).has('protocol');
+  if (protocol) root.dataset.protocol = '';
+
+  /** One line of an event's detail. An island in the page may hand over anything, a loop included. */
+  const brief = (detail: unknown) => {
+    try {
+      return JSON.stringify(detail).slice(0, 160);
+    } catch {
+      return '';
+    }
+  };
+
+  function emit(via: string, name: string, detail: Record<string, unknown> = {}) {
+    // `via` goes last: whatever an island put in its detail, it cannot sign
+    // an event as the chassis.
+    root.dispatchEvent(new CustomEvent(name, { detail: { ...detail, via } }));
+    if (!protocol) return;
+    const li = tpl('chat-tpl-log');
+    const now = new Date();
+    const two = (n: number) => String(n).padStart(2, '0');
+    (li.querySelector('.log-time') as HTMLElement).textContent = `${two(now.getMinutes())}:${two(now.getSeconds())}`;
+    (li.querySelector('.log-via') as HTMLElement).textContent = via;
+    (li.querySelector('.log-name') as HTMLElement).textContent = name;
+    (li.querySelector('.log-detail') as HTMLElement).textContent = brief(detail);
+    log.prepend(li);
+    while (log.children.length > 30) log.lastElementChild?.remove();
+  }
+
+  // ── Cards ─────────────────────────────────────────────────────────────────
+
+  function shell(leaf: Leaf, title: string, source = ''): Parts {
+    const li = tpl('chat-tpl-card');
+    const q = <T extends HTMLElement>(selector: string) => li.querySelector(selector) as T;
+    const card = q('.card');
+    card.dataset.render = leaf.render;
+    // A flower is a test, and says so above everything it shows.
+    if (leaf.simulated) card.dataset.simulated = '';
+    else q('.card-band').remove();
+    q('.card-title').textContent = title;
+    q('.card-source').textContent = source;
+    q('.card-badge').textContent = BADGES[leaf.render];
+    return {
+      li,
+      rows: q('.card-rows'),
+      note: q('.card-note'),
+      island: q('.card-island'),
+      action: q<HTMLButtonElement>('.card-action'),
+      link: q<HTMLAnchorElement>('.card-link'),
+      receipt: q('.card-receipt'),
+    };
+  }
+
+  function status(parts: Parts, text: string, state: 'done' | 'error' | 'closed') {
+    parts.receipt.textContent = text;
+    parts.receipt.dataset.state = state;
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  /**
+   * The receipt. The chat writes it, never the leaf, and with the leaf's own
+   * stage: a flower cannot leave a receipt that reads as real. One per card.
+   */
+  async function receipt(parts: Parts, leaf: Leaf, done: { action: string; summary: string }) {
+    if (!user || parts.li.dataset.receipt) return;
+    parts.li.dataset.receipt = 'pending';
+    const owner = user.id;
+    try {
+      const row = await withFreshSession(() => create<{ id: string }>('chat_receipts', { ...receiptOf(leaf, done), user: owner }));
+      if (!row) {
+        signOutAndAnnounce();
+        throw new Error('signed out');
+      }
+      parts.li.dataset.receipt = row.id;
+      status(parts, say(leaf.simulated ? 'chat.receipt.simulated' : 'chat.receipt', { summary: done.summary, id: row.id }), 'done');
+      emit('chassis', 'brotea:receipt', { leaf: leaf.id, id: row.id, simulated: leaf.simulated });
+    } catch {
+      // What was done stays done. Saying "nothing happened" here would be the
+      // lie; the truth is that it happened and left no receipt.
+      delete parts.li.dataset.receipt;
+      status(parts, say('chat.error.receipt', { summary: done.summary }), 'error');
+      emit('chassis', 'brotea:error', { leaf: leaf.id, code: 'receipt' });
+    }
+  }
+
+  function wireAction(parts: Parts, leaf: Leaf, action: { id: string; label: string }, ctx: LeafContext, mod: LeafModule) {
+    parts.action.textContent = action.label;
+    parts.action.addEventListener('click', async () => {
+      if (!mod.act) return;
+      // Asked now, because disabling a button takes the focus away from it.
+      const typed = parts.action.matches(':focus-visible');
+      parts.action.disabled = true;
+      emit(leaf.render, 'brotea:action', { leaf: leaf.id, id: action.id });
+      let done: { summary: string };
+      try {
+        done = await mod.act(ctx, action.id);
+      } catch {
+        parts.action.disabled = false;
+        // Back where they were, so that trying again is one key away.
+        if (typed) parts.action.focus();
+        status(parts, say('chat.error.act'), 'error');
+        emit(leaf.render, 'brotea:error', { leaf: leaf.id, code: 'act' });
+        return;
+      }
+      // Done once: the button goes, so the same request cannot be sent twice.
+      // Somebody driving the chat from the keyboard goes back to the line to
+      // type in, instead of being dropped on <body> at the top of the page.
+      parts.action.remove();
+      if (typed) input.focus();
+      await receipt(parts, leaf, { action: action.id, summary: String(done?.summary ?? '') });
+    });
+  }
+
+  /** A link the card opens. `record` leaves a receipt that it was opened, and nothing else. */
+  function wireLink(parts: Parts, leaf: Leaf, link: { href: string; label: string }, record: boolean) {
+    const here = link.href.startsWith('/');
+    parts.link.textContent = link.label;
+    parts.link.href = link.href;
+    if (here) parts.link.removeAttribute('target');
+    if (!record) return;
+    parts.link.addEventListener('click', async (e) => {
+      if (parts.li.dataset.receipt) return;
+      // A screen of this app replaces the page: the receipt is written first,
+      // or the request that writes it is cancelled by the navigation.
+      if (here) e.preventDefault();
+      emit(leaf.render, 'brotea:open', { leaf: leaf.id, href: link.href });
+      await receipt(parts, leaf, { action: 'open', summary: say('chat.opened') });
+      if (here) location.assign(link.href);
+    });
+  }
+
+  function paint(leaf: Leaf, card: Card, ctx: LeafContext, mod: LeafModule) {
+    const parts = shell(leaf, card.title, card.source ?? '');
+    for (const row of card.rows ?? []) {
+      const li = tpl('chat-tpl-row');
+      const lead = li.querySelector('.row-lead') as HTMLElement;
+      const pill = li.querySelector('.row-pill') as HTMLElement;
+      if (row.lead) lead.textContent = row.lead;
+      else lead.remove();
+      (li.querySelector('.row-text') as HTMLElement).textContent = row.text;
+      if (row.pill) {
+        pill.textContent = row.pill.text;
+        pill.dataset.tone = row.pill.tone;
+      } else pill.remove();
+      parts.rows.append(li);
+    }
+    parts.note.textContent = card.note ?? '';
+    if (card.action && mod.act) wireAction(parts, leaf, card.action, ctx, mod);
+    else parts.action.remove();
+    // A screen only opens, and leaves a record that it did. So does anything
+    // that lives outside the project.
+    if (card.link) wireLink(parts, leaf, card.link, leaf.kind === 'screen' || leaf.render === 'external');
+    else parts.link.remove();
+    add(parts.li);
+    emit(leaf.render, 'brotea:card', { leaf: leaf.id, rows: card.rows?.length ?? 0 });
+  }
+
+  // ── Islands ───────────────────────────────────────────────────────────────
+
+  function collapseIslands() {
+    for (const { parts, unmount } of islands.splice(0)) {
+      unmount();
+      parts.island.replaceChildren();
+      if (!parts.li.dataset.receipt) status(parts, say('chat.island.closed'), 'closed');
+    }
+  }
+
+  async function onIsland(leaf: Leaf, parts: Parts, ev: IslandEvent) {
+    // The leaf is the one the chat mounted, whatever the island calls itself.
+    emit(leaf.render, ev.type, { ...ev.detail, leaf: leaf.id });
+    // Whatever an island says reaches the thread as text, never as markup.
+    if (ev.type === 'brotea:result' && typeof ev.detail.summary === 'string') bubble('agent', ev.detail.summary.slice(0, 500));
+    // The provider's code, as it came. Never over a receipt that was written:
+    // an island cannot take back what the chat recorded.
+    if (ev.type === 'brotea:error' && !parts.li.dataset.receipt) status(parts, String(ev.detail.code ?? '').slice(0, 200), 'error');
+    // An island asks for a receipt. It is the chat that writes it.
+    if (ev.type === 'brotea:receipt') {
+      await receipt(parts, leaf, { action: String(ev.detail.action ?? ''), summary: String(ev.detail.summary ?? '') });
+    }
+  }
+
+  /** `render: element` — a custom element, defined by the leaf's module, mounted in the page. */
+  function mountElement(leaf: Leaf, text: string) {
+    if (!leaf.tag || !customElements.get(leaf.tag)) return fail(leaf, 'island');
+    collapseIslands();
+    const parts = shell(leaf, leaf.label, `<${leaf.tag}>`);
+    parts.action.remove();
+    parts.link.remove();
+    const el = document.createElement(leaf.tag);
+    el.setAttribute('stage', leaf.stage);
+    el.setAttribute('locale', data.locale);
+    el.setAttribute('text', text);
+    for (const name of EVENTS) {
+      el.addEventListener(name, (e) => {
+        const ev = islandEvent({ type: name, detail: (e as CustomEvent).detail });
+        if (ev) void onIsland(leaf, parts, ev);
+      });
+    }
+    parts.island.append(el);
+    add(parts.li);
+    islands.push({ parts, unmount: () => el.remove() });
+  }
+
+  /** `render: mcp-app` — somebody else's page, in a frame that can run scripts and nothing more. */
+  function mountFrame(leaf: Leaf) {
+    const origin = leaf.src ? originOf(leaf.src) : null;
+    if (!leaf.src || !origin) return fail(leaf, 'island');
+    collapseIslands();
+    const address = new URL(leaf.src);
+    address.searchParams.set('stage', leaf.stage);
+    address.searchParams.set('locale', data.locale);
+    const parts = shell(leaf, leaf.label, address.host);
+    parts.action.remove();
+    parts.link.remove();
+    const frame = tpl('chat-tpl-frame');
+    const loading = frame.querySelector('.frame-loading') as HTMLElement;
+    const view = frame.querySelector('iframe') as HTMLIFrameElement;
+    view.title = leaf.label;
+    view.src = address.href;
+    const onMessage = (e: MessageEvent) => {
+      // The frame is sandboxed, so its origin reads "null" and proves nothing.
+      // That the message came from the window this chat mounted is the check.
+      if (e.source !== view.contentWindow) return;
+      const ev = islandEvent(e.data, e.origin, origin);
+      if (!ev) return;
+      if (ev.type === 'brotea:ready') loading.remove();
+      if (ev.type === 'brotea:resize') view.style.height = `${ev.detail.height}px`;
+      void onIsland(leaf, parts, ev);
+    };
+    window.addEventListener('message', onMessage);
+    parts.island.append(frame);
+    add(parts.li);
+    islands.push({ parts, unmount: () => window.removeEventListener('message', onMessage) });
+  }
+
+  /** `render: external` — it lives somewhere else: the chat opens it and leaves a record. */
+  function openExternal(leaf: Leaf) {
+    if (!leaf.src || !safeHref(leaf.src)) return fail(leaf, 'island');
+    bubble('agent', say('chat.external.cannot'));
+    const parts = shell(leaf, leaf.label, new URL(leaf.src).host);
+    parts.action.remove();
+    wireLink(parts, leaf, { href: leaf.src, label: say('chat.external.open') }, true);
+    add(parts.li);
+  }
+
+  // ── The conversation ──────────────────────────────────────────────────────
+
+  function fail(leaf: Leaf, code: string) {
+    bubble('agent', say('chat.error.leaf', { label: leaf.label }));
+    emit(leaf.render, 'brotea:error', { leaf: leaf.id, code });
+  }
+
+  async function moduleOf(leaf: Leaf): Promise<LeafModule | null> {
+    const load = modules[`../chat/${leaf.id}.ts`];
+    if (!load) return null;
+    try {
+      return (await load()).default ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function open(leaf: Leaf, text: string, via: Via) {
+    if (!user) return;
+    // The person this is for. If they sign out while a leaf is answering, the
+    // thread is cleared, and what comes back must not be painted for whoever
+    // sits down next: it carries their words and their address.
+    const who = user;
+    const mod = await moduleOf(leaf);
+    if (user !== who) return;
+    const ctx: LeafContext = { leaf, locale: data.locale, text, via, user: who, t: say };
+    if (mod?.allowed && !mod.allowed(ctx)) {
+      bubble('agent', say(via === 'fallback' ? 'chat.missing.denied' : 'chat.denied', { label: leaf.label }));
+      return;
+    }
+    if (via === 'fallback') bubble('agent', say('chat.missing'));
+    // Something that lives elsewhere has its address in the manifest, or, when
+    // it is not known in advance (this offer, that document), in the card its
+    // module answers with.
+    const external = leaf.render === 'external';
+    if (external && leaf.src) return openExternal(leaf);
+    if (leaf.render === 'mcp-app') return mountFrame(leaf);
+    if (leaf.render === 'element') return mountElement(leaf, text);
+    if (!mod?.open) return fail(leaf, 'module');
+    let reply;
+    try {
+      reply = await mod.open(ctx);
+    } catch {
+      if (user === who) fail(leaf, 'open');
+      return;
+    }
+    if (user !== who) return;
+    // The catalog is closed: an answer that is not in it is not painted.
+    const problems = validateReply(reply);
+    if (problems.length) {
+      emit(leaf.render, 'brotea:error', { leaf: leaf.id, code: 'reply', problems });
+      return fail(leaf, 'reply');
+    }
+    if (reply.type === 'ask') {
+      // A question has no address to open, so it cannot answer for an external leaf.
+      if (external) return fail(leaf, 'reply');
+      pending = leaf;
+      bubble('agent', reply.text);
+      return;
+    }
+    if (external) {
+      if (!reply.link || reply.link.href.startsWith('/')) return fail(leaf, 'reply');
+      bubble('agent', say('chat.external.cannot'));
+    }
+    paint(leaf, reply, ctx, mod);
+  }
+
+  /** Nothing matched. If the chat can plant, "that does not exist yet" has a next step. */
+  async function fallback(text: string) {
+    const plant = leaves.find((l) => l.id === PLANT);
+    if (!plant || wordsOf(text).length < 2) {
+      bubble('agent', say('chat.unknown'));
+      return;
+    }
+    await open(plant, text, 'fallback');
+  }
+
+  function choice(question: string, yes: () => Promise<void>, no: () => Promise<void>) {
+    bubble('agent', question);
+    const li = tpl('chat-tpl-choice');
+    const pick = (run: () => Promise<void>) => async (e: Event) => {
+      leave(e.currentTarget as HTMLElement, li);
+      await run();
+    };
+    (li.querySelector('.choice-yes') as HTMLElement).addEventListener('click', pick(yes));
+    (li.querySelector('.choice-no') as HTMLElement).addEventListener('click', pick(no));
+    add(li);
+  }
+
+  async function handle(text: string) {
+    for (const stale of thread.querySelectorAll('.msg-choice')) stale.remove();
+    bubble('user', text);
+    if (pending) {
+      const leaf = pending;
+      pending = null;
+      return open(leaf, text, 'answer');
+    }
+    const routed = route(text, leaves);
+    const decision = decide(routed, leaves);
+    emit('chassis', 'brotea:route', { leaf: routed.leaf, p: routed.p, decision });
+    const leaf = leaves.find((l) => l.id === routed.leaf);
+    if (!leaf || decision === 'none') return fallback(text);
+    // An action never acts unseen: its card is the preview, and the preview is
+    // the question. That holds where the chat paints the card. An island is
+    // not mounted on a guess, and anything else is asked about too.
+    if (decision === 'act' || (leaf.kind === 'action' && leaf.render === 'a2ui')) return open(leaf, text, 'router');
+    choice(say('chat.ask', { label: leaf.label }), () => open(leaf, text, 'router'), () => fallback(text));
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text || busy || !user) return;
+    input.value = '';
+    busy = true;
+    send.disabled = true;
+    try {
+      await handle(text);
+    } finally {
+      busy = false;
+      send.disabled = false;
+      input.focus();
+    }
+  });
+
+  // ── Session ───────────────────────────────────────────────────────────────
+
+  function start() {
+    if (user) return;
+    const who = currentUser();
+    // The emergency door signs into PocketBase without a Brotea identity, and
+    // a receipt has to name who it belongs to.
+    if (!who?.id) {
+      bubble('agent', say('chat.error.session'));
+      return;
+    }
+    user = who;
+    bubble('agent', say('chat.hello', { name: who.name || who.email }));
+  }
+
+  document.addEventListener(SIGNED_IN_EVENT, () => start());
+  // The next person at this screen must not read this person's conversation.
+  document.addEventListener(SIGNED_OUT_EVENT, () => {
+    user = null;
+    pending = null;
+    collapseIslands();
+    thread.replaceChildren();
+    log.replaceChildren();
+    // Including what they had typed and not sent.
+    input.value = '';
+  });
+  if (document.documentElement.hasAttribute('data-brotea-auth')) start();
+
+  // The chat fills what is left of the window under whatever the layout puts
+  // above it, so the line to type in is always on screen.
+  const fit = () => root.style.setProperty('--chat-top', `${Math.round(root.getBoundingClientRect().top + window.scrollY)}px`);
+  fit();
+  window.addEventListener('resize', fit);
+  // When the thread gets shorter (a phone's keyboard opens, the window is
+  // resized) the last message stays in sight: it is the one being answered.
+  new ResizeObserver(() => { scroller.scrollTop = scroller.scrollHeight; }).observe(scroller);
+</script>
+
+<style>
+  .chat {
+    --chat-top: 9rem;
+    --chat-bubble: calc(var(--radius) + var(--space-1));
+    --chat-round: 100vmax;
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--chat-top) - var(--space-5));
+    min-height: 26rem;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+    color: var(--text);
+    font-size: .875rem;
+  }
+
+  /* The header stands on the opposite ground: `.invert` carries the whole
+   * inverted vocabulary, so these are the ordinary tokens. */
+  .chat-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--bg);
+    color: var(--text);
+  }
+  .chat-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--radius);
+    background: var(--accent);
+  }
+  .chat-mark span {
+    width: .875rem;
+    height: .875rem;
+    border-radius: calc(var(--radius) / 4);
+    background: var(--highlight);
+  }
+  .chat-id { flex: 1; min-width: 0; }
+  .chat-title { margin: 0; font-size: .9375rem; line-height: 1.3; }
+  .chat-sub { margin: 0; font-size: .75rem; color: var(--muted); }
+
+  .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .chat-thread {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4);
+    list-style: none;
+  }
+  .msg { animation: chat-rise var(--duration-enter) var(--ease-out) both; }
+  .msg p { margin: 0; }
+  .msg-user,
+  .msg-agent {
+    max-width: 85%;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--chat-bubble);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .msg-user {
+    align-self: flex-end;
+    border-end-end-radius: var(--space-1);
+    background: var(--primary);
+    color: var(--primary-contrast);
+  }
+  .msg-agent {
+    align-self: flex-start;
+    border-end-start-radius: var(--space-1);
+    background: var(--surface);
+  }
+  .msg-choice { display: flex; gap: var(--space-2); align-self: flex-start; }
+  .choice {
+    min-height: 2.75rem;
+    padding: 0 var(--space-4);
+    border: 1.5px solid var(--text);
+    border-radius: var(--chat-round);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .choice-yes { border-color: var(--primary); background: var(--primary); color: var(--primary-contrast); }
+
+  .card {
+    overflow: hidden;
+    border: 1.5px solid var(--text);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+  .card[data-simulated] { border-color: var(--accent); }
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border);
+  }
+  .card-dot {
+    flex: none;
+    width: .75rem;
+    height: .75rem;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) / 4);
+    background: var(--highlight);
+  }
+  .card[data-simulated] .card-dot { border-color: var(--accent); background: var(--accent); }
+  .card-id { flex: 1; min-width: 0; }
+  .card-title { margin: 0; font-size: .8125rem; line-height: 1.3; }
+  .card-source { margin: 0; font-size: .75rem; color: var(--muted); }
+  .card-badge {
+    flex: none;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--chat-round);
+    background: var(--bg);
+    color: var(--primary);
+    font-family: monospace;
+    font-size: .625rem;
+    white-space: nowrap;
+  }
+  .chat:not([data-protocol]) .card-badge { display: none; }
+  /* Text sits only on pairs every theme of the catalog is held to
+   * (scripts/metrics/theme-contrast.test.mjs). `highlight` is not one of them:
+   * where a theme does not declare it, it is derived from the accent, and two
+   * themes of the catalog read at 3.3:1 there. The opposite ground is. */
+  .card-band {
+    margin: 0;
+    padding: var(--space-1) var(--space-4);
+    background: var(--bg-invert);
+    color: var(--text-invert);
+    font-size: .75rem;
+    font-weight: 700;
+    text-align: center;
+  }
+  .card-rows { margin: 0; padding: var(--space-1) var(--space-4); list-style: none; }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 2.75rem;
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+    font-size: .8125rem;
+  }
+  .row:last-child { border-bottom: 0; }
+  .row-lead { flex: none; min-width: 2.75rem; font-weight: 700; }
+  .row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .row-pill {
+    flex: none;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--chat-round);
+    font-size: .6875rem;
+  }
+  /* A pill is the surface with a ring of its tone, and its words in the
+   * `-strong` of that tone pulled towards the text: the pair the themes
+   * guarantee, with room to spare. */
+  .row-pill[data-tone='ok'] {
+    box-shadow: inset 0 0 0 1px var(--ok);
+    color: color-mix(in oklab, var(--ok-strong) 70%, var(--text));
+  }
+  .row-pill[data-tone='warn'] {
+    box-shadow: inset 0 0 0 1px var(--danger);
+    color: color-mix(in oklab, var(--danger-strong) 70%, var(--text));
+  }
+  .row-pill[data-tone='muted'] { box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); }
+  .card-note { margin: 0; padding: var(--space-1) var(--space-4) var(--space-3); font-size: .75rem; color: var(--muted); }
+
+  .card-island {
+    margin: var(--space-3);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+  .card[data-render='element'] .card-island { padding: var(--space-3); border: 1.5px dashed var(--primary); }
+  .frame-loading {
+    margin: 0;
+    padding: var(--space-5) var(--space-4);
+    font-size: .75rem;
+    color: var(--muted);
+    text-align: center;
+    animation: chat-blink calc(var(--duration-enter) * 3) var(--ease-in-out) infinite alternate;
+  }
+  .frame-window { display: block; width: 100%; height: 13.5rem; border: 0; background: var(--surface); }
+
+  .card-foot { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-4) var(--space-4); }
+  .card-action {
+    flex: 1;
+    min-height: 3rem;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--primary);
+    color: var(--primary-contrast);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .card-action:disabled { opacity: .5; cursor: progress; }
+  .card-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0 var(--space-4);
+    border: 1.5px solid var(--text);
+    border-radius: var(--chat-round);
+    color: var(--text);
+    font-size: .8125rem;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .card-action:hover:not(:disabled),
+    .choice-yes:hover { background: color-mix(in oklab, var(--primary) 88%, var(--text)); }
+    .card-link:hover,
+    .choice-no:hover { border-color: var(--primary); color: var(--primary); }
+  }
+
+  .card-receipt {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0 var(--space-4) var(--space-4);
+    font-size: .8125rem;
+    font-weight: 700;
+    color: color-mix(in oklab, var(--ok-strong) 70%, var(--text));
+    animation: chat-rise var(--duration-enter) var(--ease-out) both;
+  }
+  .card-receipt::before {
+    content: '';
+    flex: none;
+    width: .625rem;
+    height: .625rem;
+    border-radius: calc(var(--radius) / 7);
+    background: var(--ok);
+  }
+  .card-receipt[data-state='error'] { color: color-mix(in oklab, var(--danger-strong) 70%, var(--text)); }
+  .card-receipt[data-state='error']::before { background: var(--danger); }
+  .card-receipt[data-state='closed'] { color: var(--muted); font-weight: 400; }
+  .card-receipt[data-state='closed']::before { background: var(--border); }
+
+  /* A part of a card with nothing in it is not there. */
+  .card-source:empty,
+  .card-rows:empty,
+  .card-note:empty,
+  .card-island:empty,
+  .card-foot:empty,
+  .card-receipt:empty { display: none; }
+
+  .chat-composer {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 var(--space-4) var(--space-4);
+    padding-block: var(--space-1);
+    padding-inline: var(--space-4) var(--space-1);
+    border: 1.5px solid var(--border);
+    border-radius: var(--chat-round);
+    background: var(--surface);
+  }
+  /* The ring is drawn on the pill, where the eye already is. */
+  .chat-composer:focus-within { border-color: var(--primary); }
+  .chat-composer input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    /* Below this a phone zooms the page when the field takes focus. */
+    font-size: 1rem;
+  }
+  .chat-composer input::placeholder { color: var(--muted); }
+  .chat-send {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 0;
+    border-radius: 50%;
+    background: var(--primary);
+    color: var(--primary-contrast);
+    font: inherit;
+    font-size: 1rem;
+    cursor: pointer;
+  }
+  .chat-send:disabled { opacity: .5; cursor: progress; }
+  .chat-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .chat-log { display: none; }
+  /* A fixed height: a log that grew with every event would push the line to
+   * type in up the screen while somebody is using it. */
+  .chat[data-protocol] .chat-log {
+    display: block;
+    height: 11rem;
+    overflow: auto;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    font-family: monospace;
+    font-size: .6875rem;
+  }
+  .chat-log-title { margin: 0; padding: var(--space-2) var(--space-4); font-weight: 700; }
+  .chat-log ol { margin: 0; padding: 0 var(--space-4) var(--space-2); list-style: none; }
+  .log-row { display: flex; gap: var(--space-3); padding: var(--space-1) 0; border-top: 1px solid var(--border); }
+  .log-time { flex: none; color: var(--muted); }
+  .log-via { flex: none; min-width: 4rem; color: var(--primary); }
+  .log-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+  @keyframes chat-rise {
+    from { opacity: 0; translate: 0 var(--space-2); }
+  }
+  @keyframes chat-blink {
+    to { opacity: .35; }
+  }
+</style>
