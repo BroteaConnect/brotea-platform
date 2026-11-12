@@ -8,8 +8,10 @@ and idempotent where possible. Do NOT hardcode tokens or URLs with secrets.
 ## Decisions
 
 `node scripts/decision.mjs render` writes `docs/decisions/` (one ADR per row
-plus the index) from `docs/decisions/backfill-2026-10.json`, deterministically;
-`render --check` exits 1 naming any file that no longer matches its row. It is
+plus the index) from the record files in that directory — the backfill of
+2026-10 and one `record-<date>.json` per later sitting — deterministically;
+`render --check` exits 1 naming any file that no longer matches its row. A new
+sitting is a new record file: the files of the earlier ones do not change. It is
 the first half of the CLI designed in docs/chassis-v2/02 UC-26; the rest
 (`propose`, `accept`, `implement`, `ingest`, `backfill`) lands with the
 `decisions` table.

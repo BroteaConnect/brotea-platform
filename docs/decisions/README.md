@@ -1,17 +1,23 @@
 # Decisions
 
-One file per decision, rendered by `node scripts/decision.mjs render` from
-`backfill-2026-10.json` — the curated rows that `decision.mjs backfill` loads into
-the `decisions` table once it exists (docs/chassis-v2/04 §1.6, UC-26). The row
-is canonical and the file is its mirror: edit the row, re-render, and let
+One file per decision, rendered by `node scripts/decision.mjs render` from the
+record files beside it — the curated rows that `decision.mjs backfill` loads
+into the `decisions` table once it exists (docs/chassis-v2/04 §1.6, UC-26). The
+row is canonical and the file is its mirror: edit the row, re-render, and let
 `render --check` (CI) prove the two agree. Prose sections may later be edited
 in a docs PR and ingested back into the row; the header never is.
 
-Decided by human:owner on 2026-10-14; 47 rows (32 accepted, 15 rejected).
+55 rows (33 accepted, 15 rejected, 7 proposed) in 2 records, one per sitting:
+
+- `backfill-2026-10.json` — decided by human:owner on 2026-10-14; 47 rows (32 accepted, 15 rejected).
+- `record-2026-11-12.json` — decided by human:owner on 2026-11-12; 8 rows (1 accepted, 7 proposed).
+
 A `rejection` row is a deliberate non-goal with the condition that reopens it,
-so no analyst re-proposes it (D-0015). `review_by` is the date by which an
-accepted decision is re-examined; a gate is the command whose PASS flips the
-row to `verified` once it is implemented (run by the decision-audit job).
+so no analyst re-proposes it (D-0015). A `proposed` row is a recommendation
+waiting for the owner and binds nothing until it is accepted. `review_by` is
+the date by which an accepted decision is re-examined; a gate is the command
+whose PASS flips the row to `verified` once it is implemented (run by the
+decision-audit job).
 
 | Key | Title | Kind | Scope | Status | Gate | Review by |
 |---|---|---|---|---|---|---|
@@ -62,3 +68,11 @@ row to `verified` once it is implemented (run by the decision-audit job).
 | [D-0044](D-0044-no-factories-registry-row-before-a-second-host.md) | No factories registry row before a second host exists | rejection | platform | rejected | — | — |
 | [D-0045](D-0045-no-theme-generator-from-a-brief-dtcg-export.md) | No theme generator from a brief, DTCG export or LLM translation pipeline this quarter | rejection | platform | rejected | — | — |
 | [D-0046](D-0046-no-move-to-kubernetes-or-nomad.md) | No move to Kubernetes or Nomad | rejection | platform | rejected | — | — |
+| [D-0047](D-0047-project-apps-are-published-to-cloudflare-coolify.md) | Project apps are published to Cloudflare; Coolify stops building and serving them | policy | platform | accepted | yes | 2026-12-12 |
+| [D-0048](D-0048-state-stays-on-the-host-pocketbase-service.md) | State stays on the host: PocketBase, service databases and the chassis services do not move | recommendation | platform | proposed | yes | — |
+| [D-0049](D-0049-one-worker-with-static-assets-per-app-not-pages.md) | One Worker with static assets per app, not Pages; brotea.dev becomes a Cloudflare zone | design | platform | proposed | yes | — |
+| [D-0050](D-0050-ci-builds-once-and-holds-no-cloudflare.md) | CI builds once and holds no Cloudflare credential; the host's deploy connector uploads the artifact | policy | platform | proposed | yes | — |
+| [D-0051](D-0051-templates-2-0-0-the-composer-owns-the-workers.md) | Templates 2.0.0: the composer owns the Workers configuration and the Dockerfile leaves the Cloudflare stacks | design | platform | proposed | yes | — |
+| [D-0052](D-0052-the-server-stack-runs-on-the-cloudflare-adapter.md) | The server stack runs on the Cloudflare adapter over HTTPS; an app that needs a database socket stays on the host | design | platform | proposed | yes | — |
+| [D-0053](D-0053-the-single-host-envelope-is-amended-cloudflare.md) | The single-host envelope is amended: Cloudflare is an external runtime for stateless app code, not a second host | policy | platform | proposed | — | — |
+| [D-0054](D-0054-every-pull-request-gets-a-preview-deployment.md) | Every pull request gets a preview deployment that the ship step verifies before the merge | design | platform | proposed | yes | — |

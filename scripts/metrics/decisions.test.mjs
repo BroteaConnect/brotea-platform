@@ -1,11 +1,12 @@
-// decisions.test.mjs — the decisions mirror renders deterministically and is
-// fresh on the committed tree (CI picks this file up through its test glob, so
-// a row edited without `node scripts/decision.mjs render` fails here).
+// decisions.test.mjs — the decisions mirror renders deterministically from its
+// record files and is fresh on the committed tree (CI picks this file up
+// through its test glob, so a row edited without `node scripts/decision.mjs
+// render` fails here).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { renderAdr, renderIndex, slugOf } from '../decision.mjs';
+import { renderAdr, renderIndex, slugOf, validateRecords } from '../decision.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 
@@ -49,7 +50,48 @@ test('renderIndex links every row to its file', () => {
   assert.match(text, /\| \[D-0099\]\(D-0099-example-a-title-with-a-colon\.md\) \| Example: a title with a colon \| design \| platform \| accepted \| yes \| 2027-01-01 \|/);
 });
 
-test('docs/decisions/ mirrors its backfill file on the committed tree', () => {
+const proposed = { ...row, key: 'D-0100', title: 'Only a proposal', status: 'proposed', review_by: null };
+
+test('a proposed row has no decider, whatever its record says at the top', () => {
+  const text = renderAdr(proposed, meta);
+  const header = text.split('---')[1];
+  assert.match(header, /^status: proposed$/m);
+  assert.match(header, /^decided_by: ~$/m);
+  assert.match(header, /^decided_at: ~$/m);
+  assert.match(header, /^owner: human:owner$/m);
+  assert.match(text, /binds nothing until the owner accepts it/);
+});
+
+test('renderIndex names every record with its own counts', () => {
+  const text = renderIndex([row, proposed], {
+    fileOf: meta.fileOf,
+    records: [
+      { file: 'backfill.json', decided_by: 'human:owner', decided_at: '2026-10-14', rows: [row] },
+      { file: 'record.json', rows: [proposed] },
+    ],
+  });
+  assert.match(text, /^2 rows \(1 accepted, 1 proposed\) in 2 records, one per sitting:$/m);
+  assert.match(text, /^- `backfill\.json` — decided by human:owner on 2026-10-14; 1 row \(1 accepted\)\.$/m);
+  assert.match(text, /^- `record\.json` — nothing decided yet; 1 row \(1 proposed\)\.$/m);
+});
+
+test('validateRecords checks every sitting at once', () => {
+  const doc = (decisions, top = { decided_by: 'human:owner', decided_at: '2026-10-14' }) => ({ schema: 1, ...top, decisions });
+  assert.deepEqual(validateRecords([{ file: 'a.json', doc: doc([row]) }]), []);
+  // A key is unique across sittings, not per file.
+  const twice = validateRecords([
+    { file: 'a.json', doc: doc([row]) },
+    { file: 'b.json', doc: doc([{ ...row, title: 'Another title' }]) },
+  ]);
+  assert.ok(twice.includes('b.json: D-0099: duplicate key (also in a.json)'), twice.join('\n'));
+  // A sitting that only proposes names no decider; one that decides must.
+  assert.deepEqual(validateRecords([{ file: 'c.json', doc: doc([proposed], {}) }]), []);
+  assert.ok(validateRecords([{ file: 'd.json', doc: doc([row], {}) }]).includes('d.json: decided_by: missing at the top level'));
+  // An accepted row without a review date is refused, a proposed one is not.
+  assert.ok(validateRecords([{ file: 'e.json', doc: doc([{ ...row, review_by: null }]) }]).includes('e.json: D-0099: accepted needs review_by'));
+});
+
+test('docs/decisions/ mirrors its record files on the committed tree', () => {
   const r = spawnSync(process.execPath, ['scripts/decision.mjs', 'render', '--check'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   const doc = JSON.parse(readFileSync(`${ROOT}/docs/decisions/backfill-2026-10.json`, 'utf8'));

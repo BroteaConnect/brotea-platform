@@ -9,6 +9,13 @@ rejections) and the critic's `top_priorities` and `missing_areas` in
 `audit.json`. Headless pipeline: the role card's questions are answered in §0 as
 stated assumptions, not asked.
 
+> **Amendment A1 (2026-11-12, `08-deploy-plane-cloudflare.md`).** D-0047 moves
+> the delivery of project apps to Cloudflare. Its shape (D-0048…D-0054) is
+> proposed, not accepted. Until it is settled, do not start F-04's Dockerfile
+> line (base images by digest in `templates/*/Dockerfile`) and do not implement
+> UC-10 against Coolify: 08 §8 holds the re-scoped F-04 and the items
+> CF-01…CF-07. Every other row of this file stands as written.
+
 ## 0. Assumptions that replace the role card's questions
 
 | Question | Assumption used below |
