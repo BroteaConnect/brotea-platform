@@ -238,6 +238,49 @@ kept the old container serving instead of promoting a broken one.
   on failure, chassis.backup_completed event on success. NOT off-site
   yet — needs an object-storage bucket.
 
+## Events and gates: several today, one of each in chassis v2 (2026-11-12)
+
+Two things the factory does in more than one way, written down so that
+nobody adds another way while the single one is built.
+
+**Events.** `events` is written from nine places, and none of them checks the
+type or the payload:
+
+| Writer | Actor | Used by |
+|---|---|---|
+| `bot/src/db.js` | `bot` | the Telegram front door |
+| `orchestrator/src/index.js` (`logEvent`) | `orchestrator` | the job queue |
+| `whatsapp/src/db.js` | `whatsapp` | the WhatsApp front door |
+| `scripts/run-jobs.mjs` (`ctx.event`) | `agent` | scheduled jobs |
+| `scripts/stamp-and-deploy.mjs` | `agent` | deploys |
+| `scripts/backup-chassis.mjs` | `agent` | backups |
+| `scripts/delete-project.sh` | `agent` | project deletion |
+| `scripts/guard.mjs` | `guard` | blocked commands |
+| `scripts/db.sh -c "INSERT INTO events …"` | `agent` | the skills and CLAUDE.md, by hand |
+
+The one writer is decision D-0002: `events/registry.json` lists every type
+with its required keys, `core/ledger`'s `emit()` validates against it and
+refuses personal data, and `scripts/log-event.mjs` is the same call for skills
+and shell. It lands in Phase 1 of `docs/chassis-v2/03`. Until then, do not add
+a tenth writer: call the one nearest to the code, keep the type in the
+`entity.action` form, and for a type that chassis v2 already names
+(`docs/chassis-v2/04` §1) use its payload keys.
+
+**Gates.** A gate reports in one of three grammars, and none of them can say
+"this could not run":
+
+| Where | How it reports |
+|---|---|
+| `scripts/estate-gates/e*.mjs` | `PASS  [id] …` or `FAIL  [id] …` per assertion and a summary line, through `lib.mjs` |
+| `scripts/social-gates/f0.mjs` | `PASS  [Gn] …` or `FAIL  [Gn] …` per assertion, with its own counters |
+| `docs/build-queue.md` | `**Done when:**` lines that the coordinator turns into commands |
+
+The one grammar is decision D-0003: `scripts/lib/gate-report.mjs` with
+`PASS | FAIL | NOTE | BLOCKED` and evidence, where `NOTE` never counts as
+`PASS` and `BLOCKED` names what could not run, written as `gate.evaluated` by
+a generic runner over `plans/*.json`. It lands in Phase 2; the existing gates
+are wrapped, not rewritten, until the differential proof passes.
+
 ## Known gaps
 - mermaid renders need: mmdc -p scripts/puppeteer-config.json.
 - Rotate credentials that transited chat: Supabase password, bot token,

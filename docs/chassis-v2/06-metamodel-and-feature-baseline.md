@@ -199,7 +199,7 @@ exists / partial / new.
 | FR-CAP-01 | define capabilities as data (name, scope params, risk class 1–5, reversibility, cost class) | I, T | `capabilities.json` validator | agents-f04 | new |
 | FR-CAP-02 | spawn each step with an environment holding only the values of its granted capabilities | T | envelope test | r2-1-g02/g04 | new |
 | FR-CAP-03 | keep one definition of credential locations from which deny rules and the Bash guard are generated | T | generated-guard equality test | r2-1-g01/g03 | new |
-| FR-CAP-04 | fail the guard closed (no jq, bad payload), block env dumps, installs and remote execution, and emit `guard.denied` | T | guard tests incl. bypass shapes | r2-1-g14, r2-3-g11 | partial |
+| FR-CAP-04 | fail the guard closed (no jq, bad payload), block env dumps, installs and remote execution, and emit `guard.blocked` | T | guard tests incl. bypass shapes | r2-1-g14, r2-3-g11 | partial |
 | FR-CAP-05 | use scoped Postgres roles: runtime (insert events, claim jobs), reader, migrator | T | grant provocation | r2-1-g16 | new |
 | FR-CAP-06 | never run project code inside the chassis process: child process with an allowlisted environment and a declared manifest | T | run-jobs child test | r2-2-g01 | new |
 | FR-DEC-01 | record every recommendation and owner choice as a `decisions` row whose transitions go through `decision_transition()` writing the event atomically | T | transition tests | UC-26/27 | new |
@@ -299,7 +299,7 @@ exists / partial / new.
 | Runner | step exits 0 without doing the work | re-ships, stale rows, false "done" | gate FAIL / stale sweeper | FR-RUN-03, FR-RUN-09 | H/H |
 | Runner | two writers on one project | crash-loop, lost rows | `lease.denied`, overlapping job events | FR-RUN-05 | H/M |
 | Ledger | a writer bypasses the registry | unexplainable state | CI emitter check; chain break | FR-LED-01/04 | H/M |
-| Caps | agent reads platform credentials | full compromise | guard.denied, envelope test | FR-CAP-02/03/04 | H/H |
+| Caps | agent reads platform credentials | full compromise | guard.blocked, envelope test | FR-CAP-02/03/04 | H/H |
 | Connector | `unknown` outcome treated as success | dead forms, unsent messages | outcome reducer; inbound resolution | FR-CON-02/03 | H/M |
 | Delivery | CI gate edited by the PR it gates | unsafe merge | ruleset check | FR-DEL-03 | H/L |
 | Delivery | image cache serves an old build | `/version.json` lies | deployed ≠ merged reducer | FR-DEL-01/04 | M/M |

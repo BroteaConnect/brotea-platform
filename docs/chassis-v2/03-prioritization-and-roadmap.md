@@ -179,6 +179,23 @@ Kuma monitor, bucket, bucket credential into `~/.config/brotea/restic.env`.
 > and not a commit pushed to CI: a commit that turns CI red on purpose would
 > have to be reverted, and the test runs on every pull request instead of once.
 
+> **Progress 2026-11-12 — F-10 done.** The four contradictions are closed in
+> the instructions agents read. README.md no longer sends a small change
+> straight to main (D-0011); the new-project skill creates repositories in
+> BroteaConnect (D-0014); docs/platform.md names the nine places that write
+> `events` today and the one writer of D-0002, and the three grammars gates
+> report in today and the one of D-0003; 06 calls a blocked command
+> `guard.blocked`, like every other file. Gate: `node scripts/docs-check.mjs`
+> PASS (the gate D-0011 names), with `scripts/metrics/docs-check.test.mjs`
+> refusing each retired sentence. Not in this item, by design: `config/host.json`
+> as the place the organisation is read from (D-0014's second half) arrives
+> with the connector work (07, PR 0), and dead paths and stale versions join
+> the docs check with the doctor (06 FR-HMI-04). One defect found and left
+> for UC-26: the gate recorded for D-0014 greps the tree for a string that its
+> own record and ADR contain, so it cannot pass as written. The records of a
+> past sitting are not edited; until the decisions table can record the
+> correction, the D-0014 row of `docs-check` is the check that holds.
+
 ### Phase 1 — Ledger (week 1–2)
 
 **Why:** every later use case's postcondition is a registered event (02 §6).

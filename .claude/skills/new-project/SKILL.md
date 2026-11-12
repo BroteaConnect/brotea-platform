@@ -19,8 +19,10 @@ catalog with `node cli/brotea.mjs list stacks`, which also prints each stack's
 family and whether it renders static or on a server.
 
 ## Steps
-1. Create the public GitHub repo with gh (`gh repo create brotea/<slug>
-   --public`), then clone it to projects/<slug>/. Then scaffold the base:
+1. Create the public GitHub repo with gh (`gh repo create
+   BroteaConnect/<slug> --public`; the organisation is BroteaConnect for
+   every repo of the factory, decision D-0014), then clone it to
+   projects/<slug>/. Then scaffold the base:
    Every project goes through the composer — there is no longer a stack that
    bypasses it:
      `node cli/brotea.mjs new <slug> --stack <stack> --dir projects/<slug>

@@ -7,12 +7,15 @@ that turns Telegram ideas into deployed projects lives.
 |---|---|
 | `cli/` | the composer (`brotea new/add/theme/i18n/new-factory/list`) |
 | `templates/` | stack skeletons (astro, astro-ssr, react) |
-| `feature-templates/` | installable bricks (db, analytics, error-tracking, newsletter, roadmap) |
+| `feature-templates/` | installable bricks; `node cli/brotea.mjs list features` prints the catalog |
 | `themes/` · `i18n/` | design and language catalogs — **data, not code** |
 | `factory-templates/` | factory manifests and the chassis contract (C3) |
-| `scripts/` | platform utilities (provisioning, deployment, backups, jobs, Telegram) |
-| `bot/` · `orchestrator/` | systemd services that serve Telegram and queue work |
-| `docs/` | the contracts and the internal documentation |
+| `quality/` | fleet code metrics, budgets and the gate every app runs in its own CI |
+| `emails/` | the transactional email templates and their rendered bodies |
+| `jobs/` | scheduled jobs of the projects, run by `scripts/run-jobs.mjs` |
+| `scripts/` | platform utilities (provisioning, deployment, backups, jobs, Telegram, the Bash guard) |
+| `bot/` · `orchestrator/` · `whatsapp/` | systemd services: Telegram, the work queue, the project manager's WhatsApp front door |
+| `docs/` | the contracts, the internal documentation, the chassis v2 design and the recorded decisions |
 | `CLAUDE.md` · `.claude/` | the agent's instructions and skills |
 
 ## What is NOT here, and why
@@ -37,13 +40,16 @@ on disk. Consequences:
 - **Never `git clean -fdx` in this tree.** It would delete `projects/` (twelve
   clones with their worktrees), `node_modules/` and `requirements-api/`, all of
   them ignored.
-- For large or risky changes, work in a worktree (`git worktree add wt-x`) and
-  leave the main checkout on `main`, so that what runs is not a half-finished
-  branch. For small changes, commit straight to `main` and push: CI validates
-  afterwards, and the tree is already what runs.
+- Every change, small or large, is made on a branch in a worktree
+  (`git worktree add wt-x`) and reaches `main` through a pull request with
+  green CI. The main checkout stays on `main`, so that what runs is never a
+  half-finished branch, and it moves forward with `git pull` after the merge.
+  The Bash guard refuses a push to `main` and a `git merge` on it
+  (`scripts/README.md`).
 
-This is different from the project repos, where the rule is strict: nothing
-reaches `main` except through a PR with green CI.
+This is the same rule as in the project repos: nothing reaches `main` except
+through a PR with green CI (decision D-0011). `node scripts/docs-check.mjs`
+keeps this file, the skills and the docs from saying otherwise again.
 
 ## What CI checks
 
