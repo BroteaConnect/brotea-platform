@@ -27,6 +27,36 @@ installed files (same convention as the stack-template placeholders):
   and add a link to `/roadmap` from the landing page by hand. The nav-anchor
   wire step will log "wire target missing" and skip — that is expected.
 
+## 1.1.1 — the page passes its own gate (2026-11-25)
+
+1.1.0 did not. On a freshly composed app `astro check` refused the page's
+script five times under the template's `strict` tsconfig: `render(items)` had
+no type, the two messages and the address were read from `data-*` attributes
+as if they could not be missing, and the notice of an empty column was appended
+to a list nothing had looked for. The page worked; only the check failed, and
+nobody saw it because no step of the platform CI built an app that carries this
+brick. An app whose `tsconfig.json` is the gate's seed (`astro/tsconfigs/base`)
+is not strict, and passed all along.
+
+What changed is the script, and nothing a visitor sees on a page whose markup
+is intact:
+
+- an item has a type, the one `useRoadmap.ts` declares for the react half;
+- each `data-*` attribute is read once, with what it means to be without it. A
+  missing message is an empty one. A missing address is a load that failed: it
+  used to become a request for `undefined` on the app's own domain, which
+  failed in its place;
+- a column whose list is gone is skipped. It used to throw, and the whole
+  roadmap showed the error message while the endpoint answered fine.
+
+The platform CI builds the brick on both of its stacks now ("A composed app
+passes its own gate" and "A composed react app passes its own gate"), and each
+of those steps refuses a catalog with a brick its canary does not carry.
+
+Applying it to an app on 1.1.0 is `brick-sync` as usual: the page is the
+brick's, and an app whose copy differs from what 1.1.0 shipped keeps it and is
+reported, never overwritten.
+
 ## Data
 
 Seed/curate items directly in the platform DB:

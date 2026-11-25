@@ -157,16 +157,37 @@ jobs:
       #          module with a glob, none of which a unit test resolves. Beside
       #          `landing` on purpose: a project born with the chat can take a
       #          landing later, so the two must compose.
+      #          `roadmap`, `newsletter`, `analytics` and `error-tracking` are
+      #          in it since 2026-11-25, and until then "every astro brick"
+      #          was not true: those four were in no list that is built.
+      #          `roadmap` 1.1.0 failed `astro check` on every fresh app, five
+      #          errors in the script of its page, the way `landing` had. The
+      #          other three passed, and nothing would have said so the day
+      #          they stopped.
       - name: A composed app passes its own gate
         run: |
           node cli/brotea.mjs new check-canary --stack astro \
-            --features social-calendar,admin-users,landing,chat --dir /tmp/check-canary
+            --features social-calendar,admin-users,landing,chat,roadmap,newsletter,analytics,error-tracking \
+            --dir /tmp/check-canary
+          # The list above was believed complete twice, and twice a brick was
+          # missing from it. So the catalog is asked: a brick of this family
+          # that the canary does not carry fails here, by name, before the
+          # install (scripts/lib/unbuilt-bricks.mjs).
+          node scripts/unbuilt-bricks.mjs --app /tmp/check-canary
           # The gate is what every real app runs; syncing it here means this
           # step tests the same command the fleet's CI does, not a lookalike.
           node cli/brotea.mjs quality sync --app /tmp/check-canary
           cd /tmp/check-canary
           npm install --no-audit --no-fund --silent
           npm test
+          # The roadmap was built, in both languages, and each page carries the
+          # address it reads its items from with the project's own slug in it:
+          # a page that kept the marker would ask for a project that does not
+          # exist and show its error message to every visitor.
+          for f in dist/roadmap/index.html dist/en/roadmap/index.html; do
+            grep -qF 'data-endpoint="https://api.brotea.dev/roadmap?project=check-canary"' "$f" \
+              || { echo "::error::$f was built without the roadmap's endpoint"; exit 1; }
+          done
           # The chat was built, in both languages, and its leaf's module is a
           # chunk of its own: loaded when the leaf is asked for, not before.
           for f in dist/chat/index.html dist/en/chat/index.html; do
@@ -183,10 +204,18 @@ jobs:
       #              is the one brick with two real halves, and the fleet's only
       #              react app carrying it is a client's CRM. The astro leg
       #              above cannot see a broken `AuthGate.tsx`.
+      #              `roadmap`, `newsletter`, `analytics` and `error-tracking`
+      #              joined on 2026-11-25. Each of them installs on this stack
+      #              too, `roadmap` and `newsletter` with TypeScript of their
+      #              own, and `tsc --noEmit` had never read a line of it. It
+      #              passes; this is what keeps it so.
       - name: A composed react app passes its own gate
         run: |
           node cli/brotea.mjs new react-canary --stack react \
-            --features auth,list,ui --dir /tmp/react-canary
+            --features auth,list,ui,roadmap,newsletter,analytics,error-tracking \
+            --dir /tmp/react-canary
+          # The same question as in the astro leg, asked of this family.
+          node scripts/unbuilt-bricks.mjs --app /tmp/react-canary
           node cli/brotea.mjs quality sync --app /tmp/react-canary
           cd /tmp/react-canary
           # `ui` declares an npm dependency: the composer must have written it.
