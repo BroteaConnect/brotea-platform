@@ -223,8 +223,43 @@ jobs:
           # Nothing may reach an app still carrying the markers: a landing went
           # to production with data-project="__PROJECT_SLUG__", so its form
           # named a project that does not exist.
-          if grep -rn '__PROJECT_' /tmp/landing-canary /tmp/ci-canary /tmp/ssr-canary; then
-            echo "::error::a composed app still carries an identity placeholder"; exit 1
+          # This check then spent its first three months unable to fail. It
+          # named /tmp/ssr-canary, which a LATER step composes; grep answers 2
+          # for a path that is not there, even when another path it was given
+          # holds a marker; and the `if` it sat in took 2 for "nothing found".
+          # So no app, on any stack, could fail it, and every green run said
+          # why in its log: "No such file or directory".
+          # Hence an app has to exist before it is read, or the step fails and
+          # names it: the next reordering turns this red instead of blind. And
+          # 1, "read all of it and found nothing", is the only answer from
+          # grep that passes. The server app is the landing composed above:
+          # the brick that leaked, on the stack this never looked at.
+          no_markers() {
+            test -d "$1" \
+              || { echo "::error::the placeholder check was given $1, which no earlier step composed"; return 1; }
+            local answer=0
+            grep -rn '__PROJECT_' "$1" || answer=$?
+            case "$answer" in
+              1) return 0 ;;
+              0) echo "::error::$1 still carries an identity placeholder"; return 1 ;;
+              *) echo "::error::grep could not read $1 (exit $answer), so nothing was proven about it"; return 1 ;;
+            esac
+          }
+          for app in /tmp/landing-canary /tmp/ci-canary /tmp/landing-ssr-canary; do
+            no_markers "$app"
+          done
+          # A check that has only ever read clean apps has never been seen to
+          # refuse one, which is how this one stayed dead. So it is handed the
+          # server app with the marker put back, and an app nobody composed,
+          # and it has to refuse both.
+          cp -r /tmp/landing-ssr-canary /tmp/placeholder-canary
+          echo '<form data-project="__PROJECT_SLUG__">' \
+            >> "/tmp/placeholder-canary/src/pages/[...lang]/index.astro"
+          if no_markers /tmp/placeholder-canary > /dev/null; then
+            echo "::error::the placeholder check passed an app that carries one"; exit 1
+          fi
+          if no_markers /tmp/uncomposed-canary > /dev/null; then
+            echo "::error::the placeholder check passed an app that does not exist"; exit 1
           fi
           node -e '
             const p = require("/tmp/landing-canary/brotea.json").project;
