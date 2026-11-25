@@ -30,7 +30,9 @@ catalog. Everything you write is in **English**; only Telegram is Spanish.
    → `reviewer` → PR with `gh pr create --repo … --head … --title … --body …`
    → green CI on the exact head SHA → `gh pr merge --squash`. Then deploy the
    app that changed by following `.claude/skills/deploy/SKILL.md` step by step
-   (it is not model-invocable), and read `/version.json` back.
+   (it is not model-invocable), and read `/version.json` back. Its step 2,
+   `provision-services`, is the one step this project does not run: see the
+   hard rules.
 5. **Verify.** Launch `estate-verifier` on **merged main and the deployed
    URLs**. Accept only its PASS/FAIL plus evidence. Never grade the work
    yourself; an implementer saying "tests pass" is a claim.
@@ -70,6 +72,20 @@ catalog. Everything you write is in **English**; only Telegram is Spanish.
 - English everywhere except Telegram and the apps' `locales`. Every PR passes
   `node scripts/lang-sweep.mjs --check` and `node scripts/version-gate.mjs`.
 - No hardcoded copy or colour: `t(locale, key)` and theme tokens only.
+- A deploy of this project does not run `provision-services`, not until
+  `scripts/pb-hooks.mjs` restarts PocketBase through the Coolify API (today
+  it calls `docker restart`, and so does `scripts/auth-provision.mjs`): one
+  run during a CRM deploy cost the second incident (plan, the note that
+  closes E1). A change to the data model is applied with `pb-schema.mjs`
+  alone (Routing). Anything else a phase needs from the script is a gate that
+  cannot be run: report it by name, do not run the script to find out.
+- The rule that comes back the day that is lifted, and that holds for every
+  other project: `provision-services` runs at most once per deploy, never
+  while another session might be running it for the same project (check
+  `events` for a `job.started` in the last 30 minutes), and never twice in a
+  row. Step 2 of the deploy skill is the procedure. Two overlapping runs
+  crash-looped `pb-inmobiliaria` for three hours on 2026-09-06, and both apps
+  sit on that one PocketBase: a run for either app is a run for this project.
 - Jobs are tested before they touch the cron:
   `node scripts/run-jobs.mjs --slug inmobiliaria --jobs-dir <worktree>/jobs --dry-run --force`.
 - One Twilio sender for the manager's agent, another for campaigns

@@ -152,7 +152,30 @@ kept the old container serving instead of promoting a broken one.
 - C1 deploy-side (since 2026-07-29): scripts/provision-services.mjs
   <slug> <domain> <app-uuid> reads the repo's brotea.json, provisions
   Umami/GlitchTip, sets build-time envs and ensures a Kuma monitor
-  (scripts/kuma-monitor.mjs). The deploy skill runs it on every deploy.
+  (scripts/kuma-monitor.mjs). The deploy skill runs it at most once per
+  deploy, never while another session might be running it for the same
+  project, and never twice in a row (step 2 of
+  `.claude/skills/deploy/SKILL.md` is the procedure). What a run leaves
+  behind is idempotent, the run is not: when a brick on the project's
+  PocketBase ships hooks it restarts that PocketBase, changed or not, and
+  the script holds no lock and reads no event. So "every deploy" and
+  "never twice in a row" meet like this: one run per deploy at most; none
+  while a headless job that started in the last 30 minutes is still open,
+  unless that job is the deploy's own or names another project; none a
+  second time in the same deploy, a retry or a failure included; none
+  within 30 minutes of a run that failed; and a redeploy within 30 minutes
+  of the project's last `deploy.stamped` skips it unless its `brotea.json`
+  or `pb/schema.json` changed. The same project means every app on one
+  PocketBase. A project's own plan can be stricter and then wins: a deploy
+  of project 14 does not run it until `scripts/pb-hooks.mjs` restarts
+  PocketBase through the Coolify API (`scripts/auth-provision.mjs` issues
+  the same `docker restart`), and its data model is applied with
+  `scripts/pb-schema.mjs` alone (docs/estate-buildout.md, the notes that
+  close E0 and E1). That step reads `events`, so it cannot see a session
+  that has left no row there: a build-out inside its own provisioning is
+  invisible to a headless job. It lowers the risk and does not remove it;
+  the project lease of chassis v2 is what will (D-0020; docs/chassis-v2/01,
+  M9). The rule as it was recorded:
   **Never run it concurrently for one project, nor twice in a row**: two
   overlapping runs crash-looped pb-inmobiliaria for three hours on
   2026-09-06 (event `estate.incident`; a headless implement job raced a
