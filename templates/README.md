@@ -112,6 +112,14 @@ app in the fleet rather than assumed:
   labels, because Coolify does not sync them by itself (that cost three minutes
   of downtime on 2026-08-06).
 
+And one thing it deliberately does not carry. `csrf.ts` uses `node:crypto` and
+`Buffer`, and the types for them, `@types/node`, are not in this template's
+`package.json`: they arrive with the quality gate (`quality/gate.json`,
+`dev_dependencies.astro-ssr`, gate 1.6.0), at the same moment `astro check`
+does. `package.json` is a seed, so a line added here would reach apps born
+afterwards and never one already scaffolded; `brotea quality sync` reaches
+both. The incident is in `docs/quality-metrics.md`.
+
 ## The trap that made `localeOf` exist
 
 `getStaticPaths` is **ignored** when `output: 'server'`. A page that reads its

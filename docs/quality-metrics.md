@@ -151,6 +151,55 @@ On top of what was already there, it adds two things that were missing:
 `brotea quality check` compares the generated files against the catalog **by
 hash**: hand-editing a repo's CI gets detected instead of discovered.
 
+### What one stack needs on top of its family (gate 1.6.0)
+
+The gate puts `astro check` in an app's `npm test` and installs what the check
+runs on, `@astrojs/check` and `typescript`, read from `dev_dependencies` by the
+stack's **family**. That was one fact short. `templates/astro-ssr` ships
+`src/lib/csrf.ts`, which imports `node:crypto` and uses `Buffer`, and nothing
+declared `@types/node`: a freshly composed server app failed its own gate,
+three errors in a file it had never edited, with no brick installed. The build
+and the server were fine; only the check failed.
+
+Two reasons nobody saw it. Platform CI composed a server app and checked which
+files landed, but never installed or built one. And TypeScript reads every
+`@types/*` it finds in `node_modules`, so an app whose dependency tree happens
+to bring Node's types in passes by accident (`@types/ws` alone is enough,
+measured) and fails again the day that dependency leaves.
+
+`dev_dependencies` is now read for the family **and then for the stack by
+name**, the order a brick's directories and its wiring already follow. A key
+that is a family reaches every stack in it; a key that is one stack's name
+reaches that stack alone:
+
+```json
+"dev_dependencies": {
+  "astro":     { "@astrojs/check": "^0.9.0", "typescript": "^5.6.0" },
+  "astro-ssr": { "@types/node": "^22.0.0" },
+  "react":     { "typescript": "^5.6.0" }
+}
+```
+
+Three decisions:
+
+- **The gate carries it, not the template's `package.json`.** That file is a
+  seed: `brotea template sync` re-copies owned files only, so a line added
+  there reaches apps born afterwards and no other. `quality sync` is the one
+  verb that edits the `package.json` of an app already out there, `fleet-sync`
+  already refreshes `package-lock.json` when it adds a dev dependency, and the
+  gate is what brings the check in the first place. An app that already
+  declares the package, in either section, keeps its own range.
+- **`^22`, not the newest published.** The types follow the Node the stack
+  runs on (its Dockerfile, the generated CI). Types ahead of the runtime let a
+  call compile that the container does not have, so a test holds the two
+  numbers together (`scripts/metrics/quality-sync.test.mjs`).
+- **Only `dev_dependencies` learned this.** `test_script` and
+  `materializes[].stacks` are still read by family alone.
+
+Platform CI now builds the server stack ("A composed server app passes its own
+gate"): no bricks, `quality sync`, `npm install`, `npm test`, and an assertion
+that the package is declared rather than inherited.
+
 ### The declared data model (gate 1.5.0)
 
 The gate had no security check at all until 2026-08-26, and the reason is worth
