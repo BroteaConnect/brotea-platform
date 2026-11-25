@@ -33,13 +33,24 @@ catalog. Everything you write is in **English**; only Telegram is Spanish.
    to the orchestrator on the way out either: `in_review` with a `pr_url` is
    its third trigger (scan step 4), and it would ship the merged PR, docs and
    production deploy, on top of the deploy you make yourself in the next step.
+   The `implementer`'s "only after `status='approved'`" is the pipeline's
+   wording, where analyze-feature sets that status. Here the analyst's package
+   is what it needs, and the row stays `implementing`.
 4. **Dispatch.** `analyst` (read-only) → `implementer` in a worktree
    (`projects/<repo>/wt-<feature>`, branch `feature/<slug>`) → the specialist
    when the phase names one (`crm-ux`, `landing-refactor`, `messaging-adapter`)
    → `reviewer` → PR with `gh pr create --repo … --head … --title … --body …`
    → green CI on the exact head SHA → `gh pr merge --squash`. Then deploy the
    app that changed by following `.claude/skills/deploy/SKILL.md` step by step
-   (it is not model-invocable), and read `/version.json` back.
+   (it is not model-invocable), and read `/version.json` back. One step of
+   that skill does not apply here: deploys of this project skip its step 2,
+   `provision-services`, until `scripts/pb-hooks.mjs` restarts PocketBase
+   through the Coolify API instead of `docker restart`. Run from
+   `provision-services`, that restart was fought by Coolify's sentinel until
+   `max_restart_count`, the second `estate.incident`. Once it runs again:
+   never while another session might (a `job.started` in `events` in the last
+   30 minutes) and never twice in a row. Both rules are carried forward in the
+   E0 and E1 progress notes of the plan.
 5. **Verify.** Launch `estate-verifier` on **merged main and the deployed
    URLs**. Accept only its PASS/FAIL plus evidence. Never grade the work
    yourself; an implementer saying "tests pass" is a claim.
