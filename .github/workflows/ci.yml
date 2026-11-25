@@ -170,9 +170,9 @@ jobs:
             --features social-calendar,admin-users,landing,chat,roadmap,newsletter,analytics,error-tracking \
             --dir /tmp/check-canary
           # The list above was believed complete twice, and twice a brick was
-          # missing from it. So the catalog is asked: a brick of this family
-          # that the canary does not carry fails here, by name, before the
-          # install (scripts/lib/unbuilt-bricks.mjs).
+          # missing from it. So the catalog is asked: a brick this stack can
+          # install and the canary does not carry fails here, by name, before
+          # the install (scripts/lib/unbuilt-bricks.mjs).
           node scripts/unbuilt-bricks.mjs --app /tmp/check-canary
           # The gate is what every real app runs; syncing it here means this
           # step tests the same command the fleet's CI does, not a lookalike.
@@ -214,7 +214,7 @@ jobs:
           node cli/brotea.mjs new react-canary --stack react \
             --features auth,list,ui,roadmap,newsletter,analytics,error-tracking \
             --dir /tmp/react-canary
-          # The same question as in the astro leg, asked of this family.
+          # The same question as in the astro leg, asked of this stack.
           node scripts/unbuilt-bricks.mjs --app /tmp/react-canary
           node cli/brotea.mjs quality sync --app /tmp/react-canary
           cd /tmp/react-canary

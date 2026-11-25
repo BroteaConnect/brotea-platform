@@ -227,20 +227,29 @@ which is a deploy, not a flag. `jobs/hook-audit.mjs` runs the sweep nightly at
 
 ## Bricks no step builds
 
-`node scripts/unbuilt-bricks.mjs --app <a composed app>` asks the catalog which
-bricks install on the app's family and the app's lockfile which ones it
-carries, and refuses the app if one is missing, by name.
-
 The platform CI type-checks and builds one composed app per family, and what
 goes into it is a list written by hand in the workflow. A brick that is not on
 the list is composed by nobody, so nothing reads its files until a project
 installs it: `landing` 1.1.0 failed `astro check` on every fresh app for weeks,
 and `roadmap` 1.1.0 did the same until 2026-11-25, when four bricks turned out
-to be on no list that is built. Both legs call the script right after composing
-and before installing anything, so asking costs nothing.
+to be on no list that is built.
 
-A brick fits by family or by one stack's name, and both count: one that only a
-server stack can install is still a brick of the family that no step builds,
-and the answer to that is a built leg on a stack that can install it. A canary
-that is not there exits 2, never 0. `scripts/metrics/unbuilt-bricks.test.mjs`
-holds the rule and runs the script on canaries composed from the real catalog.
+What replaces remembering is one property, every brick is in some canary that
+is type-checked and built, held in two halves because one canary cannot answer
+for another:
+
+- `node scripts/unbuilt-bricks.mjs --app <a composed app>` asks the catalog
+  which bricks the app's stack can install and the app's lockfile which ones it
+  carries, and refuses the app if one is missing, by name. Both built legs call
+  it right after composing and before installing anything, so asking costs
+  nothing. A canary that is not there, or a lockfile that does not parse, is
+  exit 2: never a pass, and not "a brick is missing" either.
+- `scripts/metrics/unbuilt-bricks.test.mjs` reads the legs out of the workflow
+  (a step that composes an app, calls the script on it and runs `npm test`) and
+  refuses a catalog with a brick that installs on none of the stacks they
+  build. A brick that needs a server while only static stacks are built is the
+  case: no list can carry it, so it needs a leg of its own, and the failure
+  says so instead of leaving it out in silence.
+
+"Can install" is the composer's own rule: the brick names the stack or its
+family, and a brick that needs a server is refused on a static stack.

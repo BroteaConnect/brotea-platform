@@ -118,6 +118,18 @@ there, and the lockfile only moves when the brick is installed again at a new
 version. Promoting a leaf, or changing its sentences, with no bump reaches no
 app, so the gate refuses it like a changed file.
 
+## A new brick joins a built canary
+
+The platform CI type-checks and builds one composed app per family, and a brick
+that is in neither is a brick nothing reads: `landing` 1.1.0 and `roadmap` 1.1.0
+each failed `astro check` on every fresh app that way, with no step to say so.
+So the pull request that adds a brick also adds it to the `--features` of the
+step that builds a canary on a stack it installs on: "A composed app passes its
+own gate" for astro, "A composed react app passes its own gate" for react. The
+step refuses a canary that lacks one (`scripts/unbuilt-bricks.mjs`). A brick no
+built stack can install, one that needs a server for instance, needs a leg of
+its own, and a test says so (`scripts/README.md`, "Bricks no step builds").
+
 ## Rules
 
 - A feature never imports another feature directly — only shared primitives

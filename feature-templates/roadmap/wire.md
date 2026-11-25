@@ -59,8 +59,9 @@ is intact:
 
 The platform CI builds the brick on a static astro app and on a react app now
 ("A composed app passes its own gate" and "A composed react app passes its own
-gate"), and each of those steps refuses a catalog with a brick its canary does
-not carry.
+gate"). Each of those steps refuses a canary that lacks a brick its stack
+installs, and a test refuses a catalog with a brick that no built stack can
+install (`scripts/unbuilt-bricks.mjs`).
 
 Applying it to an app on 1.1.0 is `brick-sync` as usual: the page is the
 brick's, and an app whose copy differs from what 1.1.0 shipped keeps it and is
