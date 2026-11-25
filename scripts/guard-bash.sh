@@ -14,6 +14,13 @@
 # open on a host without `jq`. So a missing node, a missing file, a syntax error
 # or a crash all end here as exit 2 named `guard.unavailable`, never as exit 0.
 #
+# Two failures are out of this file's reach. Its absence, or an empty copy, is
+# the job of the hook entry in .claude/settings.json: it picks the copy to run
+# (the host's main checkout, else the checkout of the session) and exits 2
+# itself when there is none (scripts/metrics/guard-hook.test.mjs runs it). A
+# copy cut short part of the way is not covered by anything yet: bash runs what
+# is there, and a file that stops before the check ends in 0.
+#
 # No external command is used to find the script (no dirname, no readlink): the
 # point of this wrapper is to survive a broken PATH.
 src="${BASH_SOURCE[0]}"

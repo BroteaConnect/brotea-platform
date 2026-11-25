@@ -18,19 +18,39 @@ catalog. Everything you write is in **English**; only Telegram is Spanish.
    command, write the check first and treat authoring it as part of the phase.
    Prefer a check that reads the deployed app, the live PocketBase or the
    `events` table over one that reads the repo.
-3. **Trace.** Every unit of work is a `features` row for project 14
-   (`INSERT … status='proposed'`, then advance it by status as the pipeline
-   does: analyzing → approved → implementing → in_review → deployed). The row
-   is the audit trail; the orchestrator (`orchestrator/`) may pick a `proposed`
-   row up on its own — set `status='approved'` yourself in the same statement
-   you create it, so the two of you never race on the same feature.
+3. **Trace.** Every unit of work is a `features` row for project 14, inserted
+   as `implementing` (`INSERT … status='implementing'`): you are already the
+   one doing the work, and the row is its audit trail. Never insert it as
+   `proposed` or `approved`, and never move it back to either. Those are the
+   platform orchestrator's triggers (`orchestrator/src/index.js`, scan steps 2
+   and 3): it answers `proposed` with `/analyze-feature` and `approved` with
+   `/implement-feature`, headless, beside you. That is the incident of
+   2026-09-06: feature 70 went in as `approved`, an `implement-70` job raced
+   this build-out, two `provision-services` runs overlapped and
+   `pb-inmobiliaria` crash-looped for three hours (`docs/estate-buildout.md`,
+   E0 progress note). The row stays `implementing` until its work is merged,
+   deployed and verified, and then you close it as `deployed`. Do not hand it
+   to the orchestrator on the way out either: `in_review` with a `pr_url` is
+   its third trigger (scan step 4), and it would ship the merged PR, docs and
+   production deploy, on top of the deploy you make yourself in the next step.
+   The `implementer`'s "only after `status='approved'`" is the pipeline's
+   wording, where analyze-feature sets that status. Here the analyst's package
+   is what it needs, and the row stays `implementing`.
 4. **Dispatch.** `analyst` (read-only) → `implementer` in a worktree
    (`projects/<repo>/wt-<feature>`, branch `feature/<slug>`) → the specialist
    when the phase names one (`crm-ux`, `landing-refactor`, `messaging-adapter`)
    → `reviewer` → PR with `gh pr create --repo … --head … --title … --body …`
    → green CI on the exact head SHA → `gh pr merge --squash`. Then deploy the
    app that changed by following `.claude/skills/deploy/SKILL.md` step by step
-   (it is not model-invocable), and read `/version.json` back.
+   (it is not model-invocable), and read `/version.json` back. One step of
+   that skill does not apply here: deploys of this project skip its step 2,
+   `provision-services`, until `scripts/pb-hooks.mjs` restarts PocketBase
+   through the Coolify API instead of `docker restart`. Run from
+   `provision-services`, that restart was fought by Coolify's sentinel until
+   `max_restart_count`, the second `estate.incident`. Once it runs again:
+   never while another session might (a `job.started` in `events` in the last
+   30 minutes) and never twice in a row. Both rules are carried forward in the
+   E0 and E1 progress notes of the plan.
 5. **Verify.** Launch `estate-verifier` on **merged main and the deployed
    URLs**. Accept only its PASS/FAIL plus evidence. Never grade the work
    yourself; an implementer saying "tests pass" is a claim.

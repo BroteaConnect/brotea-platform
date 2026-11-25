@@ -1,6 +1,9 @@
 // Brotea orchestrator: watches the DB state machines, enqueues work in
 // BullMQ, and executes each job by invoking Claude Code headless with the
-// matching skill. Humans stay in the loop via approvals (bot /approve).
+// matching skill. No step waits for a person: a feature reaches `approved`
+// from its own analysis, and the one gate before a merge or a deploy is green
+// CI. People follow on Telegram and step in by correcting or discarding a
+// feature before it is implemented, and with /retry on a blocked job.
 import { spawn, execFile } from 'node:child_process';
 import { Queue, Worker } from 'bullmq';
 import pg from 'pg';

@@ -12,6 +12,9 @@
 //
 // What is read: the instructions people and agents act on — README.md,
 // CLAUDE.md, every README, the factory's own skills and agents, and docs/.
+// And two files that are not documents but open with a paragraph that is read
+// as one: schema.sql and the orchestrator's entry point. Each still described
+// a human approval six weeks after D-0001, where this check was not looking.
 // What is not: docs/chassis-v2/ and docs/decisions/, which quote these
 // sentences to explain why they were retired, docs/build-queue.md and the
 // dated bootstrap notes, which are history, and the vendored skills, which are
@@ -45,9 +48,33 @@ export const REFUSED = [
     pattern: /`guard\.denied`/,
     why: 'a blocked command is the event guard.blocked; one name per event',
   },
+  {
+    // The bot command that wrote an approvals row. It has to open a word: a
+    // path that ends in the same one (`/posts/<id>/approve`) is not the
+    // command. Naming it to say it is gone is allowed, and so is a line that
+    // is plainly about an HTTP route of an app.
+    decision: 'D-0001',
+    pattern: /(?<![^\s(\[`'"*;,|→“‘])\/approve\b/i,
+    allow: /\b(no|not|never|removed|gone|retired|without|nobody|routes?|router|endpoints?)\b|\/api\//i,
+    why: 'nobody approves a feature or a deploy by hand: /approve is gone and the only gate is green CI',
+  },
+  {
+    // Narrow on purpose: a human approval before a step of the pipeline (a
+    // schema applied, a change merged, deployed, implemented or shipped), and
+    // the sentence that kept people "in the loop via approvals". A yes from
+    // the owner on a campaign, a client approving a post in the calendar and
+    // Meta approving a template are real approvals and none of this
+    // decision's business.
+    decision: 'D-0001',
+    pattern: /\b(human[- ]approved|approved\s+by\s+(a\s+)?(human|person))\s+before\b[^.;\n]{0,24}?\b(applied|merged|deployed|implemented|shipped)\b|\b(humans?|people)\s+(stay|stays|remain|remains)\s+in\s+the\s+loop\s+(via|through|by|with)\s+approvals\b/i,
+    allow: /\b(no|not|never|nothing|nobody|without)\b/i,
+    why: 'no step of the factory waits for a human approval; a yes or no from the owner is a decision row',
+  },
 ];
 
-const READ = [/^README\.md$/, /^CLAUDE\.md$/, /(^|\/)README\.md$/, /^docs\/[^/]+\.md$/, /^\.claude\/agents\/[^/]+\.md$/, /^\.claude\/skills\/[^/]+\/[^/]+\.md$/];
+const READ = [/^README\.md$/, /^CLAUDE\.md$/, /(^|\/)README\.md$/, /^docs\/[^/]+\.md$/, /^\.claude\/agents\/[^/]+\.md$/, /^\.claude\/skills\/[^/]+\/[^/]+\.md$/,
+  // Not documents, but each opens with a paragraph that is read as one.
+  /^schema\.sql$/, /^orchestrator\/src\/index\.js$/];
 const SKIP = [/^docs\/build-queue\.md$/, /^docs\/bootstrap-/, /^docs\/chassis-v2\//, /^docs\/decisions\//, /^\.agents\//, /node_modules\//];
 
 /** The files of a tree this check reads, as repo-relative paths. */
