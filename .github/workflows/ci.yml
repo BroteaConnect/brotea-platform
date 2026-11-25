@@ -254,8 +254,15 @@ jobs:
           # Nothing may reach an app still carrying the markers: a landing went
           # to production with data-project="__PROJECT_SLUG__", so its form
           # named a project that does not exist.
-          if grep -rn '__PROJECT_' /tmp/landing-canary /tmp/ci-canary /tmp/ssr-canary; then
-            echo "::error::a composed app still carries an identity placeholder"; exit 1
+          # grep answers 1 for "looked everywhere and found nothing", and that
+          # is the only answer that passes. This used to name /tmp/ssr-canary,
+          # which a LATER step composes: grep answers 2 for a path that is not
+          # there, even when another path holds a marker, so the `if` it sat
+          # in was never true and this check could not fail at all.
+          found=0
+          grep -rn '__PROJECT_' /tmp/landing-canary /tmp/ci-canary /tmp/landing-ssr-canary || found=$?
+          if [ "$found" -ne 1 ]; then
+            echo "::error::a composed app still carries an identity placeholder, or one was never composed (grep exit $found)"; exit 1
           fi
           node -e '
             const p = require("/tmp/landing-canary/brotea.json").project;
