@@ -155,27 +155,26 @@ kept the old container serving instead of promoting a broken one.
   (scripts/kuma-monitor.mjs). The deploy skill runs it once per deploy,
   never while another session might be running it for the same project,
   and never twice in a row (step 2 of `.claude/skills/deploy/SKILL.md` is
-  the procedure).
+  the procedure). What a run leaves behind is idempotent, the run is not:
+  when a brick on the project's PocketBase ships hooks it restarts that
+  PocketBase, changed or not, and the script holds no lock and reads no
+  event. So "every deploy" and "never twice in a row" meet like this: one
+  run per deploy; none while a headless job that started in the last 30
+  minutes has not finished, unless that job is the deploy's own or names
+  another project; none a second time in the same deploy, a retry or a
+  failure included; and a redeploy within 30 minutes of the project's last
+  `deploy.stamped` skips it unless its `brotea.json` or `pb/schema.json`
+  changed. The same project means every app on one PocketBase. A project's
+  own plan can be stricter and then wins: deploys of project 14 skip it
+  altogether until `scripts/pb-hooks.mjs` restarts PocketBase through the
+  Coolify API, and its data model is applied with `scripts/pb-schema.mjs`
+  alone (docs/estate-buildout.md, the notes that close E0 and E1). The
+  step is the only guard until the project lease of chassis v2 exists
+  (D-0020; docs/chassis-v2/01, M9). The rule as it was recorded:
   **Never run it concurrently for one project, nor twice in a row**: two
   overlapping runs crash-looped pb-inmobiliaria for three hours on
   2026-09-06 (event `estate.incident`; a headless implement job raced a
   build-out). Check `events` for a `job.started` in the last 30 min first.
-  What a run leaves behind is idempotent, the run is not: when a brick on
-  the project's PocketBase ships hooks it restarts that PocketBase, changed
-  or not, and the script holds no lock and reads no event. So "every
-  deploy" and "never twice in a row" meet like this: one run per deploy;
-  none while a headless job that started in the last 30 minutes has not
-  finished, unless that job is the deploy's own or names another project;
-  none a second time in the same deploy, a retry or a failure included;
-  and a redeploy within 30 minutes of the project's last `deploy.stamped`
-  skips it unless its `brotea.json` or `pb/schema.json` changed. The same
-  project means every app on one PocketBase. A project's own plan can be
-  stricter and then wins: deploys of project 14 skip it altogether until
-  `scripts/pb-hooks.mjs` restarts PocketBase through the Coolify API, and
-  its data model is applied with `scripts/pb-schema.mjs` alone
-  (docs/estate-buildout.md, the notes that close E0 and E1). The step is
-  the only guard until the project lease of chassis v2 exists (D-0020;
-  docs/chassis-v2/01, M9).
 - Build packs: the whole fleet (11 apps + requirements-api) builds via
   multi-stage Dockerfile since 2026-07-29 — nixpacks retired (images were
   1–1.8 GB and deploys ~100 s; now 92–325 MB and ~22 s). When converting an

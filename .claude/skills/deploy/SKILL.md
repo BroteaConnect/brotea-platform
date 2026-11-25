@@ -68,13 +68,12 @@ Arguments: `<slug> <env>` where env is staging or production.
       finished (the orchestrator kills a job at 30 minutes, so an older one
       is over). The orchestrator runs one job at a time. If it started you,
       the row you find is your own (its `kind` is your order, `ship` or
-      `new-project`, and its `job_id` names your feature or slug unless the
-      job was queued again after a limit) and no other headless job is
-      alive. If nobody started you (a build-out, a session a person
-      opened), every row is a session that may be running it, unless its
-      `job_id` names a feature or slug of another project. Do not run
-      beside it: wait for its closing row, then ask b, because it may just
-      have run it.
+      `new-project`, and its `job_id` usually names your feature or slug)
+      and no other headless job is alive. If nobody started you (a
+      build-out, a session a person opened), every row is a session that
+      may be running it, unless its `job_id` names a feature or slug of
+      another project. Do not run beside it: wait for its closing row, then
+      ask b, because it may just have run it.
    b. Did it just run? Look for `deploy.stamped` rows of the last 30
       minutes whose `slug` is this app or an app on the same PocketBase. If
       there is one, the project went through this step minutes ago, and
