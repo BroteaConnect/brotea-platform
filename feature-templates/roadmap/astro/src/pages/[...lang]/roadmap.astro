@@ -1,9 +1,9 @@
 ---
 // Self-contained public roadmap page: no Layout, no React island, no env vars.
 // It must work in bare landing-astro projects, so everything (markup, fetch
-// logic, styles) lives in this one file. The installer replaces the
-// placeholders below (the CLI copies files verbatim; substitution is the
-// agent's job, same as the stack-template placeholders).
+// logic, styles) lives in this one file. The composer writes the project's
+// name and slug over the two markers below when it installs the brick; a
+// project that takes this file by hand has to replace them itself.
 const PROJECT_NAME = '__PROJECT_NAME__';
 const PROJECT_SLUG = '__PROJECT_SLUG__';
 const ENDPOINT = `https://api.brotea.dev/roadmap?project=${PROJECT_SLUG}`;
@@ -58,22 +58,20 @@ const COLUMNS = ['planned', 'in_progress', 'shipped'] as const;
       const status = document.getElementById('roadmap-status') as HTMLElement;
       const columns = root.querySelector('.columns') as HTMLElement;
 
-      // What the endpoint answers with, one entry per public item. The same
-      // shape the react half declares in `useRoadmap.ts`: two copies because
-      // this page is one file on purpose, so they are kept word for word.
+      // The part of an item this page reads, and no more: a field it does not
+      // use would be a promise about somebody else's answer that nothing here
+      // keeps. The react half declares the whole item in `useRoadmap.ts`.
       type RoadmapItem = {
-        id: number;
         title: string;
         description: string | null;
         status: 'planned' | 'in_progress' | 'shipped';
-        shipped_at: string | null;
       };
 
-      // A data-* attribute is `string | undefined` to the compiler, and it is
-      // right: nothing in this script can promise the markup above still
-      // carries it. So each one is read once, here, with what it means to be
-      // without it. A missing message is an empty one; a missing address is a
-      // load that failed, and is reported as one below.
+      // The three elements above are asserted: they are this page's own, and
+      // without them there is nowhere left to say anything. A data-* attribute
+      // is not, because being without one has a meaning the page can act on:
+      // a missing message is an empty one, and a missing address is a load
+      // that failed, reported as one below. Each is read once, here.
       const { endpoint, msgEmpty = '', msgError = '' } = root.dataset;
 
       function render(items: RoadmapItem[]) {
@@ -96,7 +94,7 @@ const COLUMNS = ['planned', 'in_progress', 'shipped'] as const;
           // A column whose list is gone has nowhere to say it is empty, and
           // one that already holds an item has nothing to say.
           const list = col.querySelector('ul');
-          if (!list || list.querySelector('li')) continue;
+          if (!list || col.querySelector('li')) continue;
           const li = document.createElement('li');
           li.className = 'empty';
           li.textContent = msgEmpty;

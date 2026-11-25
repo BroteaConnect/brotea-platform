@@ -5,27 +5,31 @@ Read-only public roadmap page backed by the central platform DB. Data flows
 → this page. Item status derives from the linked feature's lifecycle at read
 time, so nothing here ever needs syncing.
 
-## Placeholders (installer's job)
+## Placeholders
 
-The CLI copies files verbatim — after `brotea add roadmap`, replace in the
-installed files (same convention as the stack-template placeholders):
+The files carry two identity markers, and the composer writes the project over
+them when it installs the brick (`brotea new`, `brotea add`, and `brotea quality
+sync` for an app scaffolded before it did), from the `project` block of the
+app's lockfile:
 
 - `__PROJECT_SLUG__` → the project's `projects.slug`
 - `__PROJECT_NAME__` → the project's display name (astro page only)
 
+Only a project that takes the files by hand has to replace them itself.
+
 ## Per stack
 
 - **react**: wired automatically into `src/features/registry.tsx` via anchors.
-- **astro (composable)**: page drops into `src/pages/roadmap.astro`; nav link
-  inserted via the `<!-- brotea:nav -->` anchor.
+- **astro (composable)**: page drops into `src/pages/[...lang]/roadmap.astro`;
+  nav link inserted via the `<!-- brotea:nav -->` anchor.
 - **projects that predate the composer** (no anchors, no React, no Layout —
   `bookddy-gestior-foro-libros` and `document-manager` are the two left, and
   neither has a lockfile): the
   astro page is deliberately self-contained (own markup, vanilla JS fetch,
   inline styles) so it works there too. Copy
-  `astro/src/pages/roadmap.astro` into the project, replace the placeholders,
-  and add a link to `/roadmap` from the landing page by hand. The nav-anchor
-  wire step will log "wire target missing" and skip — that is expected.
+  `astro/src/pages/[...lang]/roadmap.astro` into the project, replace the
+  placeholders, and add a link to `/roadmap` from the landing page by hand. The
+  nav-anchor wire step will log "wire target missing" and skip — that is expected.
 
 ## 1.1.1 — the page passes its own gate (2026-11-25)
 
@@ -41,17 +45,22 @@ is not strict, and passed all along.
 What changed is the script, and nothing a visitor sees on a page whose markup
 is intact:
 
-- an item has a type, the one `useRoadmap.ts` declares for the react half;
+- an item has a type: the three fields the page reads, typed as the react half
+  types them in `useRoadmap.ts`;
 - each `data-*` attribute is read once, with what it means to be without it. A
   missing message is an empty one. A missing address is a load that failed: it
   used to become a request for `undefined` on the app's own domain, which
   failed in its place;
-- a column whose list is gone is skipped. It used to throw, and the whole
-  roadmap showed the error message while the endpoint answered fine.
+- a column whose list is gone is skipped: its items are not shown and it gets
+  no notice, and the other columns fill. It used to throw, and the whole
+  roadmap showed the error message while the endpoint answered fine;
+- the comment at the top of the page no longer says that replacing the two
+  markers is the installer's job. The composer has done it for months.
 
-The platform CI builds the brick on both of its stacks now ("A composed app
-passes its own gate" and "A composed react app passes its own gate"), and each
-of those steps refuses a catalog with a brick its canary does not carry.
+The platform CI builds the brick on a static astro app and on a react app now
+("A composed app passes its own gate" and "A composed react app passes its own
+gate"), and each of those steps refuses a catalog with a brick its canary does
+not carry.
 
 Applying it to an app on 1.1.0 is `brick-sync` as usual: the page is the
 brick's, and an app whose copy differs from what 1.1.0 shipped keeps it and is
