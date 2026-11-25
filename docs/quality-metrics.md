@@ -154,9 +154,9 @@ hash**: hand-editing a repo's CI gets detected instead of discovered.
 ### The tests the gate stopped running (gate 1.7.0)
 
 The gate does not add to an app's `test` script, it **replaces** it: the line is
-the gate, the same on every app, and `brotea quality check` compares it against
-the catalog. So whatever the template's own script ran and the gate's line does
-not is a test nobody runs again, and nothing says so.
+the gate's and no longer the app's, and `brotea quality check` compares it
+against the catalog. So whatever the template's own script ran and the gate's
+line does not is a test nobody runs again, and nothing says so.
 
 That is what the server stack lost. `templates/astro-ssr` runs
 `src/lib/*.test.mjs`: the six tests of the double-submit CSRF check in
@@ -171,8 +171,8 @@ same gated line.
 
 What that is worth, measured on gate 1.6.0 rather than argued: with the
 comparison in `csrfMatches` changed to compare the cookie with itself, so that
-every form passes, `npm test` was green. Seven tests, no type error, a complete
-build.
+a forged token only has to be the right length, `npm test` was green. Seven
+tests, no type error, a complete build.
 
 `test_script` is now read like `dev_dependencies`, for the family **and then for
 the stack by name**:
@@ -200,7 +200,8 @@ Four decisions:
   stack's dev dependencies are merged on top of its family's. A script is one
   command line: the stack's entry replaces the family's and has to repeat it.
   The risk is the day a check is added to one line and not to the other, so a
-  test refuses a stack's line that runs less than its family's.
+  test refuses a stack's line that differs from its family's in anything but
+  the files it hands the runner, or that hands it fewer.
 - **One function for the two places that need the answer.** `quality sync`
   writes the line and `quality check` compares against it (`gateTestScript` in
   `cli/brotea.mjs`). If they disagreed, every server app would read as drifted
@@ -216,9 +217,17 @@ Four decisions:
   | 22.0.0 and 22.23.5 | skipped, exit 0 |
   | 24.22.3 | skipped, exit 0 |
 
-  The generated CI and every stack's image run 22. The same leniency is why the
+  The generated CI, which is where an app's `npm test` runs, pins 22, and a
+  test holds the platform's CI to the same number. The same leniency is why the
   proof below is not "the line names the directory": a pattern can match
   nothing in silence, which is how this stayed unseen.
+
+  The same runner has a second silence, for whoever writes the next pattern.
+  It globs every argument it is handed, including the paths the shell has
+  already expanded, so a real path with a `[` in it is read as a character
+  class and skipped: a test under `src/pages/[...lang]/`, which every astro
+  app has, is never run through a pattern the shell expands (measured on Node
+  22.23.5: no tests, exit 0).
 
 Two things hold it:
 
@@ -226,21 +235,34 @@ Two things hold it:
   each stack is given; that no test file of a freshly composed app is left out
   of its own `npm test`, on any stack; that `sync` and `check` agree; that an
   app still carrying the previous line reads as drifted and is repaired by the
-  next sync; and that a server app with no test in `src/lib` still passes the
-  runner.
+  next sync; that a server app with no test in `src/lib` still passes the
+  runner; and that the platform's CI runs on the Node the generated CI pins.
 - Platform CI, "A composed server app passes its own gate", with everything
   installed: once the app has passed, the step breaks the check, the comparison
   made to compare the cookie with itself, and runs `npm test` again. It has to
-  fail. Against gate 1.6.0 that step is red.
+  fail, and a test has to be what fails it: a type error or a broken build is a
+  non-zero exit too, and says nothing about the tests having run. Against gate
+  1.6.0 that step is red.
 
 What it does to the fleet. `brotea quality sync` carries it and nothing else
-can, because `package.json` is a seed. A server app gets the line in its next
-catalog-sync pull request from `scripts/fleet-sync.mjs`, and that pull request
-is the first run of every `src/lib/*.test.mjs` the app has since its first sync:
-the CSRF tests, and anything else the app keeps there. If one fails the pull
-request is red, `fleet-sync` leaves it open and reports it, and the app stays on
-its previous gate until the test or the code is fixed. Apps on `astro` and
-`react` get the new gate number and nothing else.
+can, because `package.json` is a seed. An app whose lockfile says `astro-ssr`
+gets the line in its next catalog-sync pull request from
+`scripts/fleet-sync.mjs`, and that pull request is the first run of every
+`src/lib/*.test.mjs` the app has since its first sync: the CSRF tests, and
+anything else the app keeps there. If one fails the pull request is red,
+`fleet-sync` leaves it open and reports it, and the app stays on its previous
+gate until the test or the code is fixed. Apps on `astro` and `react` get the
+new gate number and nothing else.
+
+What it does not reach. The line is chosen from the lockfile's `stack` and from
+nothing else, and a lockfile can be wrong: `rafael-news`, the app this stack
+was distilled from, ran a node server for weeks with `astro` in its lockfile
+(`scripts/lib/routing.mjs`). An app in that state keeps the family's line, and
+its tests in `src/lib` stay unrun until its lockfile says what it runs. Nor
+does the gate require the tests to exist: an app that deletes
+`src/lib/csrf.test.mjs` is as green as one that passes it. Both are the same
+missing measurement, a count of the test files in a repository that its
+`npm test` never runs, and `measure-fleet` does not have it.
 
 ### What one stack needs on top of its family (gate 1.6.0)
 

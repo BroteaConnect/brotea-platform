@@ -13,7 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import nodeFs, { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 
@@ -152,15 +152,24 @@ const runnerStep = (script) => script.split(' && ').find((step) => step.startsWi
 const patternsOf = (script) => runnerStep(script).split(/\s+/).slice(2);
 
 /**
- * The test files `npm test` would run in an app. The patterns are expanded by
- * `sh`, the shell npm hands the script to, rather than by a lookalike; one
- * that matches nothing comes back as itself, which is not a file.
+ * The test files `npm test` would run in an app, in the two steps it takes.
+ * `sh`, the shell npm hands the script to, expands the patterns, and then the
+ * runner globs every argument it was handed AGAIN. So a pattern that matched
+ * nothing arrives as itself and matches nothing a second time. And a real path
+ * with a `[` in it is read as a character class and skipped in the same
+ * silence: a test under `src/pages/[...lang]/`, which every astro app has, is
+ * never run through a pattern the shell expands (measured on Node 22.23.5).
+ * `fs.globSync` stands in for that second step; it gave the runner's answer
+ * in both cases. It is Node 22's, like the runner it stands in for, and it is
+ * asked for here and not in the imports so that an older Node fails the tests
+ * that are about that runner, and not every test in this file.
  */
 function ranByNpmTest(app) {
+  assert.equal(typeof nodeFs.globSync, 'function', `node ${process.version} has no fs.globSync, and this models the runner of Node 22`);
   const patterns = patternsOf(readJson(join(app, 'package.json')).scripts.test);
-  const listed = spawnSync('sh', ['-c', `printf '%s\\n' ${patterns.join(' ')}`], { cwd: app, encoding: 'utf8' });
-  assert.equal(listed.status, 0, listed.stderr);
-  return listed.stdout.split('\n').filter((file) => file && existsSync(join(app, file)));
+  const handed = spawnSync('sh', ['-c', `printf '%s\\n' ${patterns.join(' ')}`], { cwd: app, encoding: 'utf8' });
+  assert.equal(handed.status, 0, handed.stderr);
+  return handed.stdout.split('\n').filter(Boolean).flatMap((arg) => nodeFs.globSync(arg, { cwd: app }));
 }
 
 /** Every test file an app carries, wherever it is. */
@@ -196,8 +205,11 @@ test("a stack's own line runs everything its family's line runs", () => {
   // A script is one command line, so a stack's entry stands INSTEAD of its
   // family's and every step is written twice. The day a check is added to the
   // family's line and not to the stack's, the server stack's gate is the one
-  // that got weaker, and it reads green.
-  for (const stack of STACKS.filter((name) => name !== familyOf(name) && gate.test_script[name])) {
+  // that got weaker, and it reads green. So apart from the files it hands the
+  // runner, a stack's line has to BE its family's, and it may only hand more.
+  const withOwnLine = STACKS.filter((name) => name !== familyOf(name) && gate.test_script[name]);
+  assert.ok(withOwnLine.includes('astro-ssr'), 'the server stack has a line of its own, or there is nothing here to hold');
+  for (const stack of withOwnLine) {
     const own = gate.test_script[stack];
     const family = gate.test_script[familyOf(stack)];
     assert.equal(own.replace(runnerStep(own), runnerStep(family)), family,
@@ -228,12 +240,17 @@ test('a server app synced by the previous gate reads as drifted, and the next sy
   const canary = composed(t, 'astro-ssr');
   canary.sync();
   canary.edit('package.json', (pkg) => { pkg.scripts.test = gate.test_script.astro; });
-  canary.edit('brotea.json', (lock) => { lock.quality = { version: '1.6.0' }; });
   assert.ok(!ranByNpmTest(canary.app).includes(CSRF_TESTS), 'the app as the fleet has it: the tests are there and not run');
 
-  const before = check(canary.app);
-  assert.notEqual(before.status, 0, 'the check accepts the line that drops the tests');
-  assert.match(before.stdout, /the `test` script is not the gate one/);
+  // The line alone first, with the gate number still current, so that the
+  // refusal can only be about the line: an older number is refused anyway.
+  const lineOnly = check(canary.app);
+  assert.notEqual(lineOnly.status, 0, 'the check accepts the line that drops the tests');
+  assert.match(lineOnly.stdout, /the `test` script is not the gate one/);
+  assert.match(lineOnly.stderr, /\b1 gate problem/, 'and the line is the only thing it refuses');
+
+  canary.edit('brotea.json', (lock) => { lock.quality = { version: '1.6.0' }; });
+  assert.match(check(canary.app).stderr, /\b2 gate problem/, 'the number and the line');
 
   const said = canary.sync();
   assert.equal(canary.pkg().scripts.test, gate.test_script['astro-ssr']);
@@ -252,8 +269,9 @@ test('a server app with no test in src/lib is not turned red by the pattern that
   // tests. The gate must not fail over a file the app is not required to have.
   // This starts the real runner the way `npm test` does. It skips a pattern
   // that matches nothing on Node 22 and 24, and answers `Could not find` and
-  // exits 1 on Node 20 (measured on 20.20.2, 22.0.0, 22.23.5 and 24.22.3); the
-  // generated CI and every stack's image run 22.
+  // exits 1 on Node 20 (measured on 20.20.2, 22.0.0, 22.23.5 and 24.22.3). The
+  // generated CI, which is where an app's `npm test` runs, pins 22, and the
+  // test after this one holds the platform's CI to the same number.
   const canary = composed(t, 'astro-ssr');
   canary.sync();
   const step = runnerStep(canary.pkg().scripts.test);
@@ -262,8 +280,10 @@ test('a server app with no test in src/lib is not turned red by the pattern that
   assert.deepEqual(testFilesIn(canary.app).filter((file) => file.startsWith('src/lib/')), [], 'nothing left for the pattern to match');
 
   // NODE_TEST_CONTEXT is how a runner tells its own files they are being run:
-  // inherited, the runner started here would run nothing and exit 0.
-  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  // inherited, the runner started here would run nothing and exit 0. And
+  // NODE_OPTIONS is whatever this machine adds to every node; an app's CI
+  // starts the runner with neither.
+  const { NODE_TEST_CONTEXT, NODE_OPTIONS, ...env } = process.env;
   const ran = spawnSync('sh', ['-c', step], {
     cwd: canary.app,
     encoding: 'utf8',
@@ -272,4 +292,18 @@ test('a server app with no test in src/lib is not turned red by the pattern that
   assert.equal(ran.status, 0, `node ${process.version}: ${ran.stdout}${ran.stderr}`);
   const passed = Number(/\bpass (\d+)/.exec(ran.stdout)?.[1] ?? 0);
   assert.ok(passed > 0, `the rest of the app's tests still ran:\n${ran.stdout}${ran.stderr}`);
+});
+
+test('the platform CI runs on the Node the generated CI pins', () => {
+  // What the test above proves, it proves about the Node it ran on, and what a
+  // runner does with a pattern that matches nothing changed between 20 and 22.
+  // The canaries need the same thing for the reason they give themselves: they
+  // run the command the fleet's CI runs, and on another Node that is a
+  // lookalike. Two files state the number, and nothing else tied them.
+  const pinned = (file) => {
+    const found = [...readFileSync(join(ROOT, file), 'utf8').matchAll(/^\s*node-version:\s*(\S+)\s*$/gm)].map((m) => m[1]);
+    assert.equal(new Set(found).size, 1, `${file} pins one Node (found ${found.join(', ') || 'none'})`);
+    return found[0];
+  };
+  assert.equal(pinned('.github/workflows/ci.yml'), pinned('quality/gate-ci.yml'));
 });

@@ -128,7 +128,9 @@ given its family's line, which does not name `src/lib`, and they stopped
 running at every app's first sync. The stack has its own line since gate 1.7.0
 (`test_script.astro-ssr` in `quality/gate.json`), and
 `scripts/metrics/quality-sync.test.mjs` refuses a template whose test file no
-line runs.
+line runs. Keep test files out of `src/pages/[...lang]/`: the runner reads the
+bracket in a path the shell hands it as a pattern, and skips the file without a
+word.
 
 ## The trap that made `localeOf` exist
 

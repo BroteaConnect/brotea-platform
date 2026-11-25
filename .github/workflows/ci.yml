@@ -231,19 +231,24 @@ jobs:
           test -f dist/server/entry.mjs \
             || { echo "::error::the server build produced no dist/server/entry.mjs"; exit 1; }
           # The provocation. The comparison is made to compare the cookie with
-          # itself, so every form passes. That still type-checks and still
-          # builds: only a test that calls `csrfMatches` can tell, and with the
-          # family's line this second `npm test` was green.
+          # itself, so a forged field only has to be as long as the cookie. That
+          # still type-checks and still builds: only a test that calls
+          # `csrfMatches` can tell, and with the family's line this second
+          # `npm test` was green.
           cp src/lib/csrf.ts /tmp/ssr-check-csrf.ts
           sed -i 's/Buffer\.from(fromForm)/Buffer.from(fromCookie)/' src/lib/csrf.ts
           if cmp -s src/lib/csrf.ts /tmp/ssr-check-csrf.ts; then
             echo "::error::csrf.ts no longer has the line this step breaks: rewrite the provocation"; exit 1
           fi
           if npm test > /tmp/ssr-check-broken.log 2>&1; then
-            echo "::error::a server app whose CSRF check lets every form through passed its own gate: nothing ran its tests"; exit 1
+            tail -40 /tmp/ssr-check-broken.log
+            echo "::error::a server app whose CSRF check accepts any token of the right length passed its own gate: nothing ran its tests"; exit 1
           fi
-          # Which test refused it, for whoever reads this log.
-          grep -E '^(not ok|✖) ' /tmp/ssr-check-broken.log || true
+          # Refused, and it has to be by a TEST. A type error or a failed build
+          # is a non-zero exit too, and says nothing about the tests having
+          # run. The line that refused it is printed for whoever reads this log.
+          grep -E '^(not ok|✖) ' /tmp/ssr-check-broken.log \
+            || { tail -40 /tmp/ssr-check-broken.log; echo "::error::the gate refused the broken CSRF check, but no test did"; exit 1; }
           cp /tmp/ssr-check-csrf.ts src/lib/csrf.ts
 
       # 5a-bis. The rule compiler is where a typo becomes an open door, so its

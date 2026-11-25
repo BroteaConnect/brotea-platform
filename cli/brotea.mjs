@@ -1001,6 +1001,11 @@ const hashOf = (p) => (existsSync(p)
 // One function, because two places need the answer and must not differ:
 // `quality sync` writes the line and `quality check` compares against it, so a
 // disagreement reads as drift on every app of the stack.
+//
+// It reads the lockfile's `stack` and nothing else, so an app that runs a
+// server while its lockfile still says `astro` keeps the family's line. A
+// family the catalog has no line for is given astro's, as it was before this
+// function existed.
 const gateTestScript = (g, stack) =>
   g.test_script[stack] ?? g.test_script[stackKind(stack)] ?? g.test_script.astro;
 
