@@ -1,6 +1,6 @@
 {
   "name": "quality-gate",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "The gate every app of the factory carries inside. It is materialized with `brotea quality sync` and its version is recorded in brotea.json, so the fleet migrates with the same machinery as the theme and the languages.",
   "principle": "The gate has to run in the project's CI, where the factory does NOT exist: that is why it is materialized inside the repo instead of being invoked from outside. The same lesson we learned with the i18n gate.",
   "materializes": [
@@ -70,9 +70,19 @@
       "@astrojs/check": "^0.9.0",
       "typescript": "^5.6.0"
     },
+    "astro-ssr": {
+      "@types/node": "^22.0.0"
+    },
     "react": {
       "typescript": "^5.6.0"
     }
+  },
+  "dev_dependencies_contract": {
+    "why": "the type check arrives with the gate, so everything it needs to run arrives with it: an app must never fail a generated check for lacking a package nothing told it to install",
+    "keys": "a FAMILY (`astro`, `react`) applies to every stack in it; a STACK by name (`astro-ssr`) applies only there, on top of its family's — the same rule a brick's directories and wiring follow. A key that names neither is refused",
+    "astro-ssr": "the server stack's own files use Node (`src/lib/csrf.ts`: node:crypto and Buffer) and nothing declared Node's types, so `astro check` failed on every fresh server app with no brick installed at all (found 2026-11-12). The major is the Node the stack runs on: node:22 in its Dockerfile and in the generated CI",
+    "rule": "a range the app already states is never overwritten",
+    "carried_by": "`brotea quality sync`, which is how it reaches an app already scaffolded: package.json is a seed, so `brotea template sync` never re-copies it and a dependency added to a template reaches new apps only"
   },
   "identity": {
     "why": "templates and bricks ship __PROJECT_NAME__ / __PROJECT_SLUG__ / __PROJECT_DESCRIPTION__, and until 2026-08-15 nothing replaced them: f4-canary served a page titled __PROJECT_NAME__ and a migrated landing posted data-project=__PROJECT_SLUG__ to the factory",

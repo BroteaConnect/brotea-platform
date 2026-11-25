@@ -979,6 +979,18 @@ const gateManifest = () => {
   for (const k of ['name', 'version', 'materializes', 'test_script']) {
     if (!g[k]) die(`invalid gate.json: missing '${k}'`);
   }
+  // `dev_dependencies` is keyed the way a brick's `stacks` is: by family, or by
+  // one stack's name. A key that is neither is read by nobody — and for as long
+  // as only the family was read, that is exactly what an `astro-ssr` entry
+  // would have been: a dependency declared, never installed, and a red type
+  // check in the app as the only sign.
+  const known = new Set(listStacks().flatMap((s) => [s, stackMeta(s).family]));
+  for (const k of Object.keys(g.dev_dependencies ?? {})) {
+    if (!known.has(k)) {
+      die(`invalid gate.json: dev_dependencies names '${k}', which is neither a stack nor a family`
+        + ` — nothing would install it. Known: ${[...known].join(', ')}`);
+    }
+  }
   return g;
 };
 
@@ -1020,7 +1032,16 @@ function applyQuality(appDir, brotea = null) {
   pkg.scripts = pkg.scripts ?? {};
   pkg.scripts.prebuild = 'node scripts/build-stamp.mjs';
   pkg.scripts.test = g.test_script[kind] ?? g.test_script.astro;
-  const wantDev = g.dev_dependencies?.[kind] ?? {};
+  // What the type check needs arrives with the type check. The rule is the one
+  // a brick's directories and wiring follow: what the FAMILY declares applies
+  // to every stack in it, and a stack by name adds its own on top. Only the
+  // family was read until gate 1.5.1, so nothing could give the server stack
+  // Node's types — its own `src/lib/csrf.ts` uses node:crypto and Buffer — and
+  // `astro check` failed on every fresh server app with no brick installed.
+  const wantDev = {
+    ...g.dev_dependencies?.[kind],
+    ...(lock.stack === kind ? {} : g.dev_dependencies?.[lock.stack]),
+  };
   const added = [];
   pkg.devDependencies = pkg.devDependencies ?? {};
   for (const [dep, range] of Object.entries(wantDev)) {
