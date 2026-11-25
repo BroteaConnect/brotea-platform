@@ -984,7 +984,12 @@ const gateManifest = () => {
   // as only the family was read, that is exactly what an `astro-ssr` entry
   // would have been: a dependency declared, never installed, and a red type
   // check in the app as the only sign.
-  const known = new Set(listStacks().flatMap((s) => [s, stackMeta(s).family]));
+  // Only a directory that carries a stack.json is asked. A leftover one — a
+  // retired template kept alive on the host by an ignored `node_modules/` — is
+  // not a stack, and it must not be able to stop every sync of the fleet.
+  const known = new Set(listStacks()
+    .filter((s) => existsSync(join(TEMPLATES, s, 'stack.json')))
+    .flatMap((s) => [s, stackMeta(s).family]));
   for (const k of Object.keys(g.dev_dependencies ?? {})) {
     if (!known.has(k)) {
       die(`invalid gate.json: dev_dependencies names '${k}', which is neither a stack nor a family`

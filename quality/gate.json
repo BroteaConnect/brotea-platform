@@ -79,7 +79,7 @@
   },
   "dev_dependencies_contract": {
     "why": "the type check arrives with the gate, so everything it needs to run arrives with it: an app must never fail a generated check for lacking a package nothing told it to install",
-    "keys": "a FAMILY (`astro`, `react`) applies to every stack in it; a STACK by name (`astro-ssr`) applies only there, on top of its family's — the same rule a brick's directories and wiring follow. A key that names neither is refused",
+    "keys": "a FAMILY (`astro`, `react`) applies to every stack in it; a STACK by name (`astro-ssr`) applies only there, on top of its family's — the same rule a brick's directories and wiring follow. A key that names neither is refused. This block only: `test_script` and a `materializes` entry's `stacks` are still read by family alone",
     "astro-ssr": "the server stack's own files use Node (`src/lib/csrf.ts`: node:crypto and Buffer) and nothing declared Node's types, so `astro check` failed on every fresh server app with no brick installed at all (found 2026-11-12). The major is the Node the stack runs on: node:22 in its Dockerfile and in the generated CI",
     "rule": "a range the app already states is never overwritten",
     "carried_by": "`brotea quality sync`, which is how it reaches an app already scaffolded: package.json is a seed, so `brotea template sync` never re-copies it and a dependency added to a template reaches new apps only"
