@@ -56,19 +56,48 @@ are autonomous since 2026-07-21: no approvals row — the only gate is green CI.
   registration closed. Health: /_health/.
 
 ## Deployed apps (Coolify)
-- hola-mundo-landing: app uuid ewyr2ifizrqxxzqk7d6nxgzt, project uuid
-  o55440mfk4ddrlzltg35kden, https://hola-mundo.brotea.dev (production,
-  approval id=1). Repo: BroteaConnect/hola-mundo.
-- arbol-madre: app uuid hvfqejxggxd3ter6dcz4cy42, project uuid
-  yn22eybyq9op72crv36wzp8f, https://app.brotea.dev (production,
-  2026-07-28). Repo: BroteaConnect/arbol-madre. Brotea's living homepage
-  (tree of projects, data from api.brotea.dev/garden); final destination
-  brotea.dev once the OVH apex A record moves to the VPS.
 
-- f4-canary: app uuid rpk6vrz4v0pghp1v1baapfa6 (Coolify project f4-canary),
-  https://f4-canary.brotea.dev — the factory's standing canary (C3), shipped
-  from factory-templates/web on 2026-07-29. Repo BroteaConnect/f4-canary.
-  Not in the projects table on purpose (infra, not a client project).
+The list is generated, not kept here (2026-11-25). Kept by hand it named three
+apps while "Automation" counted eleven. Each question has its own command:
+
+- What Coolify runs, the `pb-<slug>` PocketBase instances and requirements-api
+  included (the words after the path keep only those fields):
+
+  ```
+  node scripts/coolify-api.mjs GET /applications name fqdn status uuid
+  ```
+
+- What the factory has on record, and its latest deploys:
+
+  ```
+  scripts/db.sh -c "SELECT slug, status, repo_url FROM projects ORDER BY id"
+  scripts/db.sh -c "SELECT p.slug, d.env, d.status, d.url, d.commit_sha, d.finished_at
+    FROM deployments d JOIN projects p ON p.id = d.project_id
+    ORDER BY d.id DESC LIMIT 20"
+  ```
+
+- What an app is really serving: `<url>/version.json`, the commit its bundle
+  was built from (the deploy skill, step 5).
+
+The session that wrote this could not reach the host. It ran the first command
+against a stand-in for the API and the two queries against `schema.sql`: their
+form is checked, their answers are not.
+
+What those commands cannot tell:
+
+- arbol-madre, https://app.brotea.dev (production, 2026-07-28), is Brotea's
+  living homepage (tree of projects, data from api.brotea.dev/garden); final
+  destination brotea.dev once the OVH apex A record moves to the VPS.
+- f4-canary, https://f4-canary.brotea.dev, is the factory's standing canary
+  (C3), shipped from factory-templates/web on 2026-07-29. Repo
+  BroteaConnect/f4-canary. Not in the projects table on purpose (infra, not a
+  client project).
+- Where project apps are going: decision D-0047 (accepted 2026-11-12)
+  publishes them to Cloudflare, and Coolify stops building and serving an app
+  once it is cut over. Nothing in this repo deploys to Cloudflare yet
+  (2026-11-25): the deploy skill and `scripts/stamp-and-deploy.mjs` speak to
+  Coolify only, and the decisions that say how, D-0048 to D-0054, are still
+  proposed.
 
 ## Databases: backups are part of creating one (2026-08-07)
 
@@ -162,10 +191,11 @@ kept the old container serving instead of promoting a broken one.
   overlapping runs crash-looped pb-inmobiliaria for three hours on
   2026-09-06 (event `estate.incident`; a headless implement job raced a
   build-out). Check `events` for a `job.started` in the last 30 min first.
-- Build packs: the whole fleet (11 apps + requirements-api) builds via
-  multi-stage Dockerfile since 2026-07-29 — nixpacks retired (images were
-  1–1.8 GB and deploys ~100 s; now 92–325 MB and ~22 s). When converting an
-  ex-static app, set application_settings.is_static=false and
+- Build packs: the whole fleet and requirements-api build via multi-stage
+  Dockerfile since 2026-07-29 (11 apps on that day; for today's fleet see
+  "Deployed apps") — nixpacks retired (images were 1–1.8 GB and deploys
+  ~100 s; now 92–325 MB and ~22 s). When converting an ex-static app, set
+  application_settings.is_static=false and
   applications.publish_directory=NULL first (see memory).
 - brotea-redis: compose/docker-compose.yml, password in /etc/brotea/redis.env.
 - brotea-orchestrator.service: scans DB → BullMQ → claude -p headless.
@@ -191,9 +221,10 @@ kept the old container serving instead of promoting a broken one.
   --check` + `bash -n` over everything, every feature.json/theme.json/locale
   catalog through the real validators, template dictionaries, and a composer
   canary that scaffolds an app with features and asserts the lockfile.
-- **This working tree is production** for bot/ and orchestrator/ (systemd
-  WorkingDirectory): restart after changes, never `git clean -fdx` here (it
-  would delete the twelve project clones, all gitignored).
+- **This working tree is production** for bot/, orchestrator/ and whatsapp/
+  (systemd WorkingDirectory, read in the three unit files on 2026-11-25):
+  restart after changes, never `git clean -fdx` here (it would delete every
+  project clone under projects/, all gitignored).
 
 ## i18n (since 2026-07-31)
 - Every app the factory builds is bilingual from creation (en+es minimum,
@@ -303,7 +334,3 @@ are wrapped, not rewritten, until the differential proof passes.
   Coolify API token (a fragment leaked again 2026-07-29 in a shell error
   while debugging backup.env), Kuma/Umami/team/Brevo passwords, CRM demo
   password. Scoped DB role for the agent still pending.
-- deploy skill not yet automated end-to-end (Coolify app creation is
-  manual/agent-driven; see hola-mundo pattern in this doc).
-- Platform code in git: requirements-api and bot/ (local repo, no remote
-  yet); orchestrator/ still pending.
