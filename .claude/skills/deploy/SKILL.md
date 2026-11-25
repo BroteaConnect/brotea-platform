@@ -42,51 +42,69 @@ Arguments: `<slug> <env>` where env is staging or production.
    For GlitchTip projects, also wire the alert webhook to the project's
    Telegram topic (see docs/platform.md § error alerts).
 
-   **Run it once per deploy, never while another session might be running
-   it for the same project, and never twice in a row.** What a run leaves
-   behind is idempotent; the run itself is not harmless to repeat: when a
-   brick on the project's PocketBase ships hooks (`auth`, `admin-users`)
-   every run restarts that PocketBase, changed or not. The script holds no
-   lock and reads no event, so this step is all that keeps two runs apart:
-   two overlapping ones crash-looped `pb-inmobiliaria` for three hours on
-   2026-09-06 (event `estate.incident`; docs/platform.md, C1 deploy-side).
-   The same project means every app on one PocketBase: a lockfile with
-   `service_slugs.pocketbase` shares the instance of the app it names.
+   **Run it at most once per deploy, never while another session might be
+   running it for the same project, and never twice in a row.** What a run
+   leaves behind is idempotent; the run itself is not harmless to repeat:
+   when a brick on the project's PocketBase ships hooks (`auth`,
+   `admin-users`) every run restarts that PocketBase, changed or not. The
+   script holds no lock and reads no event, so nothing in it keeps two runs
+   apart: two overlapping ones crash-looped `pb-inmobiliaria` for three
+   hours on 2026-09-06 (event `estate.incident`; docs/platform.md, C1
+   deploy-side). That is why this step asks first. The same project means
+   every app on one PocketBase: a lockfile with `service_slugs.pocketbase`
+   shares the instance of the app it names.
 
    A project's own plan can hold this step back altogether, and then the
-   plan wins. One does today: deploys of project 14 (`inmobiliaria` and
-   `inmobiliaria-crm`, one PocketBase) skip it until `scripts/pb-hooks.mjs`
-   restarts PocketBase through the Coolify API (today it calls
-   `docker restart`), and a change to its data model is applied with
-   `scripts/pb-schema.mjs` alone (docs/estate-buildout.md, the notes that
-   close E0 and E1).
+   plan wins. One does today: a deploy of project 14 (`inmobiliaria` and
+   `inmobiliaria-crm`, one PocketBase) does not run it, until
+   `scripts/pb-hooks.mjs` restarts PocketBase through the Coolify API
+   (today it calls `docker restart`, and so does
+   `scripts/auth-provision.mjs`). If the deploy changes that project's data
+   model, apply it from an up-to-date checkout of `main` with
+   `node scripts/pb-schema.mjs inmobiliaria projects/inmobiliaria/pb/schema.json`
+   and nothing else (docs/estate-buildout.md, the notes that close E0 and
+   E1).
 
    For every other project, ask `events` two questions before the run:
-   a. Is another session at it? Look for `job.started` rows of the last 30
-      minutes with no `job.completed`, `job.failed` or `job.deferred` row
-      after them for the same `job_id`: headless jobs that have not
-      finished (the orchestrator kills a job at 30 minutes, so an older one
-      is over). The orchestrator runs one job at a time. If it started you,
-      the row you find is your own (its `kind` is your order, `ship` or
-      `new-project`, and its `job_id` usually names your feature or slug)
-      and no other headless job is alive. If nobody started you (a
-      build-out, a session a person opened), every row is a session that
-      may be running it, unless its `job_id` names a feature or slug of
-      another project. Do not run beside it: wait for its closing row, then
-      ask b, because it may just have run it.
-   b. Did it just run? Look for `deploy.stamped` rows of the last 30
-      minutes whose `slug` is this app or an app on the same PocketBase. If
-      there is one, the project went through this step minutes ago, and
-      this deploy runs it only when it brings something new to provision:
-      `brotea.json` or `pb/schema.json` changed between the `commit` of
-      this app's newest `deploy.stamped` row and `origin/main` (an app
-      never deployed has everything new). A redeploy with nothing new, like
-      the docs PR that merges minutes after the code PR, skips the step.
+   a. Is another session at it? The orchestrator's headless jobs are the
+      `job.started` rows. One is open until a `job.completed`, `job.failed`
+      or `job.deferred` row follows it for the same `job_id`, or until it
+      is 30 minutes old, when the orchestrator kills it. Read the ones of
+      the last 30 minutes.
+      - Your order came from the orchestrator (its ship order for a merged
+        feature, or `/new-project`): one open row is your own. Its `kind`
+        is that order (`ship`, `new-project`) and its `job_id` names your
+        feature or slug (a job queued again after a session limit can carry
+        a bare number instead). The orchestrator runs one job at a time, so
+        no other headless job is alive. Go to b.
+      - It did not (a build-out, a `/deploy` a person typed): every row
+        counts, unless its `job_id` names a feature or slug of another
+        project. An open one is a session that may be running it: do not
+        run beside it, wait until it closes or is 30 minutes old. A closed
+        one is a session that may just have run it: a trace for b.
+   b. Did it just run? Look in the last 30 minutes for the newest trace of
+      this step on the same project.
+      - A `deployment.failed` row that names this step: it ran and failed.
+        Do not run it again, and do not deploy without it. Stop and say so,
+        with no new `deployment.failed` row: the one there records why, and
+        a second would start the 30 minutes again.
+      - A `deploy.stamped` row for this app or an app on the same
+        PocketBase, or a closed job from a: the project went through this
+        step minutes ago, or may have. Run it only if this deploy brings
+        something new to provision: after a `git fetch`, `brotea.json` or
+        `pb/schema.json` differ between the `commit` of this app's newest
+        `deploy.stamped` row and `origin/main` (an app never deployed has
+        everything new). A redeploy with nothing new, like the docs PR that
+        merges minutes after the code PR, skips the step.
    Then run it, once. Never a second time in the same deploy: not to be
    sure, not when step 4 retries the deploy, and not after it failed. If it
-   fails, stop: insert event deployment.failed naming this step and notify
-   the topic. When the step is skipped for any reason above, log event
+   fails, stop: insert event deployment.failed with the slug and
+   `step: provision`, and notify the topic. When this rule holds the step
+   back (the project's plan, or b with nothing new), log event
    deployment.provision_skipped with the reason and go to step 3.
+   These questions read `events`, so they cannot see a session that has
+   left no row there yet, such as a build-out inside its own provisioning.
+   They lower the risk; the project lease of chassis v2 is what removes it.
 3. Deploy with `node scripts/stamp-and-deploy.mjs <slug> <app-uuid>` — never
    by calling /deploy directly. It stamps the commit it is about to deploy as
    the build-time env PUBLIC_BUILD_COMMIT, so the app publishes

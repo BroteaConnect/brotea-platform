@@ -10,10 +10,12 @@
 // that PocketBase on every run, changed or not. And nothing in this script
 // keeps two runs apart: no lock, no lease, no read of `events`. Two
 // overlapping runs crash-looped pb-inmobiliaria for three hours on 2026-09-06
-// (event `estate.incident`), so the caller holds the rule: once per deploy,
-// never while another session might be running it for the same project, never
-// twice in a row (.claude/skills/deploy/SKILL.md, step 2; docs/platform.md).
-// The project lease of chassis v2 (D-0020) is what will hold it here.
+// (event `estate.incident`), so the caller holds the rule: at most once per
+// deploy, never while another session might be running it for the same
+// project, never twice in a row (.claude/skills/deploy/SKILL.md, step 2;
+// docs/platform.md). The caller cannot see every other caller, so that lowers
+// the risk and does not remove it: the project lease of chassis v2 (D-0020)
+// is what will hold it here.
 //
 // Usage: node scripts/provision-services.mjs <slug> <domain> <app-uuid> [repo-path]
 //   repo-path defaults to projects/<slug>. Requires COOLIFY_API_TOKEN in env.

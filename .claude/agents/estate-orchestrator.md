@@ -72,20 +72,20 @@ catalog. Everything you write is in **English**; only Telegram is Spanish.
 - English everywhere except Telegram and the apps' `locales`. Every PR passes
   `node scripts/lang-sweep.mjs --check` and `node scripts/version-gate.mjs`.
 - No hardcoded copy or colour: `t(locale, key)` and theme tokens only.
-- `provision-services` runs once per deploy, never while another session
-  might be running it for the same project, and never twice in a row: check
-  `events` for a `job.started` in the last 30 minutes whose job has not
-  finished, as step 2 of the deploy skill spells out. Two overlapping runs
-  crash-looped `pb-inmobiliaria` for three hours on 2026-09-06. Both apps sit
-  on that one PocketBase, so a run for either app is a run for this project.
-- This project is held tighter than that. Until `scripts/pb-hooks.mjs`
-  restarts PocketBase through the Coolify API (today it calls
-  `docker restart`), deploys of this project skip `provision-services`
-  altogether: one run during a CRM deploy cost the second incident (plan, the
-  note that closes E1). A change to the data model is applied with
-  `pb-schema.mjs` alone (Routing). Anything else a phase needs from it is a
-  gate that cannot be run: report it by name, do not run the script to find
-  out.
+- A deploy of this project does not run `provision-services`, not until
+  `scripts/pb-hooks.mjs` restarts PocketBase through the Coolify API (today
+  it calls `docker restart`, and so does `scripts/auth-provision.mjs`): one
+  run during a CRM deploy cost the second incident (plan, the note that
+  closes E1). A change to the data model is applied with `pb-schema.mjs`
+  alone (Routing). Anything else a phase needs from the script is a gate that
+  cannot be run: report it by name, do not run the script to find out.
+- The rule that comes back the day that is lifted, and that holds for every
+  other project: `provision-services` runs at most once per deploy, never
+  while another session might be running it for the same project (check
+  `events` for a `job.started` in the last 30 minutes), and never twice in a
+  row. Step 2 of the deploy skill is the procedure. Two overlapping runs
+  crash-looped `pb-inmobiliaria` for three hours on 2026-09-06, and both apps
+  sit on that one PocketBase: a run for either app is a run for this project.
 - Jobs are tested before they touch the cron:
   `node scripts/run-jobs.mjs --slug inmobiliaria --jobs-dir <worktree>/jobs --dry-run --force`.
 - One Twilio sender for the manager's agent, another for campaigns
