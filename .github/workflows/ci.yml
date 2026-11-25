@@ -169,6 +169,11 @@ jobs:
           node cli/brotea.mjs new check-canary --stack astro \
             --features social-calendar,admin-users,landing,chat,roadmap,newsletter,analytics,error-tracking \
             --dir /tmp/check-canary
+          # The list above was believed complete twice, and twice a brick was
+          # missing from it. So the catalog is asked: a brick of this family
+          # that the canary does not carry fails here, by name, before the
+          # install (scripts/lib/unbuilt-bricks.mjs).
+          node scripts/unbuilt-bricks.mjs --app /tmp/check-canary
           # The gate is what every real app runs; syncing it here means this
           # step tests the same command the fleet's CI does, not a lookalike.
           node cli/brotea.mjs quality sync --app /tmp/check-canary
@@ -209,6 +214,8 @@ jobs:
           node cli/brotea.mjs new react-canary --stack react \
             --features auth,list,ui,roadmap,newsletter,analytics,error-tracking \
             --dir /tmp/react-canary
+          # The same question as in the astro leg, asked of this family.
+          node scripts/unbuilt-bricks.mjs --app /tmp/react-canary
           node cli/brotea.mjs quality sync --app /tmp/react-canary
           cd /tmp/react-canary
           # `ui` declares an npm dependency: the composer must have written it.

@@ -224,3 +224,23 @@ see beats a green tick you cannot trust.
 `--all` refuses to install — that would restart every PocketBase in the fleet,
 which is a deploy, not a flag. `jobs/hook-audit.mjs` runs the sweep nightly at
 05:45 and alerts with the command that fixes it.
+
+## Bricks no step builds
+
+`node scripts/unbuilt-bricks.mjs --app <a composed app>` asks the catalog which
+bricks install on the app's family and the app's lockfile which ones it
+carries, and refuses the app if one is missing, by name.
+
+The platform CI type-checks and builds one composed app per family, and what
+goes into it is a list written by hand in the workflow. A brick that is not on
+the list is composed by nobody, so nothing reads its files until a project
+installs it: `landing` 1.1.0 failed `astro check` on every fresh app for weeks,
+and `roadmap` 1.1.0 did the same until 2026-11-25, when four bricks turned out
+to be on no list that is built. Both legs call the script right after composing
+and before installing anything, so asking costs nothing.
+
+A brick fits by family or by one stack's name, and both count: one that only a
+server stack can install is still a brick of the family that no step builds,
+and the answer to that is a built leg on a stack that can install it. A canary
+that is not there exits 2, never 0. `scripts/metrics/unbuilt-bricks.test.mjs`
+holds the rule and runs the script on canaries composed from the real catalog.

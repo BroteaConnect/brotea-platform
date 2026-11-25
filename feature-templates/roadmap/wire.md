@@ -50,7 +50,8 @@ is intact:
   roadmap showed the error message while the endpoint answered fine.
 
 The platform CI builds the brick on both of its stacks now ("A composed app
-passes its own gate" and "A composed react app passes its own gate").
+passes its own gate" and "A composed react app passes its own gate"), and each
+of those steps refuses a catalog with a brick its canary does not carry.
 
 Applying it to an app on 1.1.0 is `brick-sync` as usual: the page is the
 brick's, and an app whose copy differs from what 1.1.0 shipped keeps it and is
