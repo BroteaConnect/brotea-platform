@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/ubuntu/brotea/scripts/guard-bash.sh"
+            "command": "h=/home/ubuntu/brotea/scripts/guard-bash.sh; g=$h; [ -f \"$g\" ] || g=${CLAUDE_PROJECT_DIR:+$CLAUDE_PROJECT_DIR/scripts/guard-bash.sh}; if [ -f \"$g\" ]; then bash \"$g\"; rc=$?; case $rc in 0|2) exit $rc;; esac; why=\"$g ended with code $rc\"; else why=\"no guard script at $h or under CLAUDE_PROJECT_DIR (${CLAUDE_PROJECT_DIR:-unset})\"; fi; echo \"guard BLOCKED (guard.unavailable): $why — the guard blocks what it cannot check; repair it, do not work around it\" >&2; exit 2"
           }
         ]
       }

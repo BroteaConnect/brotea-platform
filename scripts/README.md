@@ -21,6 +21,19 @@ PreToolUse hook named in `.claude/settings.json`. Three files, one job each:
   all end as exit 2 named `guard.unavailable`. The harness blocks on exit 2 and
   nothing else, so without it a broken guard would let everything through.
 
+The hook entry in `.claude/settings.json` decides which copy of that script
+runs, and it is held to the same rule. On the host it is the main checkout's,
+`/home/ubuntu/brotea/scripts/guard-bash.sh`, whatever worktree the session sits
+in, so a branch cannot weaken the guard it runs under. Anywhere else (a cloud
+session, a second machine) it is the one of the session's own checkout,
+`$CLAUDE_PROJECT_DIR/scripts/guard-bash.sh`. With neither, or with a script that
+ends in any code but 0 or 2, the entry itself exits 2 named
+`guard.unavailable`. The entry used to be the host's path alone: in a cloud
+session the file was not there, the harness reported a hook that could not
+start, which does not block, and every command ran unguarded.
+`scripts/metrics/guard-hook.test.mjs` reads the entry out of the settings and
+runs it the way the harness does.
+
 | Rule | Blocks |
 |---|---|
 | `push_main` | a push to main or master, however it is spelled; a bare push from a checkout that is on main; `--all` and `--mirror` |
