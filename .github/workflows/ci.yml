@@ -194,6 +194,37 @@ jobs:
           npm install --no-audit --no-fund --silent
           npm test
 
+      # 5a-ante-ter. And the server stack, which nothing ever built: the step
+      #              further down composes it and checks that files exist. So
+      #              nobody saw that it could not pass its own gate. Its own
+      #              `src/lib/csrf.ts` uses node:crypto and Buffer, nothing
+      #              declared Node's types, and `astro check` failed on every
+      #              fresh server app with no brick installed at all (found
+      #              2026-11-12, while checking `chat` on this stack). The gate
+      #              brings the types now: `dev_dependencies.astro-ssr` in
+      #              quality/gate.json.
+      #              Bare first, on purpose. A brick with an npm dependency can
+      #              bring `@types/node` along by accident, and a canary that
+      #              only ever carries bricks would then pass whether the gate
+      #              declares the types or not.
+      #              Then the bricks of the astro leg, on the same install.
+      #              Node's globals are in scope on this stack and on no other,
+      #              so a brick that type-checks on the static one can still
+      #              fail here — a timer typed as a number, for one.
+      - name: A composed server app passes its own gate
+        run: |
+          app=/tmp/ssr-check-canary
+          node cli/brotea.mjs new ssr-check-canary --stack astro-ssr --dir "$app"
+          node cli/brotea.mjs quality sync --app "$app"
+          npm install --prefix "$app" --no-audit --no-fund --silent
+          npm test --prefix "$app"
+          for brick in social-calendar admin-users landing chat; do
+            node cli/brotea.mjs add "$brick" --app "$app"
+          done
+          # A brick may declare an npm dependency, and the tree has to follow.
+          npm install --prefix "$app" --no-audit --no-fund --silent
+          npm test --prefix "$app"
+
       # 5a-bis. The rule compiler is where a typo becomes an open door, so its
       #         unit tests run with the rest — and `audit-rules.mjs` cannot run
       #         in CI (it needs the fleet's credentials), which is why it runs

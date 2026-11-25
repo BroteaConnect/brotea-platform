@@ -151,6 +151,62 @@ On top of what was already there, it adds two things that were missing:
 `brotea quality check` compares the generated files against the catalog **by
 hash**: hand-editing a repo's CI gets detected instead of discovered.
 
+### What the type check needs (gate 1.5.1)
+
+The gate brought a type check to every app (`astro check`, or `tsc --noEmit` on
+the react stack), and with it the packages the check is made of
+(`@astrojs/check`, `typescript`). It did not bring what the
+check needs in order to read the app's own files, and on the server stack that
+is Node's types: `templates/astro-ssr/src/lib/csrf.ts` imports `node:crypto`
+and uses `Buffer`. A fresh `astro-ssr` app failed its gate with three errors and
+no brick installed at all (found 2026-11-12). `astro build` passed and the
+server ran, so nothing else said so — and the factory's CI composed the server
+stack without ever building it.
+
+`dev_dependencies` in `gate.json` was keyed by family, and the family `astro`
+is both the static stack and the server one. It now follows the rule a brick's
+directories and wiring already follow: a **family** applies to every stack in
+it, and a **stack by name** adds its own on top.
+
+```json
+"dev_dependencies": {
+  "astro":     { "@astrojs/check": "^0.9.0", "typescript": "^5.6.0" },
+  "astro-ssr": { "@types/node": "^22.0.0" },
+  "react":     { "typescript": "^5.6.0" }
+}
+```
+
+Three decisions:
+
+- **The gate carries it, not the template's `package.json`.** The types are
+  needed by the type check and by nothing else, and the type check arrives with
+  the gate. And `package.json` is a seed: `brotea template sync` re-copies owned
+  files only, so a dependency added to a template reaches new apps and no
+  others. Of the verbs the fleet is migrated with, `brotea quality sync` is the
+  one that writes into the `package.json` of an app that already exists
+  (`brotea add` does too, for the packages a brick declares and nothing else),
+  and `fleet-sync` refreshes the app's `package-lock.json`, where it has one,
+  when the sync reports `+devDeps`.
+- **The server stack only.** With Node's types installed, `Buffer` and `process`
+  type-check everywhere in the app, including in code that ships to a browser,
+  and a timer is no longer a `number`. A static bundle has no use for any of
+  that and one more way to be wrong.
+- **The major is the Node the stack runs on**: `node:22` in the stack's
+  Dockerfile and in the generated CI. They move together, and
+  `scripts/metrics/gate-deps.test.mjs` refuses a tree where they do not.
+
+A key of `dev_dependencies` that names neither a stack nor a family is refused
+by the composer, not ignored: for as long as only the family was read, an
+`astro-ssr` entry would have been a dependency declared and installed nowhere.
+That holds for this block alone: `test_script` and a `materializes` entry's
+`stacks` are still read by family, so a stack's name there is read by nobody.
+A range the app already states is never overwritten.
+
+CI builds the server stack now ("A composed server app passes its own gate"):
+bare first, because a brick with an npm dependency can bring `@types/node` along
+by accident and hide a gate that forgot it, then with the bricks, because they
+are type-checked against Node's globals on this stack and on no other.
+
 ### The declared data model (gate 1.5.0)
 
 The gate had no security check at all until 2026-08-26, and the reason is worth
