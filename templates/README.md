@@ -112,6 +112,26 @@ app in the fleet rather than assumed:
   labels, because Coolify does not sync them by itself (that cost three minutes
   of downtime on 2026-08-06).
 
+And one thing it deliberately does not carry. `csrf.ts` uses `node:crypto` and
+`Buffer`, and the types for them, `@types/node`, are not in this template's
+`package.json`: they arrive with the quality gate (`quality/gate.json`,
+`dev_dependencies.astro-ssr`, gate 1.6.0), at the same moment `astro check`
+does. `package.json` is a seed, so a line added here would reach apps born
+afterwards and never one already scaffolded; `brotea quality sync` reaches
+both. The incident is in `docs/quality-metrics.md`.
+
+And one thing the gate has to be told, on any stack. Once the gate is synced,
+an app's `test` script is the gate's line and no longer the one in this
+directory, so a test file a template ships runs in an app only if that line
+reaches it. The CSRF tests are why this is written down: the server stack was
+given its family's line, which does not name `src/lib`, and they stopped
+running at every app's first sync. The stack has its own line since gate 1.7.0
+(`test_script.astro-ssr` in `quality/gate.json`), and
+`scripts/metrics/quality-sync.test.mjs` refuses a template whose test file no
+line runs. Keep test files out of `src/pages/[...lang]/`: the runner reads the
+bracket in a path the shell hands it as a pattern, and skips the file without a
+word.
+
 ## The trap that made `localeOf` exist
 
 `getStaticPaths` is **ignored** when `output: 'server'`. A page that reads its
