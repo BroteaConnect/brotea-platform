@@ -12,6 +12,15 @@ COOLIFY_API_TOKEN. Never print them.
 ## Services
 - brotea-bot.service — systemd, long-polling grammY bot, env from
   /etc/brotea/bot.env (root 0600). Logs: journalctl -u brotea-bot.
+- brotea-orchestrator.service — systemd, the work queue. Its entry is under
+  "Automation".
+- brotea-whatsapp.service — systemd, the WhatsApp front door. Its entry is
+  under "Automation".
+- These three are the units this repo holds, each beside the code it starts
+  (`bot/`, `orchestrator/`, `whatsapp/`), and that is where this list was read
+  on 2026-11-25. Which of them is running is a question for the host, and it
+  was not asked that day: `systemctl list-units 'brotea-*' --type=service`.
+- brotea-redis is a container, not a unit. Its entry is under "Automation" too.
 - Coolify 4.1.2 — http://localhost:8000, API /api/v1 (Bearer token).
   Server uuid: l28ktf74sdnjqoi4f5y198xw (localhost).
   Traefik proxy on 80/443 (coolify-proxy).
@@ -52,8 +61,10 @@ are autonomous since 2026-07-21: no approvals row — the only gate is green CI.
   brotea.xyz@gmail.com + all-scopes API token in
   ~/.config/brotea/glitchtip.env. Org `brotea`, team `factory`; C1
   provisioning validated (POST teams/{org}/{team}/projects → keys →
-  DSN). EMAIL_URL=consolemail:// until the F3 SMTP decision; user
-  registration closed. Health: /_health/.
+  DSN). EMAIL_URL was consolemail:// that day and is the Brevo relay since
+  2026-07-29, when the F3 SMTP decision was made ("Outbound email" under
+  "Automation" and docs/web-factory-buildout.md, compared on 2026-11-25; the
+  variable itself was not read). User registration closed. Health: /_health/.
 
 ## Deployed apps (Coolify)
 
@@ -79,9 +90,9 @@ apps while "Automation" counted eleven. Each question has its own command:
 - What an app is really serving: `<url>/version.json`, the commit its bundle
   was built from (the deploy skill, step 5).
 
-The session that wrote this could not reach the host. It ran the first command
-against a stand-in for the API and the two queries against `schema.sql`: their
-form is checked, their answers are not.
+This was written without access to the host. The first command was run against
+a stand-in for the API and the two queries against `schema.sql`, so their form
+is checked and their answers are not (2026-11-25).
 
 What those commands cannot tell:
 
@@ -161,13 +172,22 @@ kept the old container serving instead of promoting a broken one.
   project to its factory. Manifest: factory-templates/web/brotea-factory.json;
   chassis contract: factory-templates/_chassis/chassis.json;
   instantiate with `node cli/brotea.mjs new-factory web <target>`.
+- Read in the repo on 2026-11-25: `schema.sql` records neither `factories` nor
+  `projects.factory_id`, and no code here reads or writes them. Decision
+  D-0044 keeps a registry row out of chassis v2 until a second host exists.
+  Whether the table and its row are still in the live database was not
+  checked.
 
 ## Automation (since 2026-07-15)
 - WhatsApp front door (since 2026-09-04): `whatsapp/`, brotea-whatsapp.service,
   env /etc/brotea/whatsapp.env. The project manager talks to a tool-scoped
   agent over the project's PocketBase; contacts in `whatsapp_contacts`,
-  conversation in `whatsapp_messages`. Twilio webhook on 127.0.0.1:8790,
-  public URL through the Coolify proxy. whatsapp/README.md.
+  conversation in `whatsapp_messages`. Twilio webhook on port 8790, public
+  through the Coolify proxy as wa.brotea.dev
+  (`whatsapp/proxy/wa.brotea.dev.yaml`). The service listens on 127.0.0.1 by
+  default and on 10.0.0.1 (docker0) on the host, the address the proxy
+  reaches. As whatsapp/README.md describes it, read on 2026-11-25; not
+  checked on the host.
 - requirements-api: https://api.brotea.dev (Coolify app g12nbqndot1teg7eafq8xegg,
   repo BroteaConnect/brotea-requirements-api). All landing forms post to it
   (F3, 2026-07-29); notifies each project's Telegram topic.
@@ -216,11 +236,14 @@ kept the old container serving instead of promoting a broken one.
   **.claude/settings.local.json** — the harness records approved commands
   verbatim, so it accumulates inline credentials (that is how the platform DB
   connection string first reached a commit; caught by the new CI scan).
-- CI (~1 min, no external actions): credential scan (patterns in
-  .github/secret-patterns.txt; prints file names, never the match), `node
-  --check` + `bash -n` over everything, every feature.json/theme.json/locale
-  catalog through the real validators, template dictionaries, and a composer
-  canary that scaffolds an app with features and asserts the lockfile.
+- CI: `.github/workflows/ci.yml` is the list of what it checks, and every step
+  there carries the failure that put it there. It began as five (credential
+  scan, syntax, the catalogs through their real validators, template
+  dictionaries, a composer canary) and has grown: the version gate, the
+  language sweep, the test suites, composed apps that are installed and built.
+  A run takes a minute and a half to two minutes (1 min 19 s to 2 min 5 s over
+  runs 295 to 302), on GitHub's own checkout and setup-node actions and no
+  third-party one. The workflow and those runs were read on 2026-11-25.
 - **This working tree is production** for bot/, orchestrator/ and whatsapp/
   (systemd WorkingDirectory, read in the three unit files on 2026-11-25):
   restart after changes, never `git clean -fdx` here (it would delete every
@@ -250,6 +273,17 @@ kept the old container serving instead of promoting a broken one.
   project's own Telegram topic (topics table, resolved by projects.slug);
   ctx.event(type, payload) inserts into events. `export const job = {...}`
   is also accepted.
+- The header of scripts/run-jobs.mjs is the whole contract, and it holds more
+  than the lines above (read on 2026-11-25): ctx.env, the project's job
+  secrets from ~/.config/brotea/jobs-<slug>.env, never printed; ctx.alert(text)
+  for the alerts topic (19); and ctx.dryRun. `--dry-run` is not a sandbox: it
+  silences event, notify and alert, turns proposeFeature into a rehearsal, and
+  does nothing else. ctx.pb is still a live superuser client, so a job that
+  writes or sends checks ctx.dryRun itself.
+- The factory has jobs of its own: `jobs/*.mjs` in this repo run in the same
+  hourly pass under the slug `_platform` and report to the tools topic (17),
+  not to a project's. `node scripts/run-jobs.mjs --list --slug _platform`
+  names them (read in the runner on 2026-11-25; the command was not run).
 - Since 2026-11-12 a project's job may also hand the factory something to
   build: ctx.proposeFeature({ request, title, description }) writes a
   `features` row with status 'proposed' for the job's own project, the row
@@ -282,16 +316,23 @@ kept the old container serving instead of promoting a broken one.
   coolify-db, platform DB (pg_dump 17 — server is PG 17), Kuma sqlite,
   credential files. Destination /home/ubuntu/backups/<date>, 7-day
   retention, integrity-verified on first run, Telegram alert (topic 19)
-  on failure, chassis.backup_completed event on success. NOT off-site
-  yet — needs an object-storage bucket.
+  on failure, chassis.backup_completed event on success.
+- Still NOT off-site (2026-11-25, read in the script: it writes to the local
+  disk and nowhere else). How it goes off-site is decided, D-0013 of
+  2026-10-14: restic to an S3-compatible bucket, the credential tarball
+  encrypted with a key kept off the host, and a monthly restore drill. None of
+  it is built: the decision's row is `accepted`, not `implemented`, and its
+  gate, `scripts/decision-gates/d0013.mjs`, is not written. A copy made
+  outside this repo's scripts would not show here, and the host was not
+  checked.
 
 ## Events and gates: several today, one of each in chassis v2 (2026-11-12)
 
 Two things the factory does in more than one way, written down so that
 nobody adds another way while the single one is built.
 
-**Events.** `events` is written from nine places, and none of them checks the
-type or the payload:
+**Events.** `events` is written from nine places in this repository, and none
+of them checks the type or the payload:
 
 | Writer | Actor | Used by |
 |---|---|---|
@@ -305,11 +346,19 @@ type or the payload:
 | `scripts/guard.mjs` | `guard` | blocked commands |
 | `scripts/db.sh -c "INSERT INTO events …"` | `agent` | the skills and CLAUDE.md, by hand |
 
+Searched again on 2026-11-25, and still nine, with two things the table did not
+say. The runner of scheduled jobs writes a second statement since the project
+chat arrived: `ctx.proposeFeature` records `feature.proposed` in the statement
+that creates the feature (`scripts/lib/job-features.mjs`), not through
+`ctx.event`. And one writer lives outside this repository: the relay in
+requirements-api logs `error.alerted` ("Error alerts", under "Automation").
+Its code was not read.
+
 The one writer is decision D-0002: `events/registry.json` lists every type
 with its required keys, `core/ledger`'s `emit()` validates against it and
 refuses personal data, and `scripts/log-event.mjs` is the same call for skills
 and shell. It lands in Phase 1 of `docs/chassis-v2/03`. Until then, do not add
-a tenth writer: call the one nearest to the code, keep the type in the
+another writer: call the one nearest to the code, keep the type in the
 `entity.action` form, and for a type that chassis v2 already names
 (`docs/chassis-v2/04` §1) use its payload keys.
 
@@ -333,4 +382,10 @@ are wrapped, not rewritten, until the differential proof passes.
 - Rotate credentials that transited chat: Supabase password, bot token,
   Coolify API token (a fragment leaked again 2026-07-29 in a shell error
   while debugging backup.env), Kuma/Umami/team/Brevo passwords, CRM demo
-  password. Scoped DB role for the agent still pending.
+  password. Scoped DB role for the agent still pending. Both are decision
+  D-0012 since 2026-10-14: the owner does it on the host (the inventory of
+  secrets, each rotation and its propagation, then the `brotea_runtime` role),
+  and the decision was to be looked at again by 2026-10-21. On 2026-11-25 its
+  row is still `accepted`, with no evidence linked, and its gate,
+  `scripts/decision-gates/d0012.mjs`, is not written. So the repo cannot say
+  whether any of it has been done on the host, and the host was not checked.
