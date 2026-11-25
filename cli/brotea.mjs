@@ -1020,7 +1020,14 @@ function applyQuality(appDir, brotea = null) {
   pkg.scripts = pkg.scripts ?? {};
   pkg.scripts.prebuild = 'node scripts/build-stamp.mjs';
   pkg.scripts.test = g.test_script[kind] ?? g.test_script.astro;
-  const wantDev = g.dev_dependencies?.[kind] ?? {};
+  // What that script needs installed: the FAMILY's packages, then the stack's
+  // own by name on top — the order a brick's directories and its wiring already
+  // follow. The family's entry brings the type checker, and it cannot know what
+  // one stack's own files import: `astro-ssr` ships `csrf.ts`, which uses
+  // `node:crypto` and `Buffer`, and while this read the family alone nothing
+  // declared `@types/node` — a freshly composed server app failed the
+  // `astro check` the line above had just given it.
+  const wantDev = { ...(g.dev_dependencies?.[kind] ?? {}), ...(g.dev_dependencies?.[lock.stack] ?? {}) };
   const added = [];
   pkg.devDependencies = pkg.devDependencies ?? {};
   for (const [dep, range] of Object.entries(wantDev)) {

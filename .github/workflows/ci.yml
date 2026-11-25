@@ -194,6 +194,33 @@ jobs:
           npm install --no-audit --no-fund --silent
           npm test
 
+      # 5a-ante-ter. And the server stack, which was the leg nobody had. The
+      #              step further down composes a server app and checks which
+      #              files landed; it never installed or built one. So nothing
+      #              here ever type-checked the template's own `csrf.ts`, which
+      #              imports `node:crypto` — and nothing declared `@types/node`:
+      #              a freshly composed server app failed its own gate, three
+      #              errors in a file it had never edited, and it was found by
+      #              hand while checking the chat on this stack (2026-11-12).
+      #              NO bricks, on purpose. It is the case that failed; it is
+      #              the only build of the family's bare home page (`landing`
+      #              replaces it in the astro leg); and with nothing else
+      #              installed there is nothing to make it pass by accident.
+      - name: A composed server app passes its own gate
+        run: |
+          node cli/brotea.mjs new ssr-check-canary --stack astro-ssr --dir /tmp/ssr-check-canary
+          node cli/brotea.mjs quality sync --app /tmp/ssr-check-canary
+          cd /tmp/ssr-check-canary
+          # Declared, not inherited. TypeScript reads every `@types/*` it finds
+          # in node_modules, so the check below passes the day any dependency
+          # drags Node's types in, and fails again the day that one leaves.
+          node -e 'const p = require("./package.json"); if (!p.devDependencies?.["@types/node"]) { console.error("::error::the gate did not declare @types/node for the server stack"); process.exit(1); }'
+          npm install --no-audit --no-fund --silent
+          npm test
+          # What the Dockerfile starts is what the build has to have produced.
+          test -f dist/server/entry.mjs \
+            || { echo "::error::the server build produced no dist/server/entry.mjs"; exit 1; }
+
       # 5a-bis. The rule compiler is where a typo becomes an open door, so its
       #         unit tests run with the rest — and `audit-rules.mjs` cannot run
       #         in CI (it needs the fleet's credentials), which is why it runs
