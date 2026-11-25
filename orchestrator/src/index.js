@@ -2,8 +2,9 @@
 // BullMQ, and executes each job by invoking Claude Code headless with the
 // matching skill. Humans stay in the loop via approvals (bot /approve).
 import { spawn, execFile } from 'node:child_process';
-import { Queue, Worker } from 'bullmq';
+import { Queue, Worker, DelayedError } from 'bullmq';
 import pg from 'pg';
+import { createPolicy } from './policy.js';
 
 const BROTEA_DIR = process.env.BROTEA_DIR ?? '/home/ubuntu/brotea';
 const CLAUDE_BIN = process.env.CLAUDE_BIN ?? '/home/ubuntu/.local/bin/claude';
@@ -22,10 +23,26 @@ const connection = {
 const queue = new Queue('brotea-jobs', { connection });
 
 async function logEvent(eventType, payload) {
-  await pool.query(
-    "INSERT INTO events (actor, event_type, payload) VALUES ('orchestrator', $1, $2)",
+  const { rows } = await pool.query(
+    "INSERT INTO events (actor, event_type, payload) VALUES ('orchestrator', $1, $2) RETURNING id",
     [eventType, payload],
   );
+  return Number(rows[0].id);
+}
+
+// Whether the queue is paused is whatever the newest of these two rows says,
+// and nothing held in this process: that is what lets a pause outlive a
+// restart. Whoever wrote the row does not matter, so a `queue.resumed` typed
+// by hand ends a pause early (orchestrator/README.md).
+async function latestPauseEvent() {
+  const { rows } = await pool.query(`
+    SELECT id, event_type, payload->>'until' AS until
+      FROM events
+     WHERE event_type IN ('queue.paused', 'queue.resumed')
+     ORDER BY id DESC
+     LIMIT 1`);
+  const row = rows[0];
+  return row ? { id: Number(row.id), type: row.event_type, until: Date.parse(row.until) } : null;
 }
 
 function prMerged(prUrl) {
@@ -67,24 +84,13 @@ async function refreshBlocked() {
   blockedJobs = new Set(rows.map((r) => r.job_id));
 }
 
-async function enqueue(jobId, kind, prompt, meta) {
-  if (blockedJobs.has(jobId)) return false; // awaiting human /retry
-  const existing = await queue.getJob(jobId);
-  if (existing) return false;
-  await queue.add(kind, { prompt, meta }, {
-    jobId,
-    attempts: 3, // hard rule: max 3 retries on the same failure
-    backoff: { type: 'exponential', delay: 60_000 },
-    removeOnComplete: true, // so a later status reset (e.g. /editfeature) re-triggers cleanly
-    removeOnFail: true, // freed on final failure; the block set prevents an auto-requeue loop
-  });
-  await logEvent('job.queued', { job_id: jobId, kind, ...meta });
-  console.log(`queued ${jobId}`);
-  return true;
-}
-
 // --- Scanner: the DB state machines are the source of truth -------------
 async function scan() {
+  // While the account sits behind a session limit nothing queued could run, so
+  // nothing is queued and nothing below is even asked. This same call is what
+  // starts the worker on the first scan, and what resumes it at the reset.
+  if (await policy.syncPause()) return;
+  const { enqueue } = policy;
   await refreshBlocked();
   // 1. New-project orders with no matching projects row yet. An order is
   // consumed by a later project.deleted event for its slug — otherwise
@@ -178,81 +184,44 @@ function runClaude(prompt) {
   });
 }
 
-/**
- * Is this failure a wall rather than a fault, and when does the wall come down?
- *
- * 109 job starts produced 28 implementations. Every recorded failure and every
- * block was a session or OAuth limit — not one was a real error. The retries
- * did nothing but hit the same wall three times, burn the attempt budget, and
- * leave the feature blocked waiting for a human who then had to /retry work
- * that had never actually failed.
- *
- * Claude states the reset time in the message ("resets 6pm (UTC)"), so the wait
- * does not have to be guessed.
- *
- * @returns milliseconds to wait, or null if this is a genuine failure
- */
-function waitFor(message) {
-  const text = String(message);
+// What a dead run means, and what the queue does about it, lives in policy.js
+// so that it can be tested without Redis or a database. This file only wires.
+const policy = createPolicy({
+  queue,
+  runClaude,
+  logEvent,
+  latestPauseEvent,
+  isBlocked: (jobId) => blockedJobs.has(jobId),
+  alert: (message) => notify(ALERTS_TOPIC, message),
+  DelayedError,
+  // `true` is "do not wait for the active job": the active job is the one
+  // asking, from inside its own run, and would be waiting for itself.
+  pauseWorker: () => worker.pause(true),
+  resumeWorker,
+  releaseParked,
+});
 
-  // An expired OAuth session cannot be waited out: it needs a human to
-  // re-authenticate. Retrying is pure waste, and so is waiting.
-  if (/OAuth session expired|could not be refreshed/i.test(text)) return null;
+// `autorun: false`: the worker takes its first job only after the first scan
+// has read the pause from the ledger. A restart in the middle of a limit must
+// not launch a run just to be told about the limit again.
+const worker = new Worker('brotea-jobs', policy.runJob,
+  { connection, concurrency: 1, autorun: false });
+worker.on('failed', policy.onFailed);
 
-  const limit = text.match(/session limit.*?resets\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i);
-  if (!limit) return null;
-
-  const [, rawHour, rawMinute, meridiem] = limit;
-  let hour = Number(rawHour) % 12;
-  if (meridiem.toLowerCase() === 'pm') hour += 12;
-  const now = new Date();
-  const reset = new Date(Date.UTC(
-    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, Number(rawMinute || 0), 0,
-  ));
-  // A reset that already passed today is tomorrow's.
-  if (reset <= now) reset.setUTCDate(reset.getUTCDate() + 1);
-  // Two minutes of margin: coming back the same second the window opens is how
-  // a "wait" turns into another failed attempt.
-  return (reset - now) + 120_000;
+function resumeWorker() {
+  if (worker.isPaused()) worker.resume();
+  // Never started: this is the first scan, and it found no pause.
+  else if (!worker.isRunning()) worker.run().catch((e) => worker.emit('error', e));
 }
 
-const worker = new Worker('brotea-jobs', async (job) => {
-  await logEvent('job.started', { job_id: job.id, kind: job.name, attempt: job.attemptsMade + 1 });
-  console.log(`running ${job.id} (attempt ${job.attemptsMade + 1})`);
-  const result = await runClaude(job.data.prompt);
-  await logEvent('job.completed', { job_id: job.id, kind: job.name, summary: result.slice(-500) });
-  return result;
-}, { connection, concurrency: 1 });
-
-worker.on('failed', async (job, err) => {
-  const reason = String(err.message).slice(0, 500);
-
-  // A limit is not a failure, so it must not spend the failure budget. Requeue
-  // the same work for after the window reopens and say so; the 3-attempt
-  // ceiling stays for errors that are actually the job's fault.
-  const wait = job && waitFor(reason);
-  if (wait) {
-    const minutes = Math.round(wait / 60_000);
-    await logEvent('job.deferred', { job_id: job.id, kind: job.name, minutes, error: reason })
-      .catch(() => {});
-    console.log(`deferring ${job.id} for ${minutes} min (limit, not a fault)`);
-    await queue.add(job.name, job.data, { ...job.opts, jobId: undefined, delay: wait });
-    return;
+// A pause ended by hand ends for the jobs it parked as well. This promotes
+// every delayed job, so a retry that was sitting out its backoff goes early
+// too; that costs a minute or two of waiting and nothing else.
+async function releaseParked() {
+  for (const job of await queue.getDelayed()) {
+    await job.promote().catch(() => {}); // already promoted: nothing to do
   }
-
-  const final = job && job.attemptsMade >= (job.opts.attempts ?? 1);
-  await logEvent('job.failed', {
-    job_id: job?.id, kind: job?.name, attempt: job?.attemptsMade, final, error: reason,
-  }).catch(() => {});
-  if (final && job) {
-    // The job is removed on final failure (removeOnFail). Record the block so
-    // the scanner won't auto-requeue it; a human clears it with /retry <job_id>.
-    await logEvent('job.blocked', { job_id: job.id, kind: job.name, error: reason }).catch(() => {});
-    await notify(ALERTS_TOPIC,
-      `🛑 Trabajo ${job.id} falló tras 3 intentos y se detuvo (regla de gasto). ` + // lang-sweep: allow — Telegram payload
-      `Revisa y reactívalo con /retry ${job.id}. Error: ${reason.slice(0, 200)}`); // lang-sweep: allow — Telegram payload
-  }
-});
+}
 
 async function main() {
   await logEvent('orchestrator.started', { scan_interval_ms: SCAN_INTERVAL_MS });

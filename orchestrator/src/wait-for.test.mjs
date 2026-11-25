@@ -1,19 +1,14 @@
 // The rule that decides whether a failure is the job's fault or a closed door.
 // It is worth testing precisely because getting it wrong is invisible: too
 // eager and the factory burns its retry budget on a wall, too shy and a real
-// error waits until tomorrow.
+// error waits until tomorrow. And since a wall now pauses the whole queue, too
+// eager also means nothing runs until the "reset".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-
-// The orchestrator boots a queue on import, so the function is read from source
-// rather than imported. Ugly, and better than a test that needs Redis.
-const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-const body = src.slice(src.indexOf('function waitFor('), src.indexOf('const worker = new Worker'));
-// eslint-disable-next-line no-new-func
-const waitFor = new Function(`${body}; return waitFor;`)();
+import { waitFor } from './policy.js';
 
 const MINUTE = 60_000;
+const at = (iso) => new Date(iso);
 
 test('a real error is not a wall', () => {
   for (const msg of ['claude exited 1: TypeError: x is not a function', 'job timed out after 30 minutes', '']) {
@@ -46,4 +41,23 @@ test('a reset that already passed today means tomorrow, not a negative wait', ()
     const wait = waitFor(`session limit · resets ${h} (UTC)`);
     assert.ok(wait > 0, `${h} must be a positive wait`);
   }
+});
+
+// The same rule against a clock that stands still. The pause is recorded as an
+// instant, and "once" depends on every run that dies on one wall naming the
+// same instant: the reset plus the margin, whenever it is asked.
+test('every run that hits the same wall is told the same instant', () => {
+  const wall = "claude exited 1: You've hit your session limit · resets 6pm (UTC)";
+  const until = Date.parse('2026-11-25T18:02:00Z');
+  for (const now of ['2026-11-25T12:00:00Z', '2026-11-25T17:00:00Z', '2026-11-25T17:59:59.999Z']) {
+    assert.equal(at(now).getTime() + waitFor(wall, at(now)), until, now);
+  }
+  assert.equal(waitFor(wall, at('2026-11-25T17:00:00Z')), 62 * MINUTE);
+});
+
+test('on the stroke of the reset, the next one is a day away', () => {
+  const wall = "session limit · resets 6pm (UTC)";
+  assert.equal(waitFor(wall, at('2026-11-25T18:00:00Z')), 24 * 60 * MINUTE + 2 * MINUTE);
+  assert.equal(waitFor("session limit · resets 12am (UTC)", at('2026-11-25T23:30:00Z')), 32 * MINUTE);
+  assert.equal(waitFor("session limit · resets 12pm (UTC)", at('2026-11-25T11:30:00Z')), 32 * MINUTE);
 });

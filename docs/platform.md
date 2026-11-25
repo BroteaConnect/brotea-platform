@@ -166,6 +166,9 @@ kept the old container serving instead of promoting a broken one.
 - brotea-orchestrator.service: scans DB → BullMQ → claude -p headless.
   Pipeline: /idea → new-project; proposed → analyze; /approve → implement.
   Env: /etc/brotea/orchestrator.env. Logs: journalctl -u brotea-orchestrator.
+  A Claude session limit pauses the whole queue until the stated reset
+  (events `queue.paused` / `queue.resumed`); how to see a pause and how to end
+  one by hand is in orchestrator/README.md.
 
 ## Platform under version control (since 2026-08-01)
 - The factory root is a **private** repo: BroteaConnect/brotea-platform. Before
