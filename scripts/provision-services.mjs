@@ -5,6 +5,16 @@
 // values as build-time Coolify envs, and always ensures an Uptime Kuma
 // monitor for the app URL. Idempotent at every step.
 //
+// Idempotent in what it leaves behind, not in what a run does: when a brick on
+// the app's PocketBase ships hooks, pb-hooks.mjs and auth-provision.mjs restart
+// that PocketBase on every run, changed or not. And nothing in this script
+// keeps two runs apart: no lock, no lease, no read of `events`. Two
+// overlapping runs crash-looped pb-inmobiliaria for three hours on 2026-09-06
+// (event `estate.incident`), so the caller holds the rule: once per deploy,
+// never while another session might be running it for the same project, never
+// twice in a row (.claude/skills/deploy/SKILL.md, step 2; docs/platform.md).
+// The project lease of chassis v2 (D-0020) is what will hold it here.
+//
 // Usage: node scripts/provision-services.mjs <slug> <domain> <app-uuid> [repo-path]
 //   repo-path defaults to projects/<slug>. Requires COOLIFY_API_TOKEN in env.
 import { execSync } from 'node:child_process';

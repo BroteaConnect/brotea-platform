@@ -74,10 +74,13 @@ family and whether it renders static or on a server.
    command.
 4. Deploy to production automatically: run the `deploy` skill —
    `/deploy <slug> production`. The deploy skill provisions the Coolify
-   application on first use (resolve-or-create) and ships it. No human
+   application on first use (resolve-or-create) and ships it. Its step 2
+   provisions the project's services under a rule that holds for a first
+   deploy too: once per deploy, never while another session might be
+   running it for the same project, and never twice in a row. No human
    approval is required — the factory ships autonomously. If the deploy is
-   blocked (e.g. CI red), report it in the summary; the project row and
-   repo still stand.
+   blocked (e.g. CI red, or its provisioning step failed), report it in the
+   summary and do not start it over; the project row and repo still stand.
 
 ## Output
 - Insert event project.created with slug, repo_url, template and topic_id
