@@ -24,15 +24,25 @@ PreToolUse hook named in `.claude/settings.json`. Three files, one job each:
 The hook entry in `.claude/settings.json` decides which copy of that script
 runs, and it is held to the same rule. On the host it is the main checkout's,
 `/home/ubuntu/brotea/scripts/guard-bash.sh`, whatever worktree the session sits
-in, so a branch cannot weaken the guard it runs under. Anywhere else (a cloud
-session, a second machine) it is the one of the session's own checkout,
-`$CLAUDE_PROJECT_DIR/scripts/guard-bash.sh`. With neither, or with a script that
-ends in any code but 0 or 2, the entry itself exits 2 named
-`guard.unavailable`. The entry used to be the host's path alone: in a cloud
-session the file was not there, the harness reported a hook that could not
-start, which does not block, and every command ran unguarded.
-`scripts/metrics/guard-hook.test.mjs` reads the entry out of the settings and
-runs it the way the harness does.
+in, so a branch that edits the guard is still judged by main's. Anywhere else
+(a cloud session, a second machine) it is the one of the session's own
+checkout, `$CLAUDE_PROJECT_DIR/scripts/guard-bash.sh`. With no script, an empty
+one, or one that ends in any code but 0 or 2, the entry itself exits 2 named
+`guard.unavailable`, whatever options its shell was started with. The entry
+used to be the host's path alone: in a cloud session the file was not there,
+the harness reported a hook that could not start, which does not block, and
+every command ran unguarded. `scripts/metrics/guard-hook.test.mjs` reads the
+entry out of the settings and runs it the way the harness does. It also holds
+the entry to the fields it knows, because `async`, `once`, `if` or a short
+`timeout` on it would make the guard optional without touching the command.
+
+Three limits, known and not closed. The entry is read from the settings of the
+checkout a session starts in, so main's copy protects the rules, not the line
+that calls them. A guard file cut short part of the way (not empty: cut) runs
+as far as it goes and can end in 0. And a hook that is killed or times out is
+a failure the harness lets through unless the entry says `"onFailure":
+"block"`, which Claude Code reads from 2.1.295 on: add it once the host is
+known to run that version.
 
 | Rule | Blocks |
 |---|---|
