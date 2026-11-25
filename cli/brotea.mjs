@@ -985,6 +985,25 @@ const gateManifest = () => {
 const hashOf = (p) => (existsSync(p)
   ? createHash('sha256').update(readFileSync(p)).digest('hex').slice(0, 12) : null);
 
+// The `test` script the gate gives a stack: its FAMILY's line, or the stack's
+// own BY NAME when it has one — the order the dev dependencies follow in
+// `applyQuality`, with one difference. Packages add up, so a stack's are merged
+// on top of its family's; a script is one command line, so a stack's entry
+// stands INSTEAD of the family's and has to repeat it
+// (scripts/metrics/quality-sync.test.mjs holds the two lines together).
+//
+// The family alone was one fact short here too. The gate REPLACES the app's
+// script, and `templates/astro-ssr` ran a directory the family's line does not
+// name: `src/lib/*.test.mjs`, the tests of the CSRF check that is the only
+// protection a form post has on that stack. From its first sync on, a server
+// app carried those tests, passed them by hand, and ran them nowhere.
+//
+// One function, because two places need the answer and must not differ:
+// `quality sync` writes the line and `quality check` compares against it, so a
+// disagreement reads as drift on every app of the stack.
+const gateTestScript = (g, stack) =>
+  g.test_script[stack] ?? g.test_script[stackKind(stack)] ?? g.test_script.astro;
+
 function applyQuality(appDir, brotea = null) {
   const g = gateManifest();
   const lock = brotea ?? (existsSync(join(appDir, 'brotea.json')) ? readJson(join(appDir, 'brotea.json')) : null);
@@ -1019,7 +1038,7 @@ function applyQuality(appDir, brotea = null) {
   const pkg = existsSync(pkgPath) ? readJson(pkgPath) : { scripts: {} };
   pkg.scripts = pkg.scripts ?? {};
   pkg.scripts.prebuild = 'node scripts/build-stamp.mjs';
-  pkg.scripts.test = g.test_script[kind] ?? g.test_script.astro;
+  pkg.scripts.test = gateTestScript(g, lock.stack);
   // What that script needs installed: the FAMILY's packages, then the stack's
   // own by name on top — the order a brick's directories and its wiring already
   // follow. The family's entry brings the type checker, and it cannot know what
@@ -1101,8 +1120,7 @@ function qualityCheck(appDir) {
     else if (a !== b) { log(`  ✖ ${m.to} differs from the catalog (edited by hand?)`); bad++; }
   }
   const test = (existsSync(join(appDir, 'package.json')) ? readJson(join(appDir, 'package.json')).scripts?.test : '') ?? '';
-  const kind = stackKind(lock.stack ?? 'astro');
-  if (test !== (g.test_script[kind] ?? g.test_script.astro)) { log('  ✖ the `test` script is not the gate one'); bad++; }
+  if (test !== gateTestScript(g, lock.stack ?? 'astro')) { log('  ✖ the `test` script is not the gate one'); bad++; }
   return bad;
 }
 

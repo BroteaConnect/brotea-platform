@@ -13,9 +13,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 
 const ROOT = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -23,6 +23,9 @@ const gate = readJson(join(ROOT, 'quality', 'gate.json'));
 const brotea = (...args) => spawnSync(process.execPath, [join(ROOT, 'cli', 'brotea.mjs'), ...args], { encoding: 'utf8' });
 
 const NODE_TYPES = '@types/node';
+const STACKS = readdirSync(join(ROOT, 'templates'), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+const familyOf = (stack) => readJson(join(ROOT, 'templates', stack, 'stack.json')).family;
 
 /** A freshly composed app of a stack, with nothing installed in it. */
 function composed(t, stack) {
@@ -49,15 +52,15 @@ function composed(t, stack) {
   };
 }
 
-test('every key of dev_dependencies names a family or a stack of the catalog', () => {
+test('every key of dev_dependencies and of test_script names a family or a stack of the catalog', () => {
   // A key that names neither is read by nobody, and the sync still reports
-  // success: the packages under it are simply never installed.
-  const stacks = readdirSync(join(ROOT, 'templates'), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-  const families = stacks.map((stack) => readJson(join(ROOT, 'templates', stack, 'stack.json')).family);
-  const known = new Set([...stacks, ...families]);
-  for (const key of Object.keys(gate.dev_dependencies)) {
-    assert.ok(known.has(key), `dev_dependencies.${key} is neither a stack nor a family (${[...known].join(', ')})`);
+  // success: the packages under it are simply never installed, and the stack a
+  // script was meant for is handed its family's line instead.
+  const known = new Set([...STACKS, ...STACKS.map(familyOf)]);
+  for (const table of ['dev_dependencies', 'test_script']) {
+    for (const key of Object.keys(gate[table])) {
+      assert.ok(known.has(key), `${table}.${key} is neither a stack nor a family (${[...known].join(', ')})`);
+    }
   }
 });
 
@@ -123,4 +126,150 @@ test("the server stack's Node types describe the Node its image runs", () => {
   assert.equal(runs.length, 1, `every stage of the image runs one Node (found ${runs.join(', ') || 'none'})`);
   const range = gate.dev_dependencies['astro-ssr'][NODE_TYPES];
   assert.match(range, new RegExp(`^\\^${runs[0]}\\.\\d+\\.\\d+$`), `@types/node ${range} against node:${runs[0]}`);
+});
+
+// ---------------------------------------------------------------------------
+// The same question about the line itself: which `test` script (gate 1.7.0).
+//
+// The gate REPLACES an app's `test` script, so a test the template's own
+// script ran and the gate's does not is a test nobody runs again. That is what
+// happened on `templates/astro-ssr`: its script runs `src/lib/*.test.mjs` — the
+// six tests of the double-submit CSRF check, the only protection a form post
+// has on that stack — and `test_script`, read by family alone, gave the server
+// stack the static one's line. From its first sync on, a server app carried
+// the tests, passed them by hand, and ran them nowhere (found 2026-11-25).
+//
+// Nothing is installed here either, so these cannot RUN the CSRF tests: they
+// load `csrf.ts` through esbuild, which arrives with astro. What they hold is
+// which line each stack is given, that no test file is left outside it, and
+// that `sync` and `check` agree on it. Whether the tests really run is CI's
+// server canary again, which breaks the check and expects the gate to refuse.
+// ---------------------------------------------------------------------------
+const CSRF_TESTS = 'src/lib/csrf.test.mjs';
+
+/** The step of a `test` script that hands files to the runner, and its patterns. */
+const runnerStep = (script) => script.split(' && ').find((step) => step.startsWith('node --test '));
+const patternsOf = (script) => runnerStep(script).split(/\s+/).slice(2);
+
+/**
+ * The test files `npm test` would run in an app. The patterns are expanded by
+ * `sh`, the shell npm hands the script to, rather than by a lookalike; one
+ * that matches nothing comes back as itself, which is not a file.
+ */
+function ranByNpmTest(app) {
+  const patterns = patternsOf(readJson(join(app, 'package.json')).scripts.test);
+  const listed = spawnSync('sh', ['-c', `printf '%s\\n' ${patterns.join(' ')}`], { cwd: app, encoding: 'utf8' });
+  assert.equal(listed.status, 0, listed.stderr);
+  return listed.stdout.split('\n').filter((file) => file && existsSync(join(app, file)));
+}
+
+/** Every test file an app carries, wherever it is. */
+const testFilesIn = (app) => readdirSync(app, { recursive: true })
+  .filter((file) => /\.test\.[cm]?[jt]sx?$/.test(file) && !file.split('/').includes('node_modules'));
+
+const check = (app) => brotea('quality', 'check', '--app', app);
+
+test("a server app's gate still runs the CSRF tests its template ran", (t) => {
+  const canary = composed(t, 'astro-ssr');
+  assert.ok(ranByNpmTest(canary.app).includes(CSRF_TESTS), 'the template ships the tests, and its own script runs them');
+  canary.sync();
+  assert.ok(ranByNpmTest(canary.app).includes(CSRF_TESTS),
+    `after the sync nothing runs ${CSRF_TESTS}: ${canary.pkg().scripts.test}`);
+  assert.equal(canary.pkg().scripts.test, gate.test_script['astro-ssr'], "the line is the server stack's own entry");
+});
+
+test('no test file of a freshly composed app is left out of its own `npm test`', (t) => {
+  // Stated for every stack, because the server one is only where it was found:
+  // a test file a template gains tomorrow, in a directory the gate's line does
+  // not name, is dropped by an app's first sync in the same silence.
+  for (const stack of STACKS) {
+    const canary = composed(t, stack);
+    canary.sync();
+    const run = ranByNpmTest(canary.app);
+    const carried = testFilesIn(canary.app);
+    assert.ok(carried.includes('src/locales/locales.test.mjs'), `${stack}: the walk finds the app's tests (${carried.join(', ')})`);
+    for (const file of carried) assert.ok(run.includes(file), `${stack}: ${file} is in the app and \`npm test\` never runs it`);
+  }
+});
+
+test("a stack's own line runs everything its family's line runs", () => {
+  // A script is one command line, so a stack's entry stands INSTEAD of its
+  // family's and every step is written twice. The day a check is added to the
+  // family's line and not to the stack's, the server stack's gate is the one
+  // that got weaker, and it reads green.
+  for (const stack of STACKS.filter((name) => name !== familyOf(name) && gate.test_script[name])) {
+    const own = gate.test_script[stack];
+    const family = gate.test_script[familyOf(stack)];
+    assert.equal(own.replace(runnerStep(own), runnerStep(family)), family,
+      `${stack}: apart from the files it hands the runner, the line has to be its family's`);
+    for (const pattern of patternsOf(family)) {
+      assert.ok(patternsOf(own).includes(pattern), `${stack}: its family runs ${pattern} and it does not`);
+    }
+  }
+});
+
+test('`quality sync` and `quality check` agree on the line, on every stack', (t) => {
+  // Two places resolve it: `sync` writes it and `check` compares against it.
+  // If one reads the stack's entry and the other the family's, every server
+  // app reads as drifted the moment it is synced.
+  for (const stack of STACKS) {
+    const canary = composed(t, stack);
+    canary.sync();
+    assert.equal(canary.pkg().scripts.test, gate.test_script[stack] ?? gate.test_script[familyOf(stack)],
+      `${stack}: its own entry by name, or else its family's`);
+    const checked = check(canary.app);
+    assert.equal(checked.status, 0, `${stack}: ${checked.stdout}${checked.stderr}`);
+  }
+});
+
+test('a server app synced by the previous gate reads as drifted, and the next sync gives it its tests back', (t) => {
+  // What a server app synced by any gate before this one carries: the family's
+  // line, the one that never names `src/lib`. 1.6.0 is the last such gate.
+  const canary = composed(t, 'astro-ssr');
+  canary.sync();
+  canary.edit('package.json', (pkg) => { pkg.scripts.test = gate.test_script.astro; });
+  canary.edit('brotea.json', (lock) => { lock.quality = { version: '1.6.0' }; });
+  assert.ok(!ranByNpmTest(canary.app).includes(CSRF_TESTS), 'the app as the fleet has it: the tests are there and not run');
+
+  const before = check(canary.app);
+  assert.notEqual(before.status, 0, 'the check accepts the line that drops the tests');
+  assert.match(before.stdout, /the `test` script is not the gate one/);
+
+  const said = canary.sync();
+  assert.equal(canary.pkg().scripts.test, gate.test_script['astro-ssr']);
+  assert.ok(ranByNpmTest(canary.app).includes(CSRF_TESTS));
+  assert.equal(canary.lock().quality.version, gate.version);
+  // A line in `scripts` installs nothing, and fleet-sync refreshes
+  // package-lock.json when the sync says `+devDeps` and only then: this change
+  // must not ask for a lockfile it has no reason to touch.
+  assert.ok(!said.includes('+devDeps'), said);
+  const after = check(canary.app);
+  assert.equal(after.status, 0, `${after.stdout}${after.stderr}`);
+});
+
+test('a server app with no test in src/lib is not turned red by the pattern that matches nothing', (t) => {
+  // The file is a seed: an app may have deleted it, or replaced the module it
+  // tests. The gate must not fail over a file the app is not required to have.
+  // This starts the real runner the way `npm test` does. It skips a pattern
+  // that matches nothing on Node 22 and 24, and answers `Could not find` and
+  // exits 1 on Node 20 (measured on 20.20.2, 22.0.0, 22.23.5 and 24.22.3); the
+  // generated CI and every stack's image run 22.
+  const canary = composed(t, 'astro-ssr');
+  canary.sync();
+  const step = runnerStep(canary.pkg().scripts.test);
+  assert.ok(patternsOf(canary.pkg().scripts.test).includes('src/lib/*.test.mjs'), `the line under test names src/lib: ${step}`);
+  rmSync(join(canary.app, CSRF_TESTS));
+  assert.deepEqual(testFilesIn(canary.app).filter((file) => file.startsWith('src/lib/')), [], 'nothing left for the pattern to match');
+
+  // NODE_TEST_CONTEXT is how a runner tells its own files they are being run:
+  // inherited, the runner started here would run nothing and exit 0.
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const ran = spawnSync('sh', ['-c', step], {
+    cwd: canary.app,
+    encoding: 'utf8',
+    env: { ...env, PATH: `${dirname(process.execPath)}${delimiter}${env.PATH}` },
+  });
+  assert.equal(ran.status, 0, `node ${process.version}: ${ran.stdout}${ran.stderr}`);
+  const passed = Number(/\bpass (\d+)/.exec(ran.stdout)?.[1] ?? 0);
+  assert.ok(passed > 0, `the rest of the app's tests still ran:\n${ran.stdout}${ran.stderr}`);
 });

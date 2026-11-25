@@ -1,6 +1,6 @@
 {
   "name": "quality-gate",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "The gate every app of the factory carries inside. It is materialized with `brotea quality sync` and its version is recorded in brotea.json, so the fleet migrates with the same machinery as the theme and the languages.",
   "principle": "The gate has to run in the project's CI, where the factory does NOT exist: that is why it is materialized inside the repo instead of being invoked from outside. The same lesson we learned with the i18n gate.",
   "materializes": [
@@ -63,7 +63,14 @@
   },
   "test_script": {
     "astro": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs scripts/*.test.mjs && astro check && astro build",
+    "astro-ssr": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs src/lib/*.test.mjs scripts/*.test.mjs && astro check && astro build",
     "react": "node scripts/build-stamp.mjs && node --test src/locales/*.test.mjs scripts/*.test.mjs && tsc --noEmit && vite build"
+  },
+  "stack_tests": {
+    "why": "this gate REPLACES an app's `test` script, so a test the template's own script ran and the gate's line does not is a test nobody runs again. templates/astro-ssr runs `src/lib/*.test.mjs`: the six tests of the double-submit CSRF check, which is the only protection a form post has on that stack, because Astro's own origin check is off behind the node adapter (its astro.config.mjs). `test_script` was read by FAMILY, the server stack was given the static stack's line, and from an app's first sync on those tests sat in the repo, passed by hand and were run by nothing: not the app's CI and not the factory's. Measured on gate 1.6.0: a check made to compare the cookie with itself, which lets every form through, passed the whole gate (found 2026-11-25)",
+    "rule": "`test_script` is read like `dev_dependencies` (`stack_needs.rule`): for the stack's FAMILY and then for the stack BY NAME. One difference: packages add up, and a script is one command line, so a stack's entry stands INSTEAD of its family's and has to repeat it. scripts/metrics/quality-sync.test.mjs refuses a stack's line that runs less than its family's, and a freshly composed app with a test file no line reaches. `brotea quality sync` writes the line and `brotea quality check` compares against it; both ask one function, because a disagreement reads as drift on every app of the stack",
+    "unmatched": "a pattern that matches no file does not fail the run: `node --test` skips it on Node 22 and 24 (measured on 22.0.0, 22.23.5 and 24.22.3), so a server app with no test in `src/lib` stays green. Node 20 answers `Could not find` and exits 1 (20.20.2), and nothing the factory generates runs it: node 22 in the generated CI and in every stack's image. The same leniency means a pattern can match nothing in silence, so reading the line proves little: CI's server canary breaks the check instead and expects this gate to refuse it",
+    "written_by": "`brotea quality sync`, into a new app and into one already out there alike. A server app of the fleet gets the line in its next catalog-sync pull request (scripts/fleet-sync.mjs), and that pull request is the first run of every `src/lib/*.test.mjs` the app has since its first sync: one that fails turns it red, and the app stays on its previous gate until the test or the code is fixed. Apps on astro and react get the new gate number and nothing else"
   },
   "dev_dependencies": {
     "astro": {
@@ -79,7 +86,7 @@
   },
   "stack_needs": {
     "why": "the family's packages RUN the type check; they cannot know what one stack's own files import. templates/astro-ssr ships src/lib/csrf.ts, which uses node:crypto and Buffer, and nothing declared @types/node: a freshly composed server app failed the `astro check` this gate had just put in its `test` script, three errors in a file the app never edited (found 2026-11-12). The build and the server were fine. It stayed invisible because an app whose dependency tree happens to bring the types in passes by accident",
-    "rule": "`dev_dependencies` is read for the stack's FAMILY and then for the stack BY NAME, the order a brick's directories and its wiring already follow. A key that is a family reaches every stack in it; a key that is one stack's name reaches that stack alone. `test_script` and `materializes[].stacks` are still read by family only",
+    "rule": "`dev_dependencies` is read for the stack's FAMILY and then for the stack BY NAME, the order a brick's directories and its wiring already follow. A key that is a family reaches every stack in it; a key that is one stack's name reaches that stack alone. `test_script` follows the same order since 1.7.0 (`stack_tests`); `materializes[].stacks` is still read by family only",
     "range": "@types/node follows the Node the stack RUNS on (node:22 in its Dockerfile, node 22 in the generated CI), not the newest one published: types ahead of the runtime let a call compile that the container does not have",
     "written_by": "`brotea quality sync`, into a new app and into one already out there alike, which is why it is declared here and not in the template's package.json: that file is a seed, and `brotea template sync` re-copies owned files only, so nothing written there would ever reach the fleet"
   },

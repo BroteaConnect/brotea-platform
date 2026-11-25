@@ -206,6 +206,16 @@ jobs:
       #              the only build of the family's bare home page (`landing`
       #              replaces it in the astro leg); and with nothing else
       #              installed there is nothing to make it pass by accident.
+      #              It is also where the CSRF tests are held (2026-11-25). The
+      #              gate replaces an app's `test` script, and the line it gave
+      #              this stack was the static one's: `src/lib/*.test.mjs` was
+      #              not on it, so the six tests of the double-submit check —
+      #              the only protection a form post has here, with Astro's
+      #              origin check off behind this adapter — were run by nothing
+      #              from an app's first sync on. A pattern that matches no file
+      #              is skipped without a word, so reading the line proves
+      #              little: the step breaks the check instead, and the gate
+      #              has to refuse it.
       - name: A composed server app passes its own gate
         run: |
           node cli/brotea.mjs new ssr-check-canary --stack astro-ssr --dir /tmp/ssr-check-canary
@@ -220,6 +230,21 @@ jobs:
           # What the Dockerfile starts is what the build has to have produced.
           test -f dist/server/entry.mjs \
             || { echo "::error::the server build produced no dist/server/entry.mjs"; exit 1; }
+          # The provocation. The comparison is made to compare the cookie with
+          # itself, so every form passes. That still type-checks and still
+          # builds: only a test that calls `csrfMatches` can tell, and with the
+          # family's line this second `npm test` was green.
+          cp src/lib/csrf.ts /tmp/ssr-check-csrf.ts
+          sed -i 's/Buffer\.from(fromForm)/Buffer.from(fromCookie)/' src/lib/csrf.ts
+          if cmp -s src/lib/csrf.ts /tmp/ssr-check-csrf.ts; then
+            echo "::error::csrf.ts no longer has the line this step breaks: rewrite the provocation"; exit 1
+          fi
+          if npm test > /tmp/ssr-check-broken.log 2>&1; then
+            echo "::error::a server app whose CSRF check lets every form through passed its own gate: nothing ran its tests"; exit 1
+          fi
+          # Which test refused it, for whoever reads this log.
+          grep -E '^(not ok|✖) ' /tmp/ssr-check-broken.log || true
+          cp /tmp/ssr-check-csrf.ts src/lib/csrf.ts
 
       # 5a-bis. The rule compiler is where a typo becomes an open door, so its
       #         unit tests run with the rest — and `audit-rules.mjs` cannot run

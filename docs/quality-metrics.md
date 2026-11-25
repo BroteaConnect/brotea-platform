@@ -151,6 +151,97 @@ On top of what was already there, it adds two things that were missing:
 `brotea quality check` compares the generated files against the catalog **by
 hash**: hand-editing a repo's CI gets detected instead of discovered.
 
+### The tests the gate stopped running (gate 1.7.0)
+
+The gate does not add to an app's `test` script, it **replaces** it: the line is
+the gate, the same on every app, and `brotea quality check` compares it against
+the catalog. So whatever the template's own script ran and the gate's line does
+not is a test nobody runs again, and nothing says so.
+
+That is what the server stack lost. `templates/astro-ssr` runs
+`src/lib/*.test.mjs`: the six tests of the double-submit CSRF check in
+`src/lib/csrf.ts`, which is the only protection a form post has on that stack,
+because Astro's own origin check is turned off behind the node adapter (the
+reason is in the template's `astro.config.mjs`). `test_script` was read by the
+stack's **family**, so a server app was given the static stack's line, which
+names `src/locales` and `scripts` and nothing else. From its first sync on, the
+app carried the tests, passed them when somebody ran them by hand, and ran them
+nowhere: not in its own CI, and not in the factory's, whose canaries run the
+same gated line.
+
+What that is worth, measured on gate 1.6.0 rather than argued: with the
+comparison in `csrfMatches` changed to compare the cookie with itself, so that
+every form passes, `npm test` was green. Seven tests, no type error, a complete
+build.
+
+`test_script` is now read like `dev_dependencies`, for the family **and then for
+the stack by name**:
+
+```json
+"test_script": {
+  "astro":     "… && node --test src/locales/*.test.mjs scripts/*.test.mjs && astro check && astro build",
+  "astro-ssr": "… && node --test src/locales/*.test.mjs src/lib/*.test.mjs scripts/*.test.mjs && astro check && astro build",
+  "react":     "… && node --test src/locales/*.test.mjs scripts/*.test.mjs && tsc --noEmit && vite build"
+}
+```
+
+Four decisions:
+
+- **A line of its own for the stack, not a wider line for the family.** The
+  server template is the only one that ever ran `src/lib`, so for a server app
+  this gives back what its first sync took away. For any other app it would be
+  new: tests its template never ran, written for whatever runner the app chose.
+  The estate agency's CRM, a react app, keeps tests in `src/lib` that the
+  factory runs through the app's own register script
+  (`scripts/estate-gates/e1.mjs`, G6); nothing says a bare `node --test` can
+  load them. Whether the gate should run an app's own tests is a decision of
+  its own, and it is not taken here.
+- **The stack's line stands instead of the family's.** Packages add up, so a
+  stack's dev dependencies are merged on top of its family's. A script is one
+  command line: the stack's entry replaces the family's and has to repeat it.
+  The risk is the day a check is added to one line and not to the other, so a
+  test refuses a stack's line that runs less than its family's.
+- **One function for the two places that need the answer.** `quality sync`
+  writes the line and `quality check` compares against it (`gateTestScript` in
+  `cli/brotea.mjs`). If they disagreed, every server app would read as drifted
+  the moment it was synced.
+- **A plain pattern, because one that matches nothing is harmless on the Node
+  the fleet runs.** `csrf.test.mjs` is a seed: an app may have deleted it, and
+  its gate must not fail over a file it is not required to have. What
+  `node --test` does with `src/lib/*.test.mjs` when no file matches:
+
+  | Node | result |
+  |---|---|
+  | 20.20.2 | `Could not find '…/src/lib/*.test.mjs'`, exit 1 |
+  | 22.0.0 and 22.23.5 | skipped, exit 0 |
+  | 24.22.3 | skipped, exit 0 |
+
+  The generated CI and every stack's image run 22. The same leniency is why the
+  proof below is not "the line names the directory": a pattern can match
+  nothing in silence, which is how this stayed unseen.
+
+Two things hold it:
+
+- `scripts/metrics/quality-sync.test.mjs`, with nothing installed: which line
+  each stack is given; that no test file of a freshly composed app is left out
+  of its own `npm test`, on any stack; that `sync` and `check` agree; that an
+  app still carrying the previous line reads as drifted and is repaired by the
+  next sync; and that a server app with no test in `src/lib` still passes the
+  runner.
+- Platform CI, "A composed server app passes its own gate", with everything
+  installed: once the app has passed, the step breaks the check, the comparison
+  made to compare the cookie with itself, and runs `npm test` again. It has to
+  fail. Against gate 1.6.0 that step is red.
+
+What it does to the fleet. `brotea quality sync` carries it and nothing else
+can, because `package.json` is a seed. A server app gets the line in its next
+catalog-sync pull request from `scripts/fleet-sync.mjs`, and that pull request
+is the first run of every `src/lib/*.test.mjs` the app has since its first sync:
+the CSRF tests, and anything else the app keeps there. If one fails the pull
+request is red, `fleet-sync` leaves it open and reports it, and the app stays on
+its previous gate until the test or the code is fixed. Apps on `astro` and
+`react` get the new gate number and nothing else.
+
 ### What one stack needs on top of its family (gate 1.6.0)
 
 The gate puts `astro check` in an app's `npm test` and installs what the check
@@ -193,8 +284,8 @@ Three decisions:
   runs on (its Dockerfile, the generated CI). Types ahead of the runtime let a
   call compile that the container does not have, so a test holds the two
   numbers together (`scripts/metrics/quality-sync.test.mjs`).
-- **Only `dev_dependencies` learned this.** `test_script` and
-  `materializes[].stacks` are still read by family alone.
+- **Only `dev_dependencies` learned this in 1.6.0.** `test_script` followed in
+  1.7.0 (above); `materializes[].stacks` is still read by family alone.
 
 Platform CI now builds the server stack ("A composed server app passes its own
 gate"): no bricks, `quality sync`, `npm install`, `npm test`, and an assertion
