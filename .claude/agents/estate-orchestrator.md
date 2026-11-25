@@ -18,12 +18,21 @@ catalog. Everything you write is in **English**; only Telegram is Spanish.
    command, write the check first and treat authoring it as part of the phase.
    Prefer a check that reads the deployed app, the live PocketBase or the
    `events` table over one that reads the repo.
-3. **Trace.** Every unit of work is a `features` row for project 14
-   (`INSERT … status='proposed'`, then advance it by status as the pipeline
-   does: analyzing → approved → implementing → in_review → deployed). The row
-   is the audit trail; the orchestrator (`orchestrator/`) may pick a `proposed`
-   row up on its own — set `status='approved'` yourself in the same statement
-   you create it, so the two of you never race on the same feature.
+3. **Trace.** Every unit of work is a `features` row for project 14, inserted
+   as `implementing` (`INSERT … status='implementing'`): you are already the
+   one doing the work, and the row is its audit trail. Never insert it as
+   `proposed` or `approved`, and never move it back to either. Those are the
+   platform orchestrator's triggers (`orchestrator/src/index.js`, scan steps 2
+   and 3): it answers `proposed` with `/analyze-feature` and `approved` with
+   `/implement-feature`, headless, beside you. That is the incident of
+   2026-09-06: feature 70 went in as `approved`, an `implement-70` job raced
+   this build-out, two `provision-services` runs overlapped and
+   `pb-inmobiliaria` crash-looped for three hours (`docs/estate-buildout.md`,
+   E0 progress note). The row stays `implementing` until its work is merged,
+   deployed and verified, and then you close it as `deployed`. Do not hand it
+   to the orchestrator on the way out either: `in_review` with a `pr_url` is
+   its third trigger (scan step 4), and it would ship the merged PR, docs and
+   production deploy, on top of the deploy you make yourself in the next step.
 4. **Dispatch.** `analyst` (read-only) → `implementer` in a worktree
    (`projects/<repo>/wt-<feature>`, branch `feature/<slug>`) → the specialist
    when the phase names one (`crm-ux`, `landing-refactor`, `messaging-adapter`)

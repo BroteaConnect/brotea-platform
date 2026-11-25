@@ -21,7 +21,7 @@ baseline gates ─ all pass? ─ yes ─→ record phase done ─→ next phase
        │
        no
        ↓
-   features row (proposed → approved) ─→ analyst ─→ implementer / specialist
+   features row (inserted as implementing) ─→ analyst ─→ implementer / specialist
        ↓
    reviewer ─→ PR ─→ CI green on head SHA ─→ squash merge ─→ deploy ─→ /version.json
        ↓
@@ -33,6 +33,12 @@ baseline gates ─ all pass? ─ yes ─→ record phase done ─→ next phase
                                 ↓
                        close: documenter, progress note, event, Telegram
 ```
+
+The `features` row of a unit of work is inserted as `implementing` and closed
+as `deployed`. It is never `proposed` or `approved`: those are the platform
+orchestrator's triggers, and a headless job would work the same feature beside
+the build-out, which is what crash-looped `pb-inmobiliaria` on 2026-09-06
+(`estate-orchestrator`, step 3, has the whole rule).
 
 ## Agents
 
