@@ -1,4 +1,9 @@
-# Platform state (last updated 2026-07-28)
+# Platform state
+
+This file has no "last updated" date on purpose. It is edited one section at a
+time, and the date its title carried said 2026-07-28 over sections written in
+November. Most sections and entries carry their own date, and
+`git log -- docs/platform.md` has the rest.
 
 ## Environment variables (persisted in ~/.bashrc and ~/.profile)
 DATABASE_URL (Supabase), TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
@@ -164,7 +169,9 @@ kept the old container serving instead of promoting a broken one.
   applications.publish_directory=NULL first (see memory).
 - brotea-redis: compose/docker-compose.yml, password in /etc/brotea/redis.env.
 - brotea-orchestrator.service: scans DB → BullMQ → claude -p headless.
-  Pipeline: /idea → new-project; proposed → analyze; /approve → implement.
+  Pipeline: /idea → new-project; proposed → analyze (a template brick →
+  add-feature); approved, which the analysis sets itself, → implement; a
+  merged PR → docs and the production deploy. No step waits for a person.
   Env: /etc/brotea/orchestrator.env. Logs: journalctl -u brotea-orchestrator.
 
 ## Platform under version control (since 2026-08-01)
