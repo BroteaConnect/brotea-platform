@@ -12,6 +12,9 @@
 //
 // What is read: the instructions people and agents act on — README.md,
 // CLAUDE.md, every README, the factory's own skills and agents, and docs/.
+// And two files that are not documents but open with a paragraph that is read
+// as one: schema.sql and the orchestrator's entry point. Each still described
+// a human approval six weeks after D-0001, where this check was not looking.
 // What is not: docs/chassis-v2/ and docs/decisions/, which quote these
 // sentences to explain why they were retired, docs/build-queue.md and the
 // dated bootstrap notes, which are history, and the vendored skills, which are
@@ -45,9 +48,28 @@ export const REFUSED = [
     pattern: /`guard\.denied`/,
     why: 'a blocked command is the event guard.blocked; one name per event',
   },
+  {
+    // The bot command that wrote an approvals row. Naming it to say it is gone
+    // is allowed, and a path that ends in the same word (`/posts/<id>/approve`)
+    // is not the command: it has to open a word.
+    decision: 'D-0001',
+    pattern: /(?<![^\s(\[`'"*;,])\/approve\b/i,
+    allow: /\b(no|not|never|removed|gone|retired|without|nobody)\b/i,
+    why: 'nobody approves a feature or a deploy by hand: /approve is gone and the only gate is green CI',
+  },
+  {
+    // Narrow on purpose. A yes from the owner on a campaign, or Meta approving
+    // a template, is a real approval and none of this decision's business:
+    // what it retired is the factory's own steps waiting for a person.
+    decision: 'D-0001',
+    pattern: /\bhuman[- ]approved\s+before\b[^.;\n]{0,24}?\b(applied|merged|deployed|implemented|shipped)\b|\bin\s+the\s+loop\s+(via|through|by|with)\s+approvals\b/i,
+    why: 'no step of the factory waits for a human approval; a yes or no from the owner is a decision row',
+  },
 ];
 
-const READ = [/^README\.md$/, /^CLAUDE\.md$/, /(^|\/)README\.md$/, /^docs\/[^/]+\.md$/, /^\.claude\/agents\/[^/]+\.md$/, /^\.claude\/skills\/[^/]+\/[^/]+\.md$/];
+const READ = [/^README\.md$/, /^CLAUDE\.md$/, /(^|\/)README\.md$/, /^docs\/[^/]+\.md$/, /^\.claude\/agents\/[^/]+\.md$/, /^\.claude\/skills\/[^/]+\/[^/]+\.md$/,
+  // Not documents, but each opens with a paragraph that is read as one.
+  /^schema\.sql$/, /^orchestrator\/src\/index\.js$/];
 const SKIP = [/^docs\/build-queue\.md$/, /^docs\/bootstrap-/, /^docs\/chassis-v2\//, /^docs\/decisions\//, /^\.agents\//, /node_modules\//];
 
 /** The files of a tree this check reads, as repo-relative paths. */

@@ -1,7 +1,12 @@
--- Brotea platform schema — DRAFT 2026-07-14
--- Derived from the bootstrap mission spec (tables, state machines, department
--- keys). Fields beyond the spec are the minimum needed by the six skills.
--- Must be human-approved before being applied; rename to schema.sql on apply.
+-- Brotea platform schema: the record of the platform's tables.
+-- Drafted from the bootstrap mission spec (tables, state machines, department
+-- keys) and first applied on 2026-07-14 (docs/bootstrap-2026-07-14.md). Fields
+-- beyond the spec are the minimum the six skills needed.
+-- It is a record, not a draft and not a migration. A change lands as every
+-- change does, in a pull request with green CI, and is applied to the live
+-- database before that pull request merges (whatsapp/README.md says why).
+-- It is behind the live database: `factories`, `code_metrics` and
+-- `projects.factory_id` were never written here (docs/social-factory-buildout.md).
 
 begin;
 

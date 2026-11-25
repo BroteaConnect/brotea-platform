@@ -27,6 +27,10 @@ test('it reads the instructions people act on, and not the history or the vendor
   for (const f of ['README.md', 'CLAUDE.md', 'docs/platform.md', '.claude/skills/new-project/SKILL.md', '.claude/agents/coordinator.md', 'scripts/README.md']) {
     assert.ok(files.includes(f), `${f} is not read`);
   }
+  // Two files that are not documents: each opens with a paragraph that is read
+  // as one, and each described a human approval six weeks after D-0001.
+  assert.deepEqual(files.filter((f) => !f.endsWith('.md')), ['orchestrator/src/index.js', 'schema.sql'],
+    'these two and no other source: this file quotes the refused sentences, and so may any test');
   for (const f of files) {
     assert.doesNotMatch(f, /^docs\/(chassis-v2|decisions)\//, 'the design quotes the retired sentences on purpose');
     assert.doesNotMatch(f, /^\.agents\//, 'a vendored skill is somebody else\'s text');
@@ -68,6 +72,46 @@ test('D-0014: the organisation is BroteaConnect', () => {
 test('D-0002: one name per event', () => {
   assert.deepEqual(decisions('block env dumps and emit `guard.denied`'), ['D-0002']);
   assert.deepEqual(decisions('a block is the event `guard.blocked`'), []);
+});
+
+test('D-0001: the sentences that still described a human approval are refused', () => {
+  // The four texts as they stood until 2026-11-25, each in its own words: the
+  // orchestrator's header, its README, docs/platform.md and schema.sql.
+  for (const line of [
+    '// matching skill. Humans stay in the loop via approvals (bot /approve).',
+    "- features.status='approved' (human /approve in Telegram) → /implement-feature",
+    '  Pipeline: /idea → new-project; proposed → analyze; /approve → implement.',
+    '-- Must be human-approved before being applied; rename to schema.sql on apply.',
+  ]) assert.deepEqual([...new Set(decisions(line))], ['D-0001'], line);
+  // Each half of the first one is refused by itself.
+  assert.deepEqual(decisions('Humans stay in the loop via approvals.'), ['D-0001']);
+  assert.deepEqual(decisions('Send /approve 12 in the topic to start the implementation.'), ['D-0001']);
+  assert.deepEqual(decisions('A migration has to be human-approved before it is merged.'), ['D-0001']);
+});
+
+test('…and the sentences that say it is gone, or name another approval, are not', () => {
+  for (const line of [
+    // Saying the command is gone.
+    '  remain as shortcuts. There is no /approve: the factory is autonomous and',
+    'announcements and /status; /approve removed (autonomous flow). Alerts can attach',
+    // What the four texts say now.
+    '// matching skill. No step waits for a person: a feature reaches `approved`',
+    "- features.status='approved' (set by analyze-feature itself: nobody approves",
+    '  add-feature); approved, which the analysis sets itself, → implement; a',
+    // The rule that stays: an agent does not write the table.
+    '- Never write `approvals`. Never read `.env*` or `secrets/`. Never print a',
+    '  approved automatically by the factory, no human approval row involved).',
+    // Approvals that are real and are not the factory waiting for a person.
+    '3. **No real campaign to leads without two things:** the consent campaign',
+    '   (CU-15) has run, and the owner has said yes in the project topic (331).',
+    '  request WhatsApp approval with a category (`utility` | `marketing`), read',
+    '   human-approved legal identity (B1);',
+    '`brotea.dev`, then have a human approve the legal identity in them. The Meta',
+    '   The legal pages are human-approved before publication.',
+    // A path that ends in the same word is another thing altogether.
+    'PATCH /api/posts/<id>/approve is the button of the calendar, on a post of the client.',
+    'see https://example.com/approve for the form',
+  ]) assert.deepEqual(decisions(line), [], line);
 });
 
 test('a finding names the line, the decision and the reason, and every refusal has a decision', () => {

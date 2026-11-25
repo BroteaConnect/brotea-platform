@@ -91,11 +91,14 @@ committed tree.
 ## Instructions that contradict a decision
 
 `node scripts/docs-check.mjs` reads the instructions people and agents act on
-(the READMEs, CLAUDE.md, the factory's own skills and agents, `docs/`) and
-refuses a sentence that a recorded decision retired, naming the file, the line
-and the decision: a change that skips the pull request (D-0011), a repository
-outside the BroteaConnect organisation (D-0014), a second name for the event
-of a blocked command (D-0002). It does not read `docs/chassis-v2/` and
+(the READMEs, CLAUDE.md, the factory's own skills and agents, `docs/`, and two
+files that open with a paragraph read as one, `schema.sql` and
+`orchestrator/src/index.js`) and refuses a sentence that a recorded decision
+retired, naming the file, the line and the decision: a change that skips the
+pull request (D-0011), a repository outside the BroteaConnect organisation
+(D-0014), a second name for the event of a blocked command (D-0002), a step of
+the factory that waits for a person to approve it, as the retired `/approve`
+command did (D-0001). It does not read `docs/chassis-v2/` and
 `docs/decisions/`, which quote those sentences to explain why they went, nor
 the queue and the bootstrap notes, which are history. A refusal is a row in
 its `REFUSED` table with the decision behind it. It is the gate of D-0011 and
