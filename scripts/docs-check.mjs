@@ -49,20 +49,25 @@ export const REFUSED = [
     why: 'a blocked command is the event guard.blocked; one name per event',
   },
   {
-    // The bot command that wrote an approvals row. Naming it to say it is gone
-    // is allowed, and a path that ends in the same word (`/posts/<id>/approve`)
-    // is not the command: it has to open a word.
+    // The bot command that wrote an approvals row. It has to open a word: a
+    // path that ends in the same one (`/posts/<id>/approve`) is not the
+    // command. Naming it to say it is gone is allowed, and so is a line that
+    // is plainly about an HTTP route of an app.
     decision: 'D-0001',
-    pattern: /(?<![^\s(\[`'"*;,])\/approve\b/i,
-    allow: /\b(no|not|never|removed|gone|retired|without|nobody)\b/i,
+    pattern: /(?<![^\s(\[`'"*;,|→“‘])\/approve\b/i,
+    allow: /\b(no|not|never|removed|gone|retired|without|nobody|routes?|router|endpoints?)\b|\/api\//i,
     why: 'nobody approves a feature or a deploy by hand: /approve is gone and the only gate is green CI',
   },
   {
-    // Narrow on purpose. A yes from the owner on a campaign, or Meta approving
-    // a template, is a real approval and none of this decision's business:
-    // what it retired is the factory's own steps waiting for a person.
+    // Narrow on purpose: a human approval before a step of the pipeline (a
+    // schema applied, a change merged, deployed, implemented or shipped), and
+    // the sentence that kept people "in the loop via approvals". A yes from
+    // the owner on a campaign, a client approving a post in the calendar and
+    // Meta approving a template are real approvals and none of this
+    // decision's business.
     decision: 'D-0001',
-    pattern: /\bhuman[- ]approved\s+before\b[^.;\n]{0,24}?\b(applied|merged|deployed|implemented|shipped)\b|\bin\s+the\s+loop\s+(via|through|by|with)\s+approvals\b/i,
+    pattern: /\b(human[- ]approved|approved\s+by\s+(a\s+)?(human|person))\s+before\b[^.;\n]{0,24}?\b(applied|merged|deployed|implemented|shipped)\b|\b(humans?|people)\s+(stay|stays|remain|remains)\s+in\s+the\s+loop\s+(via|through|by|with)\s+approvals\b/i,
+    allow: /\b(no|not|never|nothing|nobody|without)\b/i,
     why: 'no step of the factory waits for a human approval; a yes or no from the owner is a decision row',
   },
 ];

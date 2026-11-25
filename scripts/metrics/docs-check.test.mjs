@@ -86,14 +86,19 @@ test('D-0001: the sentences that still described a human approval are refused', 
   // Each half of the first one is refused by itself.
   assert.deepEqual(decisions('Humans stay in the loop via approvals.'), ['D-0001']);
   assert.deepEqual(decisions('Send /approve 12 in the topic to start the implementation.'), ['D-0001']);
+  assert.deepEqual(decisions('| proposed | analyze |/approve| implement |'), ['D-0001'], 'in a table cell');
+  // The schema's sentence, said the other ways it can be said.
   assert.deepEqual(decisions('A migration has to be human-approved before it is merged.'), ['D-0001']);
+  assert.deepEqual(decisions('Must be approved by a human before being applied.'), ['D-0001']);
 });
 
 test('…and the sentences that say it is gone, or name another approval, are not', () => {
   for (const line of [
-    // Saying the command is gone.
+    // Saying the command is gone, and stating the decision itself.
     '  remain as shortcuts. There is no /approve: the factory is autonomous and',
     'announcements and /status; /approve removed (autonomous flow). Alerts can attach',
+    'No change has to be human-approved before it is merged.',
+    'Humans are no longer in the loop via approvals.',
     // What the four texts say now.
     '// matching skill. No step waits for a person: a feature reaches `approved`',
     "- features.status='approved' (set by analyze-feature itself: nobody approves",
@@ -108,8 +113,12 @@ test('…and the sentences that say it is gone, or name another approval, are no
     '   human-approved legal identity (B1);',
     '`brotea.dev`, then have a human approve the legal identity in them. The Meta',
     '   The legal pages are human-approved before publication.',
-    // A path that ends in the same word is another thing altogether.
+    'The client stays in the loop via approvals: a post waits in the calendar for a yes.',
+    'Meta keeps a person in the loop with approvals of every template.',
+    // A path that ends in the same word, and a route of an app, are another thing altogether.
     'PATCH /api/posts/<id>/approve is the button of the calendar, on a post of the client.',
+    'The calendar exposes `/approve` and `/reject` under `/api/posts/<id>`.',
+    'The `/approve` endpoint of the calendar takes the id of a post.',
     'see https://example.com/approve for the form',
   ]) assert.deepEqual(decisions(line), [], line);
 });
